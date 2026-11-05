@@ -1,0 +1,476 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-11-06T00:00:00Z"
+ },
+ "title": "StreamdeckV2 UI Design",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1046,
+   "h": 693,
+   "title": "Device layout (true scale)"
+  },
+  "Style.dc.html": {
+   "x": 1126,
+   "y": 0,
+   "w": 1240,
+   "h": 480,
+   "title": "Style and layout"
+  },
+  "Lock.dc.html": {
+   "x": 0,
+   "y": 1040,
+   "w": 480,
+   "h": 320,
+   "title": "Lock screen"
+  },
+  "Home.dc.html": {
+   "x": 560,
+   "y": 1040,
+   "w": 480,
+   "h": 320,
+   "title": "Home"
+  },
+  "Monitor.dc.html": {
+   "x": 1120,
+   "y": 1040,
+   "w": 480,
+   "h": 320,
+   "title": "Monitor"
+  },
+  "Sounds.dc.html": {
+   "x": 1680,
+   "y": 1040,
+   "w": 480,
+   "h": 320,
+   "title": "Sounds"
+  },
+  "Settings.dc.html": {
+   "x": 2240,
+   "y": 1040,
+   "w": 480,
+   "h": 320,
+   "title": "Settings"
+  },
+  "Controls.dc.html": {
+   "x": 0,
+   "y": 1740,
+   "w": 480,
+   "h": 320,
+   "title": "Hold Knob 4: Home controls"
+  },
+  "ControlsSounds.dc.html": {
+   "x": 560,
+   "y": 1740,
+   "w": 480,
+   "h": 320,
+   "title": "Hold Knob 4: Sounds controls"
+  },
+  "KnobTurn.dc.html": {
+   "x": 1120,
+   "y": 1740,
+   "w": 480,
+   "h": 320,
+   "title": "Knob being turned"
+  },
+  "PageSwitch.dc.html": {
+   "x": 1680,
+   "y": 1740,
+   "w": 480,
+   "h": 320,
+   "title": "Switching page"
+  },
+  "PcOffline.dc.html": {
+   "x": 2240,
+   "y": 1740,
+   "w": 480,
+   "h": 320,
+   "title": "PC not connected"
+  },
+  "LowBattery.dc.html": {
+   "x": 2800,
+   "y": 1740,
+   "w": 480,
+   "h": 320,
+   "title": "Low battery"
+  },
+  "SettingsHighlight.dc.html": {
+   "x": 0,
+   "y": 2440,
+   "w": 480,
+   "h": 320,
+   "title": "Settings: highlighter on"
+  },
+  "ThemePicker.dc.html": {
+   "x": 560,
+   "y": 2440,
+   "w": 480,
+   "h": 320,
+   "title": "Settings: choose theme"
+  },
+  "MonitorHighlight.dc.html": {
+   "x": 1120,
+   "y": 2440,
+   "w": 480,
+   "h": 320,
+   "title": "Monitor: highlighter on"
+  },
+  "MonitorFocus.dc.html": {
+   "x": 1680,
+   "y": 2440,
+   "w": 480,
+   "h": 320,
+   "title": "Monitor: GPU focused"
+  },
+  "SoundsHighlight.dc.html": {
+   "x": 2240,
+   "y": 2440,
+   "w": 480,
+   "h": 320,
+   "title": "Sounds: highlighter on"
+  },
+  "SoundsFocus.dc.html": {
+   "x": 2800,
+   "y": 2440,
+   "w": 480,
+   "h": 320,
+   "title": "Sounds: item focused"
+  },
+  "ThemeFlightHome.dc.html": {
+   "x": 0,
+   "y": 3140,
+   "w": 480,
+   "h": 320,
+   "title": "Flight deck: Home"
+  },
+  "ThemeFlightMonitor.dc.html": {
+   "x": 0,
+   "y": 3580,
+   "w": 480,
+   "h": 320,
+   "title": "Flight deck: Monitor"
+  },
+  "ThemeLedHome.dc.html": {
+   "x": 560,
+   "y": 3140,
+   "w": 480,
+   "h": 320,
+   "title": "Retro LED: Home"
+  },
+  "ThemeLedMonitor.dc.html": {
+   "x": 560,
+   "y": 3580,
+   "w": 480,
+   "h": 320,
+   "title": "Retro LED: Monitor"
+  },
+  "ThemeHudHome.dc.html": {
+   "x": 1120,
+   "y": 3140,
+   "w": 480,
+   "h": 320,
+   "title": "Sci-fi HUD: Home"
+  },
+  "ThemeHudMonitor.dc.html": {
+   "x": 1120,
+   "y": 3580,
+   "w": 480,
+   "h": 320,
+   "title": "Sci-fi HUD: Monitor"
+  },
+  "ThemeTermHome.dc.html": {
+   "x": 1680,
+   "y": 3140,
+   "w": 480,
+   "h": 320,
+   "title": "Terminal: Home"
+  },
+  "ThemeTermMonitor.dc.html": {
+   "x": 1680,
+   "y": 3580,
+   "w": 480,
+   "h": 320,
+   "title": "Terminal: Monitor"
+  },
+  "ThemeRaceHome.dc.html": {
+   "x": 2240,
+   "y": 3140,
+   "w": 480,
+   "h": 320,
+   "title": "Racing dash: Home"
+  },
+  "ThemeRaceMonitor.dc.html": {
+   "x": 2240,
+   "y": 3580,
+   "w": 480,
+   "h": 320,
+   "title": "Racing dash: Monitor"
+  },
+  "ThemePixelHome.dc.html": {
+   "x": 2800,
+   "y": 3140,
+   "w": 480,
+   "h": 320,
+   "title": "Pixel: Home"
+  },
+  "ThemePixelMonitor.dc.html": {
+   "x": 2800,
+   "y": 3580,
+   "w": 480,
+   "h": 320,
+   "title": "Pixel: Monitor"
+  },
+  "WeatherIcons.dc.html": {
+   "x": 0,
+   "y": 4280,
+   "w": 480,
+   "h": 320,
+   "title": "Weather icons"
+  },
+  "HomeNoWifi.dc.html": {
+   "x": 560,
+   "y": 4280,
+   "w": 480,
+   "h": 320,
+   "title": "Home: no Wi-Fi"
+  },
+  "LockNoWifi.dc.html": {
+   "x": 1120,
+   "y": 4280,
+   "w": 480,
+   "h": 320,
+   "title": "Lock screen: no Wi-Fi"
+  },
+  "SettingsRegion.dc.html": {
+   "x": 1680,
+   "y": 4280,
+   "w": 480,
+   "h": 320,
+   "title": "Settings: Region row"
+  },
+  "CountryPick.dc.html": {
+   "x": 2240,
+   "y": 4280,
+   "w": 480,
+   "h": 320,
+   "title": "Region: choose country"
+  },
+  "CityPick.dc.html": {
+   "x": 2800,
+   "y": 4280,
+   "w": 480,
+   "h": 320,
+   "title": "Region: choose city"
+  },
+  "UnitPick.dc.html": {
+   "x": 3360,
+   "y": 4280,
+   "w": 480,
+   "h": 320,
+   "title": "Temperature unit"
+  },
+  "WifiSetup.dc.html": {
+   "x": 3920,
+   "y": 4280,
+   "w": 480,
+   "h": 320,
+   "title": "Wi-Fi setup on the deck"
+  },
+  "PhoneSetup.dc.html": {
+   "x": 4480,
+   "y": 4280,
+   "w": 390,
+   "h": 844,
+   "title": "Wi-Fi setup page on a phone"
+  },
+  "Timer.dc.html": {
+   "x": 0,
+   "y": 5480,
+   "w": 480,
+   "h": 320,
+   "title": "Timer: ready"
+  },
+  "TimerRunning.dc.html": {
+   "x": 560,
+   "y": 5480,
+   "w": 480,
+   "h": 320,
+   "title": "Timer: focus running, highlighter on Pause"
+  },
+  "TimerSettings.dc.html": {
+   "x": 1120,
+   "y": 5480,
+   "w": 480,
+   "h": 320,
+   "title": "Timer: highlighter on Focus length"
+  },
+  "TimerBreak.dc.html": {
+   "x": 1680,
+   "y": 5480,
+   "w": 480,
+   "h": 320,
+   "title": "Timer: short break"
+  },
+  "TimerDone.dc.html": {
+   "x": 2240,
+   "y": 5480,
+   "w": 480,
+   "h": 320,
+   "title": "Timer: focus finished"
+  },
+  "HomeTimer.dc.html": {
+   "x": 2800,
+   "y": 5480,
+   "w": 480,
+   "h": 320,
+   "title": "Home: timer running"
+  },
+  "LockTimer.dc.html": {
+   "x": 3360,
+   "y": 5480,
+   "w": 480,
+   "h": 320,
+   "title": "Lock screen: timer running"
+  },
+  "RobotHappy.dc.html": {
+   "x": 0,
+   "y": 6180,
+   "w": 480,
+   "h": 320,
+   "title": "Lock screen: robot face"
+  },
+  "RobotSleepy.dc.html": {
+   "x": 560,
+   "y": 6180,
+   "w": 480,
+   "h": 320,
+   "title": "Lock screen: robot at night"
+  },
+  "RobotFaces.dc.html": {
+   "x": 1120,
+   "y": 6180,
+   "w": 480,
+   "h": 320,
+   "title": "Robot expressions"
+  },
+  "RobotPick.dc.html": {
+   "x": 1680,
+   "y": 6180,
+   "w": 480,
+   "h": 320,
+   "title": "Settings: robot face"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Style.dc.html",
+  "Lock.dc.html",
+  "Home.dc.html",
+  "Monitor.dc.html",
+  "Sounds.dc.html",
+  "Settings.dc.html",
+  "Controls.dc.html",
+  "ControlsSounds.dc.html",
+  "KnobTurn.dc.html",
+  "PageSwitch.dc.html",
+  "PcOffline.dc.html",
+  "LowBattery.dc.html",
+  "SettingsHighlight.dc.html",
+  "ThemePicker.dc.html",
+  "MonitorHighlight.dc.html",
+  "MonitorFocus.dc.html",
+  "SoundsHighlight.dc.html",
+  "SoundsFocus.dc.html",
+  "ThemeFlightHome.dc.html",
+  "ThemeFlightMonitor.dc.html",
+  "ThemeLedHome.dc.html",
+  "ThemeLedMonitor.dc.html",
+  "ThemeHudHome.dc.html",
+  "ThemeHudMonitor.dc.html",
+  "ThemeTermHome.dc.html",
+  "ThemeTermMonitor.dc.html",
+  "ThemeRaceHome.dc.html",
+  "ThemeRaceMonitor.dc.html",
+  "ThemePixelHome.dc.html",
+  "ThemePixelMonitor.dc.html",
+  "WeatherIcons.dc.html",
+  "HomeNoWifi.dc.html",
+  "LockNoWifi.dc.html",
+  "SettingsRegion.dc.html",
+  "CountryPick.dc.html",
+  "CityPick.dc.html",
+  "UnitPick.dc.html",
+  "WifiSetup.dc.html",
+  "PhoneSetup.dc.html",
+  "Timer.dc.html",
+  "TimerRunning.dc.html",
+  "TimerSettings.dc.html",
+  "TimerBreak.dc.html",
+  "TimerDone.dc.html",
+  "HomeTimer.dc.html",
+  "LockTimer.dc.html",
+  "RobotHappy.dc.html",
+  "RobotSleepy.dc.html",
+  "RobotFaces.dc.html",
+  "RobotPick.dc.html"
+ ],
+ "notes": {
+  "pages": {
+   "x": 0,
+   "y": 800,
+   "text": "Lock screen and pages",
+   "kind": "title1",
+   "maxW": 2720
+  },
+  "states": {
+   "x": 0,
+   "y": 1500,
+   "text": "Shown only when needed",
+   "kind": "title1",
+   "maxW": 3280
+  },
+  "highlight": {
+   "x": 0,
+   "y": 2200,
+   "text": "Knob 4 highlighter and focus",
+   "kind": "title1",
+   "maxW": 3280
+  },
+  "themes": {
+   "x": 0,
+   "y": 2900,
+   "text": "Themes",
+   "kind": "title1",
+   "maxW": 3280
+  },
+  "weather": {
+   "x": 0,
+   "y": 4040,
+   "text": "Weather, region and Wi-Fi",
+   "kind": "title1",
+   "maxW": 4870
+  },
+  "timer": {
+   "x": 0,
+   "y": 5240,
+   "text": "Timer (Pomodoro)",
+   "kind": "title1",
+   "maxW": 3840
+  },
+  "robot": {
+   "x": 0,
+   "y": 5940,
+   "text": "Robot face",
+   "kind": "title1",
+   "maxW": 2160
+  }
+ },
+ "designSystems": []
+}

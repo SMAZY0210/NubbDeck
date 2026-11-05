@@ -1,0 +1,1649 @@
+#include "app.h"
+#include <Arduino.h>
+#include <lvgl.h>
+#include <Preferences.h>
+#include <WiFi.h>
+#include <sys/time.h>
+#include <time.h>
+#include "app_config.h"
+#include "pins.h"
+#include "theme.h"
+#include "weather_icons.h"
+#include "robot.h"
+#include "../hal/input.h"
+#include "../hal/display.h"
+#include "../net/regions.h"
+#include "../net/weather.h"
+#include "../net/wifi_setup.h"
+
+// The current theme's fonts (see tools/build_fonts.py)
+#define F14 (themeFonts().f14)
+#define F20 (themeFonts().f20)
+#define F28 (themeFonts().f28)
+#define F40 (themeFonts().f40)
+#define D96 (themeFonts().d96)    // Home clock (80 px nominal)
+#define D120 (themeFonts().d120)  // lock screen clock
+
+#define DEG "\xC2\xB0"            // degree sign, UTF-8
+static const uint32_t SUN_COLOR = 0xF2B544, WATER_COLOR = 0x2E9BE8;
+
+// ---- State ----
+
+enum Page { PAGE_HOME, PAGE_MONITOR, PAGE_SOUNDS, PAGE_TIMER, PAGE_SETTINGS, PAGE_COUNT };
+enum Mode { MODE_NONE, MODE_HIGHLIGHT, MODE_FOCUS, MODE_LIST, MODE_WIFI };
+enum ListKind { LIST_THEME, LIST_CLOCK, LIST_COUNTRY, LIST_CITY, LIST_UNIT, LIST_FOCUS, LIST_BREAK, LIST_ROBOT };
+
+static const uint8_t KNOB_MAIN = 3;   // Knob 4 drives the display
+
+static Page page = PAGE_HOME;
+static Mode mode = MODE_NONE;
+static ListKind listKind = LIST_THEME;
+static int sel = 0;
+static int listSel = 0;
+static int listCountry = 0;     // country whose cities the city list shows
+static bool locked = false;
+static bool controlsUp = false;
+static uint32_t lastInput = 0;
+static int clockAfterMin = CLOCK_AFTER_DEFAULT_MIN;
+static int regionCountryIdx = 0, regionCityIdx = 0;
+static bool useFahrenheit = false;
+static bool wasConnected = false;
+static uint32_t shownWeather = 0;
+static PortalState shownPortal = PORTAL_OFF;
+static uint32_t portalDoneAt = 0;
+
+static const int CLOCK_CHOICES[] = {1, 2, 5, 10, 15, 30, 0};   // 0 = never
+static const int CLOCK_CHOICE_COUNT = sizeof(CLOCK_CHOICES) / sizeof(CLOCK_CHOICES[0]);
+
+static const char *PAGE_NAMES[PAGE_COUNT] = {"Home", "Monitor", "Sounds", "Timer", "Settings"};
+static const char *PAGE_ICONS[PAGE_COUNT] = {LV_SYMBOL_HOME, LV_SYMBOL_LIST, LV_SYMBOL_AUDIO, LV_SYMBOL_BELL, LV_SYMBOL_SETTINGS};
+
+#define COUNT(a) ((int)(sizeof(a) / sizeof((a)[0])))
+
+// ---- Timer (Pomodoro) ----
+enum TimerPhase { PH_FOCUS, PH_SHORT, PH_LONG };
+static const uint32_t TOMATO = 0xE5575B;
+static const int FOCUS_CHOICES[] = {15, 20, 25, 30, 45, 50, 60};
+static const int BREAK_CHOICES[] = {3, 5, 10, 15};
+static const int LONG_BREAK_MIN = 15, SESSIONS_PER_ROUND = 4;
+static int focusMin = 25, breakMin = 5;
+static TimerPhase phase = PH_FOCUS;
+static bool timerRunning = false;
+static uint32_t pomodoroEnd = 0;     // millis() when the running phase ends
+static uint32_t timerLeft = 0;    // ms left while paused; 0 = this phase hasn't started
+static int sessionsDone = 0;      // focus sessions finished in this round of four
+static bool timerAlert = false;   // the "Focus done" card is up, waiting for Knob 4
+
+static uint32_t phaseMs(TimerPhase p) {
+    int min = p == PH_FOCUS ? focusMin : p == PH_SHORT ? breakMin : LONG_BREAK_MIN;
+    return (uint32_t)min * 60000UL;
+}
+
+static uint32_t timerRemaining() {
+    if (timerRunning) {
+        int32_t left = (int32_t)(pomodoroEnd - millis());
+        return left > 0 ? (uint32_t)left : 0;
+    }
+    return timerLeft ? timerLeft : phaseMs(phase);
+}
+
+static bool timerActive() { return timerRunning || timerLeft > 0; }
+
+static void timerText(char *buf, size_t n) {
+    uint32_t s = (timerRemaining() + 999) / 1000;
+    snprintf(buf, n, "%u:%02u", (unsigned)(s / 60), (unsigned)(s % 60));
+}
+
+static const char *phaseName(TimerPhase p) { return p == PH_FOCUS ? "Focus" : p == PH_SHORT ? "Short break" : "Long break"; }
+
+// ---- Robot face on the lock screen ----
+static const uint32_t ROBOT_SHOW_MS = 9000;
+static const char *ROBOT_CHOICES[] = {"Often", "Sometimes", "Rarely", "Off"};
+static const char *ROBOT_CHOICE_HINTS[] = {"about every 2 min", "about every 5 min", "about every 15 min", ""};
+static const uint32_t ROBOT_EVERY_MS[] = {120000, 300000, 900000, 0};
+static int robotFreq = 1;
+static Robot *lockRobot = nullptr, *alertRobot = nullptr;
+static bool robotShowing = false;
+static RobotExpr robotExpr = RB_NEUTRAL;
+static uint32_t nextRobotAt = 0;   // 0 = none scheduled
+static int robotTest = -1;         // serial 'b' steps through every expression
+
+// Placeholder content until the PC app (step 3) and key config exist
+static const char *KNOB_NAMES[3] = {"Volume", "Mic", "Brightness"};
+static const char *KNOB_ICONS[3] = {LV_SYMBOL_VOLUME_MAX, LV_SYMBOL_AUDIO, LV_SYMBOL_IMAGE};
+static int knobValue[3] = {62, 80, 45};
+static const char *HOME_KEYS[14] = {
+    LV_SYMBOL_HOME, LV_SYMBOL_KEYBOARD, LV_SYMBOL_DIRECTORY, LV_SYMBOL_ENVELOPE, LV_SYMBOL_BELL, LV_SYMBOL_AUDIO, LV_SYMBOL_VIDEO,
+    LV_SYMBOL_PREV, LV_SYMBOL_PLAY, LV_SYMBOL_NEXT, LV_SYMBOL_MUTE, LV_SYMBOL_IMAGE, LV_SYMBOL_EYE_CLOSE, LV_SYMBOL_SHUFFLE,
+};
+static const int SOUND_COUNT = 12;
+static const char *SOUND_NAMES[14] = {"Airhorn", "Laugh", "Drums", "Bell", "Win", "Fail", "Intro", "Crowd", "Boo", "Ding", "Rimshot", "Outro", "", ""};
+static const float SOUND_SECONDS[14] = {3, 2, 2, 1, 4, 3, 8, 5, 2, 1, 1, 8, 0, 0};
+
+static int playing = -1;
+static uint32_t playStart = 0;
+
+struct Stats {
+    float cpu = 38, gpu = 72, ram = 58, cpuTemp = 62, gpuTemp = 81, down = 42, up = 3;
+};
+static Stats stats;
+static const int HISTORY = 60;
+static uint8_t cpuHistory[HISTORY], gpuHistory[HISTORY];
+
+static float batteryVolts = 0;
+
+// Widgets that get refreshed without rebuilding the page
+static lv_obj_t *scr;
+static lv_obj_t *wClock, *wClockAmPm, *wDate, *wStatusClock, *wStatusWifi, *wBattery;
+static lv_obj_t *wCpuVal, *wGpuVal, *wRamVal, *wCpuSub, *wGpuSub, *wRamBar, *wCpuBar, *wGpuBar;
+static lv_obj_t *wCpuArc, *wGpuArc, *wNetDown, *wNetUp, *wRamText;
+static lv_obj_t *wChart;
+static lv_chart_series_t *wCpuSeries, *wGpuSeries;
+static lv_obj_t *wPlayName, *wPlayBar, *wPlayTime;
+static lv_obj_t *wWifiStatus;
+static lv_obj_t *wTimerPill, *wTimerPillText, *wTimerTime, *wTimerBar;
+static int lockPillY = 0;
+static lv_obj_t *alertLayer;
+
+static lv_obj_t *overlay;          // knob readout or page switcher
+static uint32_t overlayUntil = 0;
+static lv_obj_t *controlsLayer;
+
+// ---- Widget helpers ----
+
+static lv_color_t col(uint32_t c) { return lv_color_hex(c); }
+
+static lv_obj_t *box(lv_obj_t *parent, int x, int y, int w, int h, uint32_t color, int radius = 8) {
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_pos(o, x, y);
+    lv_obj_set_size(o, w, h);
+    lv_obj_set_style_bg_color(o, col(color), 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(o, radius, 0);
+    return o;
+}
+
+static lv_obj_t *card(lv_obj_t *parent, int x, int y, int w, int h, bool highlighted = false) {
+    lv_obj_t *o = box(parent, x, y, w, h, theme().surface);
+    if (highlighted) {
+        lv_obj_set_style_border_color(o, col(theme().accent), 0);
+        lv_obj_set_style_border_width(o, 3, 0);
+    }
+    return o;
+}
+
+static lv_obj_t *text(lv_obj_t *parent, const lv_font_t *font, uint32_t color, lv_align_t align, int x, int y, const char *s) {
+    lv_obj_t *l = lv_label_create(parent);
+    lv_obj_set_style_text_font(l, font, 0);
+    lv_obj_set_style_text_color(l, col(color), 0);
+    lv_label_set_text(l, s);
+    lv_obj_align(l, align, x, y);
+    return l;
+}
+
+static lv_obj_t *bar(lv_obj_t *parent, int x, int y, int w, int h, int value, lv_color_t color) {
+    lv_obj_t *b = lv_bar_create(parent);
+    lv_obj_remove_style_all(b);
+    lv_obj_set_pos(b, x, y);
+    lv_obj_set_size(b, w, h);
+    lv_bar_set_range(b, 0, 100);
+    lv_bar_set_value(b, value, LV_ANIM_OFF);
+    lv_obj_set_style_bg_color(b, col(theme().line), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_radius(b, h / 2, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(b, color, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_INDICATOR);
+    lv_obj_set_style_radius(b, h / 2, LV_PART_INDICATOR);
+    return b;
+}
+
+static lv_obj_t *arc(lv_obj_t *parent, int x, int y, int size, int width, int value, lv_color_t color) {
+    lv_obj_t *a = lv_arc_create(parent);
+    lv_obj_remove_flag(a, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_style(a, nullptr, LV_PART_KNOB);
+    lv_obj_set_pos(a, x, y);
+    lv_obj_set_size(a, size, size);
+    lv_obj_set_style_pad_all(a, 0, 0);
+    lv_arc_set_range(a, 0, 100);
+    lv_arc_set_bg_angles(a, 135, 45);
+    lv_arc_set_rotation(a, 0);
+    lv_arc_set_value(a, value);
+    lv_obj_set_style_arc_width(a, width, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(a, width, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(a, col(theme().line), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(a, color, LV_PART_INDICATOR);
+    return a;
+}
+
+// One tinted layer of a weather icon (A8 image)
+static lv_obj_t *tinted(lv_obj_t *parent, const lv_image_dsc_t *img, uint32_t color, int x, int y) {
+    if (!img) return nullptr;
+    lv_obj_t *o = lv_image_create(parent);
+    lv_image_set_src(o, img);
+    lv_obj_set_style_image_recolor(o, col(color), 0);
+    lv_obj_set_style_image_recolor_opa(o, LV_OPA_COVER, 0);
+    lv_obj_set_pos(o, x, y);
+    return o;
+}
+
+static void weatherIcon(lv_obj_t *parent, WeatherKind k, bool large, int x, int y) {
+    const wx_icon_t &ic = WX_ICONS[k];
+    uint32_t acc = (k == WX_SUNNY || k == WX_PARTLY || k == WX_STORM) ? SUN_COLOR : WATER_COLOR;
+    tinted(parent, large ? ic.main56 : ic.main40, theme().ink, x, y);
+    tinted(parent, large ? ic.acc56 : ic.acc40, acc, x, y);
+}
+
+static void setArc(lv_obj_t *a, int value, lv_color_t color) {
+    if (!a) return;
+    lv_arc_set_value(a, value);
+    lv_obj_set_style_arc_color(a, color, LV_PART_INDICATOR);
+}
+
+static void setText(lv_obj_t *l, lv_color_t color, const char *fmt, float v) {
+    if (!l) return;
+    lv_label_set_text_fmt(l, fmt, (int)lroundf(v));
+    lv_obj_set_style_text_color(l, color, 0);
+}
+
+// ---- Region, time and battery ----
+
+static const City &city() { return regionCountry(regionCountryIdx).cities[regionCityIdx]; }
+
+static void applyRegion() {
+    setenv("TZ", city().tz, 1);
+    tzset();
+    if (wifiConnected()) configTzTime(city().tz, "pool.ntp.org", "time.google.com");
+    weatherSetLocation(city().lat, city().lon, useFahrenheit);
+}
+
+static void setBuildTime() {
+    // No RTC on the board. Until Wi-Fi sets it, count from the build time (read as local time).
+    struct tm t = {};
+    static const char *MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    char mon[4] = {};
+    int day, year, h, m, s;
+    sscanf(__DATE__, "%3s %d %d", mon, &day, &year);
+    sscanf(__TIME__, "%d:%d:%d", &h, &m, &s);
+    t.tm_year = year - 1900;
+    t.tm_mon = (strstr(MONTHS, mon) - MONTHS) / 3;
+    t.tm_mday = day;
+    t.tm_hour = h;
+    t.tm_min = m;
+    t.tm_sec = s;
+    t.tm_isdst = -1;
+    struct timeval tv = {mktime(&t), 0};
+    settimeofday(&tv, nullptr);
+}
+
+static void clockText(char *hm, size_t n, bool &pm, struct tm &t) {
+    time_t now = time(nullptr);
+    localtime_r(&now, &t);
+    int h = t.tm_hour % 12;
+    if (h == 0) h = 12;
+    pm = t.tm_hour >= 12;
+    snprintf(hm, n, "%d:%02d", h, t.tm_min);
+}
+
+static void readBattery() {
+    uint32_t mv = analogReadMilliVolts(PIN_VBAT_ADC) * 2;   // 100k/100k divider
+    batteryVolts = mv / 1000.0f;
+}
+
+static int batteryPercent() {
+    int p = (int)((batteryVolts - 3.3f) / (4.2f - 3.3f) * 100.0f);
+    return constrain(p, 0, 100);
+}
+
+static void batteryText(char *buf, size_t n) {
+    if (batteryVolts < 2.5f) snprintf(buf, n, LV_SYMBOL_USB);   // no cell connected
+    else snprintf(buf, n, LV_SYMBOL_BATTERY_3 " %d%%", batteryPercent());
+}
+
+// ---- Building pages ----
+
+static void clearRefs() {
+    wClock = wClockAmPm = wDate = wStatusClock = wStatusWifi = wBattery = nullptr;
+    wCpuVal = wGpuVal = wRamVal = wCpuSub = wGpuSub = wRamBar = wCpuBar = wGpuBar = nullptr;
+    wCpuArc = wGpuArc = wNetDown = wNetUp = wRamText = nullptr;
+    wChart = nullptr;
+    wCpuSeries = wGpuSeries = nullptr;
+    wPlayName = wPlayBar = wPlayTime = nullptr;
+    wWifiStatus = nullptr;
+    wTimerPill = wTimerPillText = wTimerTime = wTimerBar = nullptr;
+}
+
+static uint32_t phaseColor(TimerPhase p) { return p == PH_FOCUS ? TOMATO : theme().ok; }
+
+// Small "time left" pill shown on other pages while the timer runs
+static void timerPill(lv_obj_t *parent, const lv_font_t *font, int h) {
+    if (!timerActive()) return;
+    wTimerPill = box(parent, 0, 0, 80, h, theme().surface, h / 2);
+    box(wTimerPill, 10, (h - 10) / 2, 10, 10, phaseColor(phase), 5);
+    wTimerPillText = text(wTimerPill, font, theme().ink, LV_ALIGN_LEFT_MID, 26, 0, "");
+}
+
+static void statusBar(const char *title, bool showClock) {
+    const ThemeColors &th = theme();
+    lv_obj_t *t = text(scr, F20, th.ink, LV_ALIGN_TOP_LEFT, 8, 6, title);
+    lv_obj_update_layout(t);
+    int x = 8 + lv_obj_get_width(t) + 12;
+    for (int i = 0; i < PAGE_COUNT; i++) {
+        box(scr, x + i * 12, 12, 8, 8, i == page ? th.accent : th.line, 4);
+    }
+    char buf[24];
+    batteryText(buf, sizeof(buf));
+    wBattery = text(scr, F14, th.ink, LV_ALIGN_TOP_RIGHT, -8, 9, buf);
+    wStatusWifi = text(scr, F14, wifiConnected() ? th.ink : th.muted, LV_ALIGN_TOP_RIGHT, -80, 9, LV_SYMBOL_WIFI);
+    if (showClock) wStatusClock = text(scr, F14, th.muted, LV_ALIGN_TOP_RIGHT, -120, 9, "");
+    if (page != PAGE_TIMER) timerPill(scr, F14, 22);
+}
+
+static void statCard(int x, const char *name, lv_obj_t *&val, lv_obj_t *&sub, lv_obj_t *&b) {
+    const ThemeColors &th = theme();
+    lv_obj_t *c = card(scr, x, 184, 149, 128);
+    text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 10, name);
+    sub = text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -10, 10, "");
+    val = text(c, F40, th.ink, LV_ALIGN_TOP_LEFT, 10, 34, "");
+    b = bar(c, 10, 108, 129, 6, 0, col(th.ok));
+}
+
+// The right-hand weather block on Home
+static void homeWeather() {
+    const ThemeColors &th = theme();
+    WeatherData w = weatherGet();
+    if (!w.valid) {
+        text(scr, F40, th.muted, LV_ALIGN_TOP_RIGHT, -16, 44, LV_SYMBOL_WIFI);
+        text(scr, F40, th.muted, LV_ALIGN_TOP_RIGHT, -16, 92, "--" DEG);
+        text(scr, F14, th.muted, LV_ALIGN_TOP_RIGHT, -16, 142, wifiConnected() ? "Updating weather" : "No Wi-Fi");
+        return;
+    }
+    char buf[48];
+    snprintf(buf, sizeof(buf), "%d" DEG, (int)lroundf(w.temp));
+    lv_obj_t *temp = text(scr, F40, th.ink, LV_ALIGN_TOP_RIGHT, -16, 50, buf);
+    lv_obj_update_layout(temp);
+    weatherIcon(scr, weatherKind(w.code, w.day), true, lv_obj_get_x(temp) - 62, 44);
+    text(scr, F14, th.ink, LV_ALIGN_TOP_RIGHT, -16, 112, weatherName(w.code, w.day));
+    snprintf(buf, sizeof(buf), "H %d" DEG "  L %d" DEG "  %s", (int)lroundf(w.hi), (int)lroundf(w.lo), city().name);
+    lv_obj_t *hl = text(scr, F14, th.muted, LV_ALIGN_TOP_RIGHT, -16, 132, buf);
+    lv_label_set_long_mode(hl, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(hl, 170);
+    lv_obj_set_style_text_align(hl, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_align(hl, LV_ALIGN_TOP_RIGHT, -16, 132);
+}
+
+static void buildHome() {
+    const ThemeColors &th = theme();
+    statusBar("Home", false);
+    wClock = text(scr, D96, th.ink, LV_ALIGN_TOP_LEFT, 12, 40, "");
+    wClockAmPm = text(scr, F28, th.muted, LV_ALIGN_TOP_LEFT, 12, 100, "");
+    wDate = text(scr, F20, th.muted, LV_ALIGN_TOP_LEFT, 14, 146, "");
+    homeWeather();
+    lv_obj_t *dummy;
+    statCard(8, "CPU", wCpuVal, wCpuSub, wCpuBar);
+    statCard(165, "GPU", wGpuVal, wGpuSub, wGpuBar);
+    statCard(323, "RAM", wRamVal, dummy, wRamBar);
+    wRamText = dummy;
+}
+
+static void gaugeCard(int x, const char *name, bool hl, lv_obj_t *&a, lv_obj_t *&val, lv_obj_t *&sub) {
+    const ThemeColors &th = theme();
+    lv_obj_t *c = card(scr, x, 8, 150, 152, hl);
+    a = arc(c, 19, 8, 112, 9, 0, col(th.ok));
+    val = text(c, F28, th.ink, LV_ALIGN_TOP_MID, 0, 50, "");
+    text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 12, -8, name);
+    sub = text(c, F14, th.muted, LV_ALIGN_BOTTOM_RIGHT, -12, -8, "");
+}
+
+static void makeChart(lv_obj_t *parent, int x, int y, int w, int h, bool cpu, bool gpu) {
+    const ThemeColors &th = theme();
+    wChart = lv_chart_create(parent);
+    lv_obj_remove_flag(wChart, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_pos(wChart, x, y);
+    lv_obj_set_size(wChart, w, h);
+    lv_obj_set_style_bg_opa(wChart, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(wChart, 0, 0);
+    lv_obj_set_style_pad_all(wChart, 0, 0);
+    lv_obj_set_style_radius(wChart, 0, 0);
+    lv_obj_set_style_line_color(wChart, col(th.line), LV_PART_MAIN);
+    lv_chart_set_type(wChart, LV_CHART_TYPE_LINE);
+    lv_chart_set_point_count(wChart, HISTORY);
+    lv_chart_set_range(wChart, LV_CHART_AXIS_PRIMARY_Y, 0, 100);
+    lv_chart_set_div_line_count(wChart, 3, 0);
+    lv_obj_set_style_size(wChart, 0, 0, LV_PART_INDICATOR);
+    lv_obj_set_style_line_width(wChart, 2, LV_PART_ITEMS);
+    wCpuSeries = cpu ? lv_chart_add_series(wChart, col(th.accent), LV_CHART_AXIS_PRIMARY_Y) : nullptr;
+    wGpuSeries = gpu ? lv_chart_add_series(wChart, col(cpu ? th.muted : th.accent), LV_CHART_AXIS_PRIMARY_Y) : nullptr;
+    for (int i = 0; i < HISTORY; i++) {
+        if (wCpuSeries) lv_chart_set_next_value(wChart, wCpuSeries, cpuHistory[i]);
+        if (wGpuSeries) lv_chart_set_next_value(wChart, wGpuSeries, gpuHistory[i]);
+    }
+}
+
+// Items the highlighter moves between on Monitor
+enum { MON_CPU, MON_GPU, MON_RAM, MON_NET, MON_CHART, MON_COUNT };
+
+static void buildMonitor() {
+    const ThemeColors &th = theme();
+    bool hl = mode == MODE_HIGHLIGHT;
+    gaugeCard(8, "CPU", hl && sel == MON_CPU, wCpuArc, wCpuVal, wCpuSub);
+    gaugeCard(166, "GPU", hl && sel == MON_GPU, wGpuArc, wGpuVal, wGpuSub);
+
+    lv_obj_t *r = card(scr, 324, 8, 148, 72, hl && sel == MON_RAM);
+    text(r, F14, th.muted, LV_ALIGN_TOP_LEFT, 8, 6, "RAM");
+    wRamVal = text(r, F14, th.ok, LV_ALIGN_TOP_RIGHT, -8, 6, "");
+    wRamText = text(r, F20, th.ink, LV_ALIGN_TOP_LEFT, 8, 26, "");
+    wRamBar = bar(r, 8, 56, 132, 6, 0, col(th.ok));
+
+    lv_obj_t *n = card(scr, 324, 88, 148, 72, hl && sel == MON_NET);
+    text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 8, 14, "Down");
+    wNetDown = text(n, F14, th.ink, LV_ALIGN_TOP_RIGHT, -8, 14, "");
+    text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 8, 40, "Up");
+    wNetUp = text(n, F14, th.ink, LV_ALIGN_TOP_RIGHT, -8, 40, "");
+
+    lv_obj_t *c = card(scr, 8, 168, 464, 144, hl && sel == MON_CHART);
+    text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 8, 8, "Last 60 s");
+    box(c, 352, 15, 12, 3, th.accent, 0);
+    text(c, F14, th.ink, LV_ALIGN_TOP_LEFT, 368, 8, "CPU");
+    box(c, 406, 15, 12, 3, th.muted, 0);
+    text(c, F14, th.ink, LV_ALIGN_TOP_LEFT, 422, 8, "GPU");
+    makeChart(c, 8, 32, 448, 104, true, true);
+}
+
+static void statLine(lv_obj_t *parent, int y, const char *name, lv_obj_t *&val) {
+    const ThemeColors &th = theme();
+    text(parent, F14, th.muted, LV_ALIGN_TOP_LEFT, 228, y + 4, name);
+    val = text(parent, F20, th.ink, LV_ALIGN_TOP_RIGHT, -12, y, "");
+}
+
+static void buildMonitorFocus() {
+    const ThemeColors &th = theme();
+    lv_obj_t *c = card(scr, 8, 8, 464, 304, true);
+    if (sel == MON_CPU || sel == MON_GPU) {
+        bool isCpu = sel == MON_CPU;
+        lv_obj_t *&a = isCpu ? wCpuArc : wGpuArc;
+        lv_obj_t *&val = isCpu ? wCpuVal : wGpuVal;
+        lv_obj_t *&sub = isCpu ? wCpuSub : wGpuSub;
+        a = arc(c, 12, 12, 192, 14, 0, col(th.ok));
+        val = text(c, F40, th.ink, LV_ALIGN_TOP_LEFT, 66, 88, "");
+        text(c, F20, th.ink, LV_ALIGN_TOP_LEFT, 90, 176, isCpu ? "CPU" : "GPU");
+        text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 12, -10, "Hold Knob 4 to go back");
+        statLine(c, 14, "Temp", sub);
+        lv_obj_t *tmp;
+        statLine(c, 44, "Clock", tmp);
+        lv_label_set_text(tmp, isCpu ? "4200 MHz" : "1890 MHz");
+        statLine(c, 74, "Power", tmp);
+        lv_label_set_text(tmp, isCpu ? "65 W" : "168 W");
+        makeChart(c, 228, 120, 220, 110, isCpu, !isCpu);
+    } else if (sel == MON_RAM) {
+        text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, 16, 14, "RAM");
+        wRamVal = text(c, D96, th.ink, LV_ALIGN_TOP_LEFT, 16, 56, "");
+        text(c, F40, th.muted, LV_ALIGN_TOP_LEFT, 150, 96, "%");
+        wRamText = text(c, F28, th.ink, LV_ALIGN_TOP_RIGHT, -16, 100, "");
+        wRamBar = bar(c, 16, 196, 426, 12, 0, col(th.ok));
+        text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 16, -10, "Hold Knob 4 to go back");
+    } else if (sel == MON_NET) {
+        text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, 16, 14, "Network");
+        text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, 16, 64, LV_SYMBOL_DOWN " Down");
+        wNetDown = text(c, F40, th.ink, LV_ALIGN_TOP_RIGHT, -16, 56, "");
+        text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, 16, 144, LV_SYMBOL_UP " Up");
+        wNetUp = text(c, F40, th.ink, LV_ALIGN_TOP_RIGHT, -16, 136, "");
+        text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 16, -10, "Hold Knob 4 to go back");
+    } else {
+        text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, 12, 10, "Last 60 s");
+        makeChart(c, 12, 44, 434, 216, true, true);
+        text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 12, -10, "Hold Knob 4 to go back");
+    }
+}
+
+static void buildSounds() {
+    const ThemeColors &th = theme();
+    statusBar("Sounds", true);
+    if (mode == MODE_FOCUS) {
+        lv_obj_t *c = card(scr, 8, 36, 464, 276, true);
+        static char head[24], dur[12];
+        snprintf(head, sizeof(head), "Bank A, key %d", sel + 1);
+        snprintf(dur, sizeof(dur), "0:%02d", (int)SOUND_SECONDS[sel]);
+        text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 14, head);
+        text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -16, 14, dur);
+        text(c, F40, th.accent, LV_ALIGN_TOP_LEFT, 16, 76, LV_SYMBOL_AUDIO);
+        text(c, F40, th.ink, LV_ALIGN_TOP_LEFT, 84, 76, SOUND_NAMES[sel]);
+        lv_obj_t *b = box(c, 16, 170, 426, 48, th.accent);
+        wPlayName = text(b, F20, th.bg, LV_ALIGN_CENTER, 0, 0, LV_SYMBOL_PLAY "  Press to play");
+        text(c, F14, th.muted, LV_ALIGN_BOTTOM_MID, 0, -10, "Hold Knob 4 to go back");
+    } else if (mode == MODE_HIGHLIGHT) {
+        const int w = 61, h = 134, gapX = 6, gapY = 8;
+        for (int i = 0; i < 14; i++) {
+            int x = 8 + (i % 7) * (w + gapX), y = 36 + (i / 7) * (h + gapY);
+            if (i >= SOUND_COUNT) {
+                lv_obj_t *e = box(scr, x, y, w, h, th.bg);
+                lv_obj_set_style_border_color(e, col(th.line), 0);
+                lv_obj_set_style_border_width(e, 1, 0);
+                continue;
+            }
+            bool isPlaying = i == playing;
+            lv_obj_t *c = box(scr, x, y, w, h, isPlaying ? th.accent : th.surface);
+            if (i == sel) {
+                lv_obj_set_style_border_color(c, col(th.accent), 0);
+                lv_obj_set_style_border_width(c, 3, 0);
+            }
+            uint32_t ink = isPlaying ? th.bg : th.ink;
+            text(c, F28, ink, LV_ALIGN_CENTER, 0, -14, LV_SYMBOL_AUDIO);
+            lv_obj_t *n = text(c, F14, ink, LV_ALIGN_CENTER, 0, 24, SOUND_NAMES[i]);
+            lv_obj_set_style_text_letter_space(n, -1, 0);
+        }
+    } else {
+        lv_obj_t *c = card(scr, 8, 36, 464, 276);
+        text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 14, playing >= 0 ? "Now playing" : "Nothing playing");
+        text(c, F14, th.accent, LV_ALIGN_TOP_RIGHT, -16, 14, "Bank A");
+        text(c, F40, th.accent, LV_ALIGN_TOP_LEFT, 16, 70, LV_SYMBOL_AUDIO);
+        wPlayName = text(c, F40, playing >= 0 ? th.ink : th.muted, LV_ALIGN_TOP_LEFT, 84, 70, playing >= 0 ? SOUND_NAMES[playing] : "Sounds");
+        wPlayBar = bar(c, 16, 154, 426, 10, 0, col(th.accent));
+        wPlayTime = text(c, F20, th.ink, LV_ALIGN_TOP_LEFT, 16, 174, "");
+        text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 234, "Volume");
+        bar(c, 80, 240, 310, 6, knobValue[0], col(th.ink));
+        static char vol[8];
+        snprintf(vol, sizeof(vol), "%d%%", knobValue[0]);
+        text(c, F14, th.ink, LV_ALIGN_TOP_RIGHT, -16, 234, vol);
+    }
+}
+
+// Settings rows
+enum { SET_THEME, SET_CLOCK, SET_ROBOT, SET_WIFI, SET_REGION, SET_UNIT, SET_SERVER, SET_TOUCH, SET_ABOUT, SET_COUNT };
+static const int VISIBLE_ROWS = 6;
+
+static void clockChoiceText(char *buf, size_t n, int minutes) {
+    if (minutes == 0) snprintf(buf, n, "Never");
+    else snprintf(buf, n, "%d min", minutes);
+}
+
+static void settingRow(int y, const char *name, const char *value, bool hl) {
+    const ThemeColors &th = theme();
+    lv_obj_t *r = card(scr, 8, y, 464, 42, hl);
+    lv_obj_t *n = text(r, F20, th.ink, LV_ALIGN_LEFT_MID, 12, 0, name);
+    lv_obj_t *v = text(r, F14, hl ? th.ink : th.muted, LV_ALIGN_RIGHT_MID, -12, 0, value);
+    // Long values (city names, network names) shorten rather than run into the name
+    lv_obj_update_layout(n);
+    lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(v, LV_MIN(lv_obj_get_width(v), 440 - lv_obj_get_width(n) - 24));
+    lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_align(v, LV_ALIGN_RIGHT_MID, -12, 0);
+}
+
+static int listCount() {
+    switch (listKind) {
+        case LIST_THEME: return themeCount();
+        case LIST_CLOCK: return CLOCK_CHOICE_COUNT;
+        case LIST_COUNTRY: return regionCountryCount();
+        case LIST_CITY: return regionCountry(listCountry).count;
+        case LIST_FOCUS: return COUNT(FOCUS_CHOICES);
+        case LIST_BREAK: return COUNT(BREAK_CHOICES);
+        case LIST_ROBOT: return COUNT(ROBOT_CHOICES);
+        default: return 2;
+    }
+}
+
+static const char *listTitle() {
+    switch (listKind) {
+        case LIST_THEME: return "Theme";
+        case LIST_CLOCK: return "Clock after";
+        case LIST_COUNTRY: return "Region: country";
+        case LIST_CITY: return regionCountry(listCountry).name;
+        case LIST_FOCUS: return "Focus length";
+        case LIST_BREAK: return "Break length";
+        case LIST_ROBOT: return "Robot face";
+        default: return "Temperature";
+    }
+}
+
+static void buildList() {
+    int count = listCount();
+    int first = constrain(listSel - 2, 0, max(0, count - VISIBLE_ROWS));
+    for (int i = 0; i < VISIBLE_ROWS && first + i < count; i++) {
+        int item = first + i;
+        char name[40], value[24] = "";
+        switch (listKind) {
+            case LIST_THEME:
+                snprintf(name, sizeof(name), "%s", themeAt(item).name);
+                if (item == themeIndex()) snprintf(value, sizeof(value), LV_SYMBOL_OK);
+                break;
+            case LIST_CLOCK:
+                clockChoiceText(name, sizeof(name), CLOCK_CHOICES[item]);
+                if (CLOCK_CHOICES[item] == clockAfterMin) snprintf(value, sizeof(value), LV_SYMBOL_OK);
+                break;
+            case LIST_COUNTRY: {
+                const Country &c = regionCountry(item);
+                snprintf(name, sizeof(name), "%s", c.name);
+                if (item == regionCountryIdx) snprintf(value, sizeof(value), LV_SYMBOL_OK);
+                else snprintf(value, sizeof(value), "%d %s", c.count, c.count == 1 ? "city" : "cities");
+                break;
+            }
+            case LIST_CITY: {
+                const City &c = regionCountry(listCountry).cities[item];
+                snprintf(name, sizeof(name), "%s", c.name);
+                char off[16];
+                regionOffsetText(c.tz, off, sizeof(off));
+                bool current = listCountry == regionCountryIdx && item == regionCityIdx;
+                snprintf(value, sizeof(value), current ? "%s  " LV_SYMBOL_OK : "%s", off);
+                break;
+            }
+            case LIST_FOCUS:
+            case LIST_BREAK: {
+                int v = listKind == LIST_FOCUS ? FOCUS_CHOICES[item] : BREAK_CHOICES[item];
+                snprintf(name, sizeof(name), "%d min", v);
+                if (v == (listKind == LIST_FOCUS ? focusMin : breakMin)) snprintf(value, sizeof(value), LV_SYMBOL_OK);
+                break;
+            }
+            case LIST_ROBOT:
+                snprintf(name, sizeof(name), "%s", ROBOT_CHOICES[item]);
+                if (item == robotFreq) snprintf(value, sizeof(value), LV_SYMBOL_OK);
+                else snprintf(value, sizeof(value), "%s", ROBOT_CHOICE_HINTS[item]);
+                break;
+            default:
+                snprintf(name, sizeof(name), item ? "Fahrenheit" : "Celsius");
+                if ((item == 1) == useFahrenheit) snprintf(value, sizeof(value), LV_SYMBOL_OK);
+                else snprintf(value, sizeof(value), item ? DEG "F" : DEG "C");
+                break;
+        }
+        settingRow(36 + i * 46, name, value, item == listSel);
+    }
+}
+
+static void buildWifiSetup() {
+    const ThemeColors &th = theme();
+    lv_obj_t *c = card(scr, 8, 36, 464, 276);
+    const char *steps[3][2] = {
+        {"Join this Wi-Fi", WIFI_SETUP_AP},
+        {"The setup page opens", "or go to 192.168.4.1"},
+        {"Pick your network", "and enter its password"},
+    };
+    for (int i = 0; i < 3; i++) {
+        int y = 16 + i * 62;
+        lv_obj_t *dot = box(c, 16, y, 24, 24, th.accent, 12);
+        char n[4];
+        snprintf(n, sizeof(n), "%d", i + 1);
+        text(dot, F14, th.bg, LV_ALIGN_CENTER, 0, 0, n);
+        text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 52, y, steps[i][0]);
+        text(c, i == 0 ? F20 : F14, th.ink, LV_ALIGN_TOP_LEFT, 52, y + 20, steps[i][1]);
+    }
+    wWifiStatus = text(c, F14, th.ink, LV_ALIGN_BOTTOM_LEFT, 16, -34, "");
+    text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 16, -12, "Hold Knob 4 to cancel");
+    // Scanning this joins the open setup network
+    static const char QR[] = "WIFI:T:nopass;S:" WIFI_SETUP_AP ";;";
+    lv_obj_t *qr = lv_qrcode_create(c);
+    lv_qrcode_set_size(qr, 140);
+    lv_qrcode_set_dark_color(qr, lv_color_black());
+    lv_qrcode_set_light_color(qr, lv_color_white());
+    lv_qrcode_update(qr, QR, strlen(QR));
+    lv_obj_set_style_border_color(qr, lv_color_white(), 0);
+    lv_obj_set_style_border_width(qr, 6, 0);
+    lv_obj_align(qr, LV_ALIGN_TOP_RIGHT, -16, 16);
+    text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -46, 180, "Scan to join");
+}
+
+static void buildSettings() {
+    if (mode == MODE_WIFI) {
+        statusBar("Wi-Fi setup", true);
+        buildWifiSetup();
+        return;
+    }
+    if (mode == MODE_LIST) {
+        statusBar(listTitle(), true);
+        buildList();
+        return;
+    }
+    statusBar("Settings", true);
+    bool hl = mode == MODE_HIGHLIGHT;
+    char clockBuf[12], wifiBuf[40], regionBuf[48];
+    clockChoiceText(clockBuf, sizeof(clockBuf), clockAfterMin);
+    if (wifiConnected()) snprintf(wifiBuf, sizeof(wifiBuf), "%s", wifiSsid().c_str());
+    else if (wifiHasSaved()) snprintf(wifiBuf, sizeof(wifiBuf), "Connecting to %s", wifiSsid().c_str());
+    else snprintf(wifiBuf, sizeof(wifiBuf), "Not set up");
+    snprintf(regionBuf, sizeof(regionBuf), "%s, %s", city().name, regionCountry(regionCountryIdx).name);
+    const struct { const char *n, *v; } rows[SET_COUNT] = {
+        {"Theme", theme().name},
+        {"Clock after", clockBuf},
+        {"Robot face", ROBOT_CHOICES[robotFreq]},
+        {"Wi-Fi", wifiBuf},
+        {"Region", regionBuf},
+        {"Temperature", useFahrenheit ? DEG "F" : DEG "C"},
+        {"PC server", "Not set up"},
+        {"Touch", "Recalibrate"},
+        {"About", "Timer build"},
+    };
+    int first = hl ? constrain(sel - 2, 0, SET_COUNT - VISIBLE_ROWS) : 0;
+    for (int i = 0; i < VISIBLE_ROWS; i++) {
+        int r = first + i;
+        settingRow(36 + i * 46, rows[r].n, rows[r].v, hl && r == sel);
+    }
+}
+
+// Timer page items the highlighter moves between
+enum { TM_START, TM_RESET, TM_FOCUS, TM_BREAK, TM_COUNT };
+
+static void buildTimer() {
+    const ThemeColors &th = theme();
+    if (mode == MODE_LIST) {
+        statusBar(listTitle(), true);
+        buildList();
+        return;
+    }
+    statusBar("Timer", true);
+    bool hl = mode == MODE_HIGHLIGHT;
+    uint32_t pc = phaseColor(phase);
+    lv_obj_t *c = card(scr, 8, 36, 464, 180);
+    text(c, F20, pc, LV_ALIGN_TOP_LEFT, 16, 12, phaseName(phase));
+
+    // Session dots: done ones filled, the current focus session outlined
+    for (int i = 0; i < SESSIONS_PER_ROUND; i++) {
+        lv_obj_t *d = box(c, 448 - 16 - (SESSIONS_PER_ROUND - i) * 18 + 6, 18, 12, 12, i < sessionsDone ? pc : th.line, 6);
+        if (i == sessionsDone && phase == PH_FOCUS) {
+            lv_obj_set_style_bg_color(d, col(th.surface), 0);
+            lv_obj_set_style_border_color(d, col(pc), 0);
+            lv_obj_set_style_border_width(d, 2, 0);
+        }
+    }
+    char buf[48];
+    if (phase == PH_FOCUS && !timerActive() && sessionsDone == 0) snprintf(buf, sizeof(buf), "Ready");
+    else snprintf(buf, sizeof(buf), "Session %d of %d", LV_MIN(sessionsDone + (phase == PH_FOCUS ? 1 : 0), SESSIONS_PER_ROUND), SESSIONS_PER_ROUND);
+    text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -16 - SESSIONS_PER_ROUND * 18 - 4, 16, buf);
+
+    wTimerTime = text(c, D96, th.ink, LV_ALIGN_TOP_LEFT, 14, 42, "");
+    if (phase == PH_FOCUS) {
+        bool longNext = sessionsDone + 1 >= SESSIONS_PER_ROUND;
+        snprintf(buf, sizeof(buf), "Then a %d min %sbreak", longNext ? LONG_BREAK_MIN : breakMin, longNext ? "long " : "");
+    } else {
+        snprintf(buf, sizeof(buf), "Then focus for %d min", focusMin);
+    }
+    lv_obj_t *next = text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -16, 100, buf);
+    lv_obj_set_style_text_align(next, LV_TEXT_ALIGN_RIGHT, 0);
+    wTimerBar = bar(c, 16, 156, 432, 10, 0, col(pc));
+
+    const char *startIcon = timerRunning ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY;
+    const char *startName = timerRunning ? "Pause" : timerActive() ? "Resume" : "Start";
+    char focusSub[12], breakSub[12];
+    snprintf(focusSub, sizeof(focusSub), "%d min", focusMin);
+    snprintf(breakSub, sizeof(breakSub), "%d min", breakMin);
+    const struct { const char *icon, *name, *sub; } items[TM_COUNT] = {
+        {startIcon, startName, ""}, {LV_SYMBOL_REFRESH, "Reset", ""}, {LV_SYMBOL_BELL, "Focus", focusSub}, {LV_SYMBOL_LOOP, "Break", breakSub},
+    };
+    for (int i = 0; i < TM_COUNT; i++) {
+        lv_obj_t *b = card(scr, 8 + i * 118, 224, 110, 88, hl && sel == i);
+        text(b, F28, th.ink, LV_ALIGN_TOP_MID, 0, items[i].sub[0] ? 8 : 14, items[i].icon);
+        text(b, F14, th.ink, LV_ALIGN_TOP_MID, 0, items[i].sub[0] ? 44 : 52, items[i].name);
+        if (items[i].sub[0]) text(b, F14, th.muted, LV_ALIGN_TOP_MID, 0, 62, items[i].sub);
+    }
+}
+
+// Lock screen stack: time, then the date, then the weather line (and the timer pill if it's running)
+static const int LOCK_DATE_GAP = 4, LOCK_WEATHER_GAP = 14, LOCK_WEATHER_H = 40, LOCK_PILL_GAP = 12, LOCK_PILL_H = 30;
+
+static int lockBelowClock() {
+    return LOCK_DATE_GAP + lv_font_get_line_height(F20) + LOCK_WEATHER_GAP + LOCK_WEATHER_H +
+           (timerActive() ? LOCK_PILL_GAP + LOCK_PILL_H : 0);
+}
+
+static int lockTop() {
+    return (SCREEN_H - (lv_font_get_line_height(D120) + lockBelowClock())) / 2;
+}
+
+static const char *DAY_NAMES[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
+static const char *MONTH_NAMES[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+
+static void buildRobotLock() {
+    const ThemeColors &th = theme();
+    lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
+    lockRobot = robotCreate(scr, robotExpr, 0, 30, 1.0f, th.accent, 0x000000, ROBOT_SHOW_MS);
+    char hm[8], line[64];
+    bool pm;
+    struct tm t;
+    clockText(hm, sizeof(hm), pm, t);
+    snprintf(line, sizeof(line), "%s %s    %s, %d %s", hm, pm ? "PM" : "AM", DAY_NAMES[t.tm_wday % 7], t.tm_mday, MONTH_NAMES[t.tm_mon % 12]);
+    text(scr, F20, th.muted, LV_ALIGN_BOTTOM_MID, 0, -24, line);
+}
+
+static void buildLock() {
+    if (robotShowing) {
+        buildRobotLock();
+        return;
+    }
+    const ThemeColors &th = theme();
+    lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
+    wClock = text(scr, D120, th.ink, LV_ALIGN_TOP_LEFT, 0, 0, "");
+    wClockAmPm = text(scr, F28, th.muted, LV_ALIGN_TOP_LEFT, 0, 0, "");
+    // The clock itself is placed in refreshClock(); the date and weather sit under it
+    int lh = lv_font_get_line_height(D120);
+    int dateY = lockTop() + lh + LOCK_DATE_GAP;
+    wDate = text(scr, F20, th.ink, LV_ALIGN_TOP_MID, 0, dateY, "");
+    int y = dateY + lv_font_get_line_height(F20) + LOCK_WEATHER_GAP;
+    lv_obj_t *row = lv_obj_create(scr);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, LV_SIZE_CONTENT, 40);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, 12, 0);
+    WeatherData w = weatherGet();
+    if (w.valid) {
+        lv_obj_t *ic = lv_obj_create(row);
+        lv_obj_remove_style_all(ic);
+        lv_obj_set_size(ic, 40, 40);
+        weatherIcon(ic, weatherKind(w.code, w.day), false, 0, 0);
+        char buf[16];
+        snprintf(buf, sizeof(buf), "%d" DEG, (int)lroundf(w.temp));
+        lv_obj_t *t = lv_label_create(row);
+        lv_obj_set_style_text_font(t, F28, 0);
+        lv_obj_set_style_text_color(t, col(th.ink), 0);
+        lv_label_set_text(t, buf);
+        lv_obj_t *n = lv_label_create(row);
+        lv_obj_set_style_text_font(n, F20, 0);
+        lv_obj_set_style_text_color(n, col(th.muted), 0);
+        lv_label_set_text(n, weatherName(w.code, w.day));
+    } else {
+        lv_obj_t *n = lv_label_create(row);
+        lv_obj_set_style_text_font(n, F20, 0);
+        lv_obj_set_style_text_color(n, col(th.muted), 0);
+        lv_label_set_text(n, wifiConnected() ? "Updating weather" : LV_SYMBOL_WIFI "  No weather");
+    }
+    lv_obj_align(row, LV_ALIGN_TOP_MID, 0, y);
+    if (timerActive()) {
+        lockPillY = y + LOCK_WEATHER_H + LOCK_PILL_GAP;
+        timerPill(scr, F20, LOCK_PILL_H);
+    }
+}
+
+static void refreshValues();
+
+static void rebuild() {
+    // The robot keeps a pointer to its objects, so remove it before the screen is cleared
+    robotDelete(lockRobot);
+    lockRobot = nullptr;
+    lv_obj_clean(scr);
+    clearRefs();
+    lv_obj_set_style_bg_color(scr, col(theme().bg), 0);
+    if (locked) {
+        buildLock();
+    } else {
+        switch (page) {
+            case PAGE_HOME: buildHome(); break;
+            case PAGE_MONITOR:
+                if (mode == MODE_FOCUS) buildMonitorFocus();
+                else buildMonitor();
+                break;
+            case PAGE_SOUNDS: buildSounds(); break;
+            case PAGE_TIMER: buildTimer(); break;
+            default: buildSettings(); break;
+        }
+    }
+    shownWeather = weatherVersion();
+    refreshValues();
+}
+
+// ---- Refreshing values ----
+
+static void refreshClock() {
+    char hm[8];
+    bool pm;
+    struct tm t;
+    clockText(hm, sizeof(hm), pm, t);
+    if (wClock) {
+        lv_label_set_text(wClock, hm);
+        lv_label_set_text(wClockAmPm, pm ? "PM" : "AM");
+        lv_obj_update_layout(wClock);
+        lv_obj_update_layout(wClockAmPm);
+        // Keep the time and AM/PM together, on the time's baseline
+        const lv_font_t *f = lv_obj_get_style_text_font(wClock, 0);
+        int lh = lv_font_get_line_height(f);
+        int clockW = lv_obj_get_width(wClock), amW = lv_obj_get_width(wClockAmPm);
+        int amAbove = lv_font_get_line_height(F28) - F28->base_line;
+        if (locked) {
+            int x0 = (SCREEN_W - (clockW + 12 + amW)) / 2;
+            int y0 = lockTop();   // leaves room for the date and weather lines
+            lv_obj_align(wClock, LV_ALIGN_TOP_LEFT, x0, y0);
+            lv_obj_align(wClockAmPm, LV_ALIGN_TOP_LEFT, x0 + clockW + 12, y0 + lh - f->base_line - amAbove);
+        } else {
+            int y0 = lv_obj_get_y(wClock);
+            lv_obj_align(wClockAmPm, LV_ALIGN_TOP_LEFT, 12 + clockW + 10, y0 + lh - f->base_line - amAbove);
+        }
+    }
+    if (wDate) {
+        // Built by hand: newlib's strftime has no "%-d", and a failed call leaves the buffer unset
+        static const char *DAYS[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
+        static const char *MONTHS[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+        if (locked) {
+            lv_label_set_text_fmt(wDate, "%s, %d %s %d", DAYS[t.tm_wday % 7], t.tm_mday, MONTHS[t.tm_mon % 12], t.tm_year + 1900);
+        } else {
+            lv_label_set_text_fmt(wDate, "%s, %d %s", DAYS[t.tm_wday % 7], t.tm_mday, MONTHS[t.tm_mon % 12]);
+        }
+    }
+    if (wStatusClock) {
+        lv_label_set_text_fmt(wStatusClock, "%s %s", hm, pm ? "PM" : "AM");
+    }
+    if (wTimerPill) {
+        char tb[24];
+        timerText(tb, sizeof(tb));
+        if (locked) {
+            char lb[40];
+            snprintf(lb, sizeof(lb), "%s %s left", phase == PH_FOCUS ? "Focus" : "Break", tb);
+            lv_label_set_text(wTimerPillText, lb);
+        } else {
+            lv_label_set_text(wTimerPillText, tb);
+        }
+        lv_obj_update_layout(wTimerPillText);
+        lv_obj_set_width(wTimerPill, 26 + lv_obj_get_width(wTimerPillText) + 12);
+        if (locked) lv_obj_align(wTimerPill, LV_ALIGN_TOP_MID, 0, lockPillY);
+    }
+    // Fonts differ in width, so pack the status items from the right
+    if (wBattery && wStatusWifi) {
+        lv_obj_set_style_text_color(wStatusWifi, col(wifiConnected() ? theme().ink : theme().muted), 0);
+        lv_obj_align_to(wStatusWifi, wBattery, LV_ALIGN_OUT_LEFT_MID, -10, 0);
+        lv_obj_t *left = wStatusWifi;
+        if (wStatusClock) {
+            lv_obj_align_to(wStatusClock, left, LV_ALIGN_OUT_LEFT_MID, -12, 0);
+            left = wStatusClock;
+        }
+        if (wTimerPill) lv_obj_align_to(wTimerPill, left, LV_ALIGN_OUT_LEFT_MID, -10, 0);
+    }
+}
+
+static void refreshWifiStatus() {
+    if (!wWifiStatus) return;
+    const ThemeColors &th = theme();
+    String target = wifiPortalTarget();
+    switch (wifiPortalState()) {
+        case PORTAL_CONNECTING:
+            lv_label_set_text_fmt(wWifiStatus, "Connecting to %s...", target.c_str());
+            lv_obj_set_style_text_color(wWifiStatus, col(th.ink), 0);
+            break;
+        case PORTAL_FAILED:
+            lv_label_set_text_fmt(wWifiStatus, "Couldn't join %s. Check the password.", target.c_str());
+            lv_obj_set_style_text_color(wWifiStatus, col(th.high), 0);
+            break;
+        case PORTAL_DONE:
+            lv_label_set_text_fmt(wWifiStatus, LV_SYMBOL_OK " Connected to %s", target.c_str());
+            lv_obj_set_style_text_color(wWifiStatus, col(th.ok), 0);
+            break;
+        default:
+            lv_label_set_text(wWifiStatus, "Waiting for your phone");
+            lv_obj_set_style_text_color(wWifiStatus, col(th.muted), 0);
+            break;
+    }
+}
+
+static void refreshValues() {
+    refreshClock();
+    refreshWifiStatus();
+    if (wBattery) {
+        char buf[24];
+        batteryText(buf, sizeof(buf));
+        lv_label_set_text(wBattery, buf);
+    }
+    lv_color_t cCpu = loadColor(stats.cpu), cGpu = loadColor(stats.gpu), cRam = loadColor(stats.ram);
+    setText(wCpuVal, cCpu, "%d%%", stats.cpu);
+    setText(wGpuVal, cGpu, "%d%%", stats.gpu);
+    setText(wCpuSub, tempColor(stats.cpuTemp), "%d" DEG "C", stats.cpuTemp);
+    setText(wGpuSub, tempColor(stats.gpuTemp), "%d" DEG "C", stats.gpuTemp);
+    if (wCpuBar) { lv_bar_set_value(wCpuBar, stats.cpu, LV_ANIM_OFF); lv_obj_set_style_bg_color(wCpuBar, cCpu, LV_PART_INDICATOR); }
+    if (wGpuBar) { lv_bar_set_value(wGpuBar, stats.gpu, LV_ANIM_OFF); lv_obj_set_style_bg_color(wGpuBar, cGpu, LV_PART_INDICATOR); }
+    setArc(wCpuArc, stats.cpu, cCpu);
+    setArc(wGpuArc, stats.gpu, cGpu);
+    int ramTenths = (int)(stats.ram * 3.2f);   // placeholder: 32 GB machine
+    if (page == PAGE_MONITOR && mode == MODE_FOCUS && sel == MON_RAM) setText(wRamVal, cRam, "%d", stats.ram);
+    else setText(wRamVal, cRam, "%d%%", stats.ram);
+    if (wRamText) lv_label_set_text_fmt(wRamText, "%d.%d GB", ramTenths / 10, ramTenths % 10);
+    if (wRamBar) { lv_bar_set_value(wRamBar, stats.ram, LV_ANIM_OFF); lv_obj_set_style_bg_color(wRamBar, cRam, LV_PART_INDICATOR); }
+    if (wNetDown) lv_label_set_text_fmt(wNetDown, "%d MB/s", (int)stats.down);
+    if (wNetUp) lv_label_set_text_fmt(wNetUp, "%d MB/s", (int)stats.up);
+    if (wTimerTime) {
+        char tb[16];
+        timerText(tb, sizeof(tb));
+        lv_label_set_text(wTimerTime, tb);
+        uint32_t total = phaseMs(phase);
+        lv_bar_set_value(wTimerBar, (int)((total - LV_MIN(timerRemaining(), total)) * 100ULL / total), LV_ANIM_OFF);
+    }
+    if (playing >= 0 && wPlayBar) {
+        float elapsed = (millis() - playStart) / 1000.0f;
+        lv_bar_set_value(wPlayBar, (int)(elapsed / SOUND_SECONDS[playing] * 100), LV_ANIM_OFF);
+        lv_label_set_text_fmt(wPlayTime, "0:%02d / 0:%02d", (int)elapsed, (int)SOUND_SECONDS[playing]);
+    }
+}
+
+static void simulateStats() {
+    // Placeholder numbers until the PC app reports real ones
+    float s = millis() / 1000.0f;
+    stats.cpu = 38 + 18 * sin(s / 7.0f) + 6 * sin(s / 1.7f);
+    stats.gpu = 66 + 22 * sin(s / 11.0f);
+    stats.ram = 58 + 4 * sin(s / 23.0f);
+    stats.cpuTemp = 58 + stats.cpu * 0.2f;
+    stats.gpuTemp = 58 + stats.gpu * 0.32f;
+    stats.down = 40 + 30 * sin(s / 5.0f);
+    stats.up = 4 + 3 * sin(s / 3.0f);
+    memmove(cpuHistory, cpuHistory + 1, HISTORY - 1);
+    memmove(gpuHistory, gpuHistory + 1, HISTORY - 1);
+    cpuHistory[HISTORY - 1] = (uint8_t)stats.cpu;
+    gpuHistory[HISTORY - 1] = (uint8_t)stats.gpu;
+    if (wChart) {
+        if (wCpuSeries) lv_chart_set_next_value(wChart, wCpuSeries, cpuHistory[HISTORY - 1]);
+        if (wGpuSeries) lv_chart_set_next_value(wChart, wGpuSeries, gpuHistory[HISTORY - 1]);
+    }
+}
+
+// ---- Overlays ----
+
+static void closeOverlay() {
+    if (overlay) lv_obj_delete(overlay);
+    overlay = nullptr;
+    overlayUntil = 0;
+}
+
+static void showPageSwitcher() {
+    closeOverlay();
+    const ThemeColors &th = theme();
+    overlay = card(lv_layer_top(), 8, 92, 464, 136);
+    lv_obj_set_style_border_color(overlay, col(th.line), 0);
+    lv_obj_set_style_border_width(overlay, 2, 0);
+    for (int i = 0; i < PAGE_COUNT; i++) {
+        bool on = i == page;
+        lv_obj_t *t = box(overlay, 14 + i * 88, 14, 84, 104, on ? th.accent : th.line);
+        text(t, F28, on ? th.bg : th.ink, LV_ALIGN_CENTER, 0, -14, PAGE_ICONS[i]);
+        text(t, F14, on ? th.bg : th.ink, LV_ALIGN_CENTER, 0, 24, PAGE_NAMES[i]);
+    }
+    overlayUntil = millis() + PAGE_SWITCH_MS;
+}
+
+static void showKnobReadout(int k) {
+    closeOverlay();
+    const ThemeColors &th = theme();
+    overlay = card(lv_layer_top(), 72, 84, 336, 152, true);
+    text(overlay, F40, th.accent, LV_ALIGN_TOP_LEFT, 16, 30, KNOB_ICONS[k]);
+    text(overlay, F14, th.muted, LV_ALIGN_TOP_LEFT, 88, 22, KNOB_NAMES[k]);
+    lv_obj_t *v = text(overlay, F40, th.ink, LV_ALIGN_TOP_LEFT, 88, 42, "");
+    lv_label_set_text_fmt(v, "%d%%", knobValue[k]);
+    bar(overlay, 16, 112, 298, 10, knobValue[k], col(th.accent));
+    overlayUntil = millis() + HUD_MS;
+}
+
+static void knobCard(lv_obj_t *parent, int k, bool held) {
+    const ThemeColors &th = theme();
+    int x = 320 + (k % 2) * 80, y = 32 + (k / 2) * 80;
+    lv_obj_t *c = box(parent, x, y, 72, 72, held ? th.accent : th.surface);
+    if (k < 3) {
+        arc(c, 4, 4, 64, 6, knobValue[k], col(th.accent));
+        text(c, F20, th.ink, LV_ALIGN_CENTER, 0, 0, KNOB_ICONS[k]);
+    } else {
+        text(c, F28, held ? th.bg : th.ink, LV_ALIGN_CENTER, 0, 0, LV_SYMBOL_LIST);
+    }
+}
+
+static void showControls() {
+    controlsUp = true;
+    closeOverlay();
+    const ThemeColors &th = theme();
+    controlsLayer = box(lv_layer_top(), 0, 0, SCREEN_W, SCREEN_H, th.bg, 0);
+    text(controlsLayer, F20, th.ink, LV_ALIGN_TOP_LEFT, 8, 6, PAGE_NAMES[page]);
+    lv_obj_t *c = card(controlsLayer, 8, 32, 304, 152);
+    text(c, F28, th.ink, LV_ALIGN_TOP_LEFT, 16, 24, "Controls");
+    lv_obj_t *p = text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, 16, 66, "");
+    lv_label_set_text_fmt(p, "%s page", PAGE_NAMES[page]);
+    text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 102, "Release Knob 4 to hide");
+    for (int k = 0; k < 4; k++) knobCard(controlsLayer, k, k == KNOB_MAIN);
+    const int w = 61, h = 56, gapX = 6, gapY = 8;
+    for (int i = 0; i < 14; i++) {
+        int x = 8 + (i % 7) * (w + gapX), y = 192 + (i / 7) * (h + gapY);
+        lv_obj_t *t = box(controlsLayer, x, y, w, h, th.surface);
+        if (page == PAGE_SOUNDS) {
+            lv_obj_t *n = text(t, F14, th.ink, LV_ALIGN_CENTER, 0, 0, SOUND_NAMES[i]);
+            lv_obj_set_style_text_letter_space(n, -1, 0);
+        } else {
+            text(t, F28, th.ink, LV_ALIGN_CENTER, 0, 0, HOME_KEYS[i]);
+        }
+    }
+}
+
+// ---- Timer flow ----
+
+static void scheduleRobot(uint32_t now) {
+    uint32_t every = ROBOT_EVERY_MS[robotFreq];
+    nextRobotAt = every ? now + every * 7 / 10 + random(every * 6 / 10) : 0;   // 70 to 130% of the interval
+    if (nextRobotAt == 0 && every) nextRobotAt = 1;
+}
+
+static void lockScreen() {
+    locked = true;
+    robotShowing = false;
+    closeOverlay();
+    scheduleRobot(millis());
+}
+
+static void closeAlert() {
+    robotDelete(alertRobot);
+    alertRobot = nullptr;
+    if (alertLayer) lv_obj_delete(alertLayer);
+    alertLayer = nullptr;
+    timerAlert = false;
+}
+
+// Shown when a phase ends; Knob 4 press starts the next one, hold just closes it
+static void showAlert(bool focusEnded) {
+    closeAlert();
+    timerAlert = true;
+    const ThemeColors &th = theme();
+    uint32_t next = phaseColor(phase);
+    alertLayer = card(lv_layer_top(), 40, 50, 400, 220);
+    lv_obj_set_style_border_color(alertLayer, col(next), 0);
+    lv_obj_set_style_border_width(alertLayer, 3, 0);
+    alertRobot = robotCreate(alertLayer, RB_HAPPY, 125, 4, 0.31f, th.accent, th.surface, 0);
+    text(alertLayer, F28, th.ink, LV_ALIGN_TOP_MID, 0, 80, focusEnded ? "Focus done!" : "Break over");
+    char buf[64];
+    if (focusEnded) {
+        snprintf(buf, sizeof(buf), "Session %d of %d. Time for a %d min break.", sessionsDone, SESSIONS_PER_ROUND, (int)(phaseMs(phase) / 60000));
+    } else {
+        snprintf(buf, sizeof(buf), "Ready for focus session %d of %d.", sessionsDone + 1, SESSIONS_PER_ROUND);
+    }
+    text(alertLayer, F14, th.muted, LV_ALIGN_TOP_MID, 0, 118, buf);
+    lv_obj_t *b = box(alertLayer, 16, 144, 362, 42, next);
+    text(b, F20, th.bg, LV_ALIGN_CENTER, 0, 0, focusEnded ? "Press to start break" : "Press to start focus");
+    text(alertLayer, F14, th.muted, LV_ALIGN_TOP_MID, 0, 192, "Hold Knob 4 to skip");
+}
+
+static void timerStartPause() {
+    if (timerRunning) {
+        timerLeft = timerRemaining();
+        if (timerLeft == 0) timerLeft = 1;
+        timerRunning = false;
+    } else {
+        pomodoroEnd = millis() + (timerLeft ? timerLeft : phaseMs(phase));
+        timerRunning = true;
+    }
+}
+
+static void timerReset() {
+    timerRunning = false;
+    timerLeft = 0;
+    phase = PH_FOCUS;
+    sessionsDone = 0;
+}
+
+static void phaseComplete() {
+    bool focusEnded = phase == PH_FOCUS;
+    timerRunning = false;
+    timerLeft = 0;
+    if (focusEnded) {
+        sessionsDone++;
+        phase = sessionsDone >= SESSIONS_PER_ROUND ? PH_LONG : PH_SHORT;
+    } else {
+        if (phase == PH_LONG) sessionsDone = 0;   // a new round of four
+        phase = PH_FOCUS;
+    }
+    Serial.printf("timer: %s finished, next %s\n", focusEnded ? "focus" : "break", phaseName(phase));
+    locked = false;   // the finish card wakes the deck from its clock
+    robotShowing = false;
+    showAlert(focusEnded);
+}
+
+// Mostly random, nudged by the hour and the weather
+static RobotExpr pickRobotExpr() {
+    char hm[8];
+    bool pm;
+    struct tm t;
+    clockText(hm, sizeof(hm), pm, t);
+    if ((t.tm_hour >= 23 || t.tm_hour < 6) && random(10) < 7) return RB_SLEEPY;
+    WeatherData w = weatherGet();
+    if (w.valid) {
+        WeatherKind k = weatherKind(w.code, w.day);
+        if ((k == WX_RAIN || k == WX_DRIZZLE || k == WX_STORM) && random(10) < 3) return RB_SAD;
+        if (k == WX_SUNNY && random(10) < 3) return RB_HAPPY;
+    }
+    static const RobotExpr DAYTIME[] = {RB_NEUTRAL, RB_HAPPY, RB_WINK, RB_LOVE, RB_LOOK, RB_LOOK, RB_SURPRISED, RB_NEUTRAL};
+    return DAYTIME[random(COUNT(DAYTIME))];
+}
+
+static void hideControls() {
+    controlsUp = false;
+    if (controlsLayer) lv_obj_delete(controlsLayer);
+    controlsLayer = nullptr;
+}
+
+// ---- Knob 4 flow ----
+
+static const char *modeName() {
+    switch (mode) {
+        case MODE_HIGHLIGHT: return "highlight";
+        case MODE_FOCUS: return "focus";
+        case MODE_LIST: return "list";
+        case MODE_WIFI: return "wifi";
+        default: return "none";
+    }
+}
+
+static void logState(const char *why) {
+    char tb[16];
+    timerText(tb, sizeof(tb));
+    Serial.printf("ui: %s -> page=%s mode=%s sel=%d list=%d/%d locked=%d controls=%d theme=%d timer=%s/%s/%s/%d alert=%d robot=%d heap=%u\n",
+                  why, PAGE_NAMES[page], modeName(), sel, listKind, listSel, locked, controlsUp, themeIndex(),
+                  phaseName(phase), timerRunning ? "run" : timerActive() ? "paused" : "idle", tb, sessionsDone, timerAlert, robotShowing,
+                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+}
+
+static int highlightCount() {
+    switch (page) {
+        case PAGE_MONITOR: return MON_COUNT;
+        case PAGE_SOUNDS: return SOUND_COUNT;
+        case PAGE_TIMER: return TM_COUNT;
+        case PAGE_SETTINGS: return SET_COUNT;
+        default: return 0;
+    }
+}
+
+static int wrap(int v, int n) { return ((v % n) + n) % n; }
+
+static void savePrefs() {
+    Preferences p;
+    p.begin("ui", false);
+    p.putInt("theme", themeIndex());
+    p.putInt("clockMin", clockAfterMin);
+    p.putString("country", regionCountry(regionCountryIdx).name);
+    p.putString("city", city().name);
+    p.putBool("fahrenheit", useFahrenheit);
+    p.putInt("robot", robotFreq);
+    p.putInt("focusMin", focusMin);
+    p.putInt("breakMin", breakMin);
+    p.end();
+}
+
+static void loadPrefs() {
+    Preferences p;
+    p.begin("ui", false);
+    themeSelect(p.getInt("theme", 0));
+    clockAfterMin = p.getInt("clockMin", CLOCK_AFTER_DEFAULT_MIN);
+    String country = p.getString("country", REGION_DEFAULT_COUNTRY);
+    String cityName = p.getString("city", REGION_DEFAULT_CITY);
+    useFahrenheit = p.getBool("fahrenheit", false);
+    robotFreq = constrain(p.getInt("robot", 1), 0, COUNT(ROBOT_CHOICES) - 1);
+    focusMin = p.getInt("focusMin", 25);
+    breakMin = p.getInt("breakMin", 5);
+    p.end();
+    if (!regionFind(country.c_str(), cityName.c_str(), regionCountryIdx, regionCityIdx) &&
+        !regionFind(REGION_DEFAULT_COUNTRY, REGION_DEFAULT_CITY, regionCountryIdx, regionCityIdx)) {
+        regionCountryIdx = regionCityIdx = 0;
+    }
+}
+
+static void startSound(int i) {
+    if (i < 0 || i >= SOUND_COUNT) return;
+    playing = i;
+    playStart = millis();
+    Serial.printf("ui: play sound %d (%s)\n", i, SOUND_NAMES[i]);   // the PC app takes over in step 3
+}
+
+static void openList(ListKind k, int current) {
+    mode = MODE_LIST;
+    listKind = k;
+    listSel = current;
+}
+
+static void mainTurn(int delta) {
+    if (locked || controlsUp || timerAlert) return;
+    switch (mode) {
+        case MODE_NONE:
+            page = (Page)wrap(page + delta, PAGE_COUNT);
+            rebuild();
+            showPageSwitcher();
+            break;
+        case MODE_HIGHLIGHT:
+            sel = wrap(sel + delta, highlightCount());
+            rebuild();
+            break;
+        case MODE_LIST:
+            listSel = wrap(listSel + delta, listCount());
+            rebuild();
+            break;
+        default:
+            break;
+    }
+    logState("turn");
+}
+
+static void mainPress() {
+    if (timerAlert) {   // start the next phase
+        closeAlert();
+        timerStartPause();
+        rebuild();
+        logState("alert: start next");
+        return;
+    }
+    if (locked) {
+        locked = false;
+        robotShowing = false;
+        rebuild();
+        logState("unlock");
+        return;
+    }
+    switch (mode) {
+        case MODE_NONE:
+            if (page == PAGE_HOME) {
+                lockScreen();
+            } else {
+                mode = MODE_HIGHLIGHT;
+                sel = 0;
+            }
+            break;
+        case MODE_HIGHLIGHT:
+            if (page == PAGE_MONITOR || page == PAGE_SOUNDS) {
+                mode = MODE_FOCUS;
+            } else if (page == PAGE_TIMER) {
+                if (sel == TM_START) timerStartPause();
+                else if (sel == TM_RESET) timerReset();
+                else if (sel == TM_FOCUS) {
+                    int cur = 0;
+                    for (int i = 0; i < COUNT(FOCUS_CHOICES); i++) if (FOCUS_CHOICES[i] == focusMin) cur = i;
+                    openList(LIST_FOCUS, cur);
+                } else {
+                    int cur = 0;
+                    for (int i = 0; i < COUNT(BREAK_CHOICES); i++) if (BREAK_CHOICES[i] == breakMin) cur = i;
+                    openList(LIST_BREAK, cur);
+                }
+            } else if (sel == SET_ROBOT) {
+                openList(LIST_ROBOT, robotFreq);
+            } else if (sel == SET_THEME) {
+                openList(LIST_THEME, themeIndex());
+            } else if (sel == SET_CLOCK) {
+                int cur = 0;
+                for (int i = 0; i < CLOCK_CHOICE_COUNT; i++) {
+                    if (CLOCK_CHOICES[i] == clockAfterMin) cur = i;
+                }
+                openList(LIST_CLOCK, cur);
+            } else if (sel == SET_WIFI) {
+                mode = MODE_WIFI;
+                wifiStartPortal();
+            } else if (sel == SET_REGION) {
+                openList(LIST_COUNTRY, regionCountryIdx);
+            } else if (sel == SET_UNIT) {
+                openList(LIST_UNIT, useFahrenheit ? 1 : 0);
+            } else if (sel == SET_TOUCH) {
+                touchCalibrate();
+            }
+            break;
+        case MODE_FOCUS:
+            if (page == PAGE_SOUNDS) startSound(sel);
+            break;
+        case MODE_LIST:
+            switch (listKind) {
+                case LIST_THEME:
+                    themeSelect(listSel);
+                    mode = MODE_HIGHLIGHT;
+                    break;
+                case LIST_CLOCK:
+                    clockAfterMin = CLOCK_CHOICES[listSel];
+                    mode = MODE_HIGHLIGHT;
+                    break;
+                case LIST_COUNTRY:
+                    listCountry = listSel;
+                    openList(LIST_CITY, listCountry == regionCountryIdx ? regionCityIdx : 0);
+                    break;
+                case LIST_CITY:
+                    regionCountryIdx = listCountry;
+                    regionCityIdx = listSel;
+                    applyRegion();
+                    mode = MODE_HIGHLIGHT;
+                    break;
+                case LIST_UNIT:
+                    useFahrenheit = listSel == 1;
+                    applyRegion();   // refetches in the new unit
+                    mode = MODE_HIGHLIGHT;
+                    break;
+                case LIST_FOCUS:
+                    focusMin = FOCUS_CHOICES[listSel];
+                    mode = MODE_HIGHLIGHT;
+                    break;
+                case LIST_BREAK:
+                    breakMin = BREAK_CHOICES[listSel];
+                    mode = MODE_HIGHLIGHT;
+                    break;
+                case LIST_ROBOT:
+                    robotFreq = listSel;
+                    mode = MODE_HIGHLIGHT;
+                    break;
+            }
+            savePrefs();
+            break;
+        case MODE_WIFI:
+            break;   // the phone does the work; hold cancels
+    }
+    rebuild();
+    logState("press");
+}
+
+static void mainHold() {
+    if (timerAlert) {   // skip: the next phase waits on the Timer page
+        closeAlert();
+        rebuild();
+        logState("alert: skip");
+        return;
+    }
+    if (locked) return;
+    switch (mode) {
+        case MODE_FOCUS:
+            mode = MODE_HIGHLIGHT;
+            rebuild();
+            break;
+        case MODE_LIST:
+            if (listKind == LIST_CITY) openList(LIST_COUNTRY, listCountry);   // back to the countries
+            else mode = MODE_HIGHLIGHT;
+            rebuild();
+            break;
+        case MODE_WIFI:
+            wifiStopPortal();
+            mode = MODE_HIGHLIGHT;
+            rebuild();
+            break;
+        case MODE_HIGHLIGHT:
+            mode = MODE_NONE;
+            rebuild();
+            break;
+        case MODE_NONE:
+            showControls();
+            break;
+    }
+    logState("hold");
+}
+
+static void handleEvent(const InputEvent &e) {
+    lastInput = millis();
+    switch (e.type) {
+        case INPUT_KEY_DOWN:
+            Serial.printf("input: key %d down\n", e.index + 1);
+            if (!locked && page == PAGE_SOUNDS) startSound(e.index);
+            break;
+        case INPUT_KEY_UP:
+            Serial.printf("input: key %d up\n", e.index + 1);
+            break;
+        case INPUT_KNOB_TURN:
+            Serial.printf("input: knob %d turn %+d\n", e.index + 1, e.delta);
+            if (e.index == KNOB_MAIN) {
+                mainTurn(e.delta);
+            } else {
+                knobValue[e.index] = constrain(knobValue[e.index] + e.delta * 2, 0, 100);
+                if (!locked && !controlsUp) showKnobReadout(e.index);
+            }
+            break;
+        case INPUT_KNOB_DOWN:
+            Serial.printf("input: knob %d down\n", e.index + 1);
+            break;
+        case INPUT_KNOB_UP:
+            Serial.printf("input: knob %d up\n", e.index + 1);
+            if (e.index == KNOB_MAIN && controlsUp) {
+                hideControls();
+                logState("release");
+            }
+            break;
+        case INPUT_KNOB_PRESS:
+            Serial.printf("input: knob %d press\n", e.index + 1);
+            if (e.index == KNOB_MAIN) mainPress();
+            break;
+        case INPUT_KNOB_HOLD:
+            Serial.printf("input: knob %d hold\n", e.index + 1);
+            if (e.index == KNOB_MAIN) mainHold();
+            break;
+    }
+}
+
+static void logNet(const char *why) {
+    WeatherData w = weatherGet();
+    char hm[8];
+    bool pm;
+    struct tm t;
+    clockText(hm, sizeof(hm), pm, t);
+    Serial.printf("net: %s -> wifi=%s ssid=%s ip=%s portal=%d region=%s/%s tz=%s time=%04d-%02d-%02d %s %s weather=%s %.1f code=%d\n",
+                  why, wifiConnected() ? "up" : "down", wifiSsid().c_str(), WiFi.localIP().toString().c_str(), wifiPortalState(),
+                  regionCountry(regionCountryIdx).name, city().name, city().tz, t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, hm,
+                  pm ? "PM" : "AM", w.valid ? "ok" : "none", w.temp, w.code);
+}
+
+// Lets the flow be tested over USB serial without touching the hardware
+static void pollSerial() {
+    while (Serial.available()) {
+        char c = Serial.read();
+        InputEvent e{INPUT_KNOB_TURN, KNOB_MAIN, 0};
+        switch (c) {
+            case 'a': e.delta = -1; inputInject(e); break;
+            case 'd': e.delta = 1; inputInject(e); break;
+            case 'p': e.type = INPUT_KNOB_PRESS; inputInject(e); break;
+            case 'h': e.type = INPUT_KNOB_HOLD; inputInject(e); break;
+            case 'r': e.type = INPUT_KNOB_UP; inputInject(e); break;
+            case 'i': lastInput = millis() - 60UL * 60UL * 1000UL; break;   // pretend idle for an hour
+            case 's': logState("status"); break;
+            case 'w': logNet("status"); break;
+            case 't': Serial.printf("ui: date label = \"%s\"\n", wDate ? lv_label_get_text(wDate) : "(not on Home)"); break;
+            case 'c': touchCalibrate(); rebuild(); break;
+            case 'f':   // fast-forward: the running phase ends in 3 s
+                if (!timerRunning) timerStartPause();
+                pomodoroEnd = millis() + 3000;
+                logState("timer fast-forward");
+                break;
+            case 'b':   // show the next robot expression now (on the lock screen)
+                if (!locked) lockScreen();
+                robotTest = (robotTest + 1) % RB_COUNT;
+                robotExpr = (RobotExpr)robotTest;
+                robotShowing = true;
+                rebuild();
+                Serial.printf("robot: showing %s\n", robotName(robotExpr));
+                break;
+            default: break;
+        }
+    }
+}
+
+// ---- Public ----
+
+void appBegin() {
+    loadPrefs();
+    setenv("TZ", city().tz, 1);
+    tzset();
+    setBuildTime();
+    readBattery();
+    for (int i = 0; i < HISTORY; i++) {
+        cpuHistory[i] = 30;
+        gpuHistory[i] = 60;
+    }
+    weatherBegin();
+    wifiBegin();
+    applyRegion();
+    scr = themeScreen(nullptr);
+    lv_screen_load(scr);
+    lastInput = millis();
+    rebuild();
+    logState("start");
+}
+
+void appUpdate() {
+    pollSerial();
+    wifiLoop();
+    InputEvent e;
+    while (inputPoll(e)) handleEvent(e);
+
+    uint32_t now = millis();
+    if (overlay && now > overlayUntil) closeOverlay();
+    if (playing >= 0 && (now - playStart) / 1000.0f >= SOUND_SECONDS[playing]) {
+        playing = -1;
+        if (page == PAGE_SOUNDS && !locked) rebuild();
+    }
+
+    // Wi-Fi came up: set the clock from the internet and fetch the weather
+    bool connected = wifiConnected();
+    if (connected != wasConnected) {
+        wasConnected = connected;
+        if (connected) {
+            configTzTime(city().tz, "pool.ntp.org", "time.google.com");
+            weatherRefresh();
+        }
+        logNet(connected ? "wifi up" : "wifi down");
+        if (!controlsUp) rebuild();
+    }
+
+    // Setup page progress on the Wi-Fi screen; close it a moment after a successful join
+    PortalState ps = wifiPortalState();
+    if (ps != shownPortal) {
+        shownPortal = ps;
+        if (ps == PORTAL_DONE) portalDoneAt = now;
+        refreshWifiStatus();
+    }
+    if (ps == PORTAL_DONE && now - portalDoneAt > 2500) {
+        wifiStopPortal();
+        if (mode == MODE_WIFI) {
+            mode = MODE_HIGHLIGHT;
+            if (!controlsUp) rebuild();
+        }
+        logState("wifi saved");
+    }
+
+    // New weather: redraw the pages that show it
+    if (weatherVersion() != shownWeather && !controlsUp && (locked || page == PAGE_HOME)) rebuild();
+
+    // Auto clock: everywhere except Monitor and the Wi-Fi setup screen. Only a Knob 4 press brings the page back.
+    if (!locked && !controlsUp && !timerAlert && clockAfterMin > 0 && page != PAGE_MONITOR && mode != MODE_WIFI &&
+        now - lastInput >= (uint32_t)clockAfterMin * 60000UL) {
+        lockScreen();
+        rebuild();
+        logState("auto clock");
+    }
+
+    // Timer phase finished
+    if (timerRunning && (int32_t)(pomodoroEnd - now) <= 0) {
+        phaseComplete();
+        if (!controlsUp) rebuild();
+        logState("timer done");
+    }
+
+    // Robot face: appears on the lock screen now and then, then hands back to the clock
+    if (locked && !robotShowing && nextRobotAt && now >= nextRobotAt) {
+        robotExpr = pickRobotExpr();
+        robotShowing = true;
+        rebuild();
+        Serial.printf("robot: showing %s\n", robotName(robotExpr));
+    }
+    static uint32_t lastFrame = 0;
+    if (now - lastFrame >= 33) {   // about 30 frames a second while a face is up
+        lastFrame = now;
+        if (lockRobot) robotTick(lockRobot, now);
+        if (alertRobot) robotTick(alertRobot, now);
+    }
+    if (robotShowing && lockRobot && robotDone(lockRobot, now)) {
+        robotShowing = false;
+        scheduleRobot(now);
+        rebuild();
+    }
+
+    static uint32_t lastTick = 0;
+    if (now - lastTick >= 1000) {
+        lastTick = now;
+        simulateStats();
+        static int batt = 0;
+        if (++batt >= 5) {
+            batt = 0;
+            readBattery();
+        }
+        refreshValues();
+    }
+}
