@@ -76,9 +76,9 @@ static const char *PAGE_ICONS[PAGE_COUNT] = {LV_SYMBOL_HOME, LV_SYMBOL_LIST, LV_
 
 #define COUNT(a) ((int)(sizeof(a) / sizeof((a)[0])))
 
-// Which page sits in each left-to-right slot of the page switcher and status dots. Flipped
-// along with Knob 4, so the highlight always moves the same way the knob turns.
-static int pageInSlot(int slot) { return KNOB4_DIRECTION < 0 ? PAGE_COUNT - 1 - slot : slot; }
+// Which page sits in each left-to-right slot of the page switcher and status dots: always
+// Home, Monitor, Sounds, Timer, Settings. Turning Knob 4 clockwise moves to the right.
+static int pageInSlot(int slot) { return slot; }
 
 // ---- Timer (Pomodoro) ----
 enum TimerPhase { PH_FOCUS, PH_SHORT, PH_LONG };
