@@ -5,12 +5,14 @@
 #include "hal/display.h"
 #include "hal/input.h"
 #include "hal/sd_card.h"
+#include "hal/usb_hid.h"
 #include "ui/theme.h"
 #include "ui/icons.h"
 #include "ui/app.h"
 #include "ui/touch_test.h"
 
 void setup() {
+    hidBegin();   // keyboard, media keys and mouse wheel over USB, next to the serial port
     Serial.begin(115200);
     delay(300);
     Serial.printf("PSRAM: %u KB free\n", ESP.getFreePsram() / 1024);

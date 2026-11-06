@@ -11,6 +11,7 @@
 #include "weather_icons.h"
 #include "robot.h"
 #include "../hal/input.h"
+#include "../hal/usb_hid.h"
 #include "../hal/display.h"
 #include "../net/regions.h"
 #include "../net/weather.h"
@@ -112,14 +113,8 @@ static RobotExpr robotExpr = RB_NEUTRAL;
 static uint32_t nextRobotAt = 0;   // 0 = none scheduled
 static int robotTest = -1;         // serial 'b' steps through every expression
 
-// Placeholder content until the PC app (step 3) and key config exist
-static const char *KNOB_NAMES[3] = {"Volume", "Mic", "Brightness"};
-static const char *KNOB_ICONS[3] = {LV_SYMBOL_VOLUME_MAX, LV_SYMBOL_AUDIO, LV_SYMBOL_IMAGE};
-static int knobValue[3] = {62, 80, 45};
-static const char *HOME_KEYS[14] = {
-    LV_SYMBOL_HOME, LV_SYMBOL_KEYBOARD, LV_SYMBOL_DIRECTORY, LV_SYMBOL_ENVELOPE, LV_SYMBOL_BELL, LV_SYMBOL_AUDIO, LV_SYMBOL_VIDEO,
-    LV_SYMBOL_PREV, LV_SYMBOL_PLAY, LV_SYMBOL_NEXT, LV_SYMBOL_MUTE, LV_SYMBOL_IMAGE, LV_SYMBOL_EYE_CLOSE, LV_SYMBOL_SHUFFLE,
-};
+// Keys and Knobs 1-3 act as a USB keyboard; their actions live in hal/usb_hid.cpp.
+// Sounds are placeholders until the PC app exists.
 static const int SOUND_COUNT = 12;
 static const char *SOUND_NAMES[14] = {"Airhorn", "Laugh", "Drums", "Bell", "Win", "Fail", "Intro", "Crowd", "Boo", "Ding", "Rimshot", "Outro", "", ""};
 static const float SOUND_SECONDS[14] = {3, 2, 2, 1, 4, 3, 8, 5, 2, 1, 1, 8, 0, 0};
@@ -546,11 +541,7 @@ static void buildSounds() {
         wPlayName = text(c, F40, playing >= 0 ? th.ink : th.muted, LV_ALIGN_TOP_LEFT, 84, 70, playing >= 0 ? SOUND_NAMES[playing] : "Sounds");
         wPlayBar = bar(c, 16, 154, 426, 10, 0, col(th.accent));
         wPlayTime = text(c, F20, th.ink, LV_ALIGN_TOP_LEFT, 16, 174, "");
-        text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 234, "Volume");
-        bar(c, 80, 240, 310, 6, knobValue[0], col(th.ink));
-        static char vol[8];
-        snprintf(vol, sizeof(vol), "%d%%", knobValue[0]);
-        text(c, F14, th.ink, LV_ALIGN_TOP_RIGHT, -16, 234, vol);
+        text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 234, LV_SYMBOL_VOLUME_MAX "  Knob 1 sets the PC's volume");
     }
 }
 
@@ -1056,15 +1047,16 @@ static void showPageSwitcher() {
     overlayUntil = millis() + PAGE_SWITCH_MS;
 }
 
-static void showKnobReadout(int k) {
+// Brief readout while Knobs 1-3 turn. The PC doesn't report its volume back over a plain
+// USB keyboard, so this shows what was sent rather than a level.
+static void showKnobReadout(int k, int delta) {
     closeOverlay();
     const ThemeColors &th = theme();
-    overlay = card(lv_layer_top(), 72, 84, 336, 152, true);
-    text(overlay, F40, th.accent, LV_ALIGN_TOP_LEFT, 16, 30, KNOB_ICONS[k]);
-    text(overlay, F14, th.muted, LV_ALIGN_TOP_LEFT, 88, 22, KNOB_NAMES[k]);
-    lv_obj_t *v = text(overlay, F40, th.ink, LV_ALIGN_TOP_LEFT, 88, 42, "");
-    lv_label_set_text_fmt(v, "%d%%", knobValue[k]);
-    bar(overlay, 16, 112, 298, 10, knobValue[k], col(th.accent));
+    overlay = card(lv_layer_top(), 92, 104, 296, 112, true);
+    text(overlay, F40, th.accent, LV_ALIGN_LEFT_MID, 20, 0, hidKnobIcon(k));
+    text(overlay, F14, th.muted, LV_ALIGN_TOP_LEFT, 88, 22, hidKnobName(k));
+    static const char *ACTION[3][2] = {{"Down", "Up"}, {"Up", "Down"}, {"Out", "In"}};
+    text(overlay, F28, th.ink, LV_ALIGN_TOP_LEFT, 88, 44, ACTION[k][delta > 0 ? 1 : 0]);
     overlayUntil = millis() + HUD_MS;
 }
 
@@ -1073,8 +1065,8 @@ static void knobCard(lv_obj_t *parent, int k, bool held) {
     int x = 320 + (k % 2) * 80, y = 32 + (k / 2) * 80;
     lv_obj_t *c = box(parent, x, y, 72, 72, held ? th.accent : th.surface);
     if (k < 3) {
-        arc(c, 4, 4, 64, 6, knobValue[k], col(th.accent));
-        text(c, F20, th.ink, LV_ALIGN_CENTER, 0, 0, KNOB_ICONS[k]);
+        text(c, F20, th.ink, LV_ALIGN_TOP_MID, 0, 12, hidKnobIcon(k));
+        text(c, F14, th.muted, LV_ALIGN_BOTTOM_MID, 0, -10, hidKnobName(k));
     } else {
         text(c, F28, held ? th.bg : th.ink, LV_ALIGN_CENTER, 0, 0, LV_SYMBOL_LIST);
     }
@@ -1100,7 +1092,10 @@ static void showControls() {
             lv_obj_t *n = text(t, F14, th.ink, LV_ALIGN_CENTER, 0, 0, SOUND_NAMES[i]);
             lv_obj_set_style_text_letter_space(n, -1, 0);
         } else {
-            text(t, F28, th.ink, LV_ALIGN_CENTER, 0, 0, HOME_KEYS[i]);
+            const KeyAction &a = hidKeyAction(i);
+            text(t, F20, th.ink, LV_ALIGN_TOP_MID, 0, 8, a.icon);
+            lv_obj_t *n = text(t, F14, th.muted, LV_ALIGN_BOTTOM_MID, 0, -6, a.label);
+            lv_obj_set_style_text_letter_space(n, -1, 0);
         }
     }
 }
@@ -1463,7 +1458,9 @@ static void handleEvent(const InputEvent &e) {
     switch (e.type) {
         case INPUT_KEY_DOWN:
             Serial.printf("input: key %d down\n", e.index + 1);
+            // On Sounds the keys play sounds; everywhere else (the clock too) they're shortcuts
             if (!locked && page == PAGE_SOUNDS) startSound(e.index);
+            else hidKey(e.index);
             break;
         case INPUT_KEY_UP:
             Serial.printf("input: key %d up\n", e.index + 1);
@@ -1484,8 +1481,8 @@ static void handleEvent(const InputEvent &e) {
                     clicks = 0;
                 }
             } else {
-                knobValue[e.index] = constrain(knobValue[e.index] + e.delta * 2, 0, 100);
-                if (!locked && !controlsUp) showKnobReadout(e.index);
+                hidKnobTurn(e.index, e.delta);
+                if (!locked && !controlsUp && !timerAlert) showKnobReadout(e.index, e.delta);
             }
             break;
         case INPUT_KNOB_DOWN:
@@ -1501,6 +1498,7 @@ static void handleEvent(const InputEvent &e) {
         case INPUT_KNOB_PRESS:
             Serial.printf("input: knob %d press\n", e.index + 1);
             if (e.index == KNOB_MAIN) mainPress();
+            else hidKnobPress(e.index);
             break;
         case INPUT_KNOB_HOLD:
             Serial.printf("input: knob %d hold\n", e.index + 1);
