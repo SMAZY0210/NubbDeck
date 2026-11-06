@@ -1,6 +1,7 @@
 #include "robot.h"
 #include <Arduino.h>
 #include <math.h>
+#include "safe_serial.h"   // Serial that never waits (see the header)
 
 static const uint32_t LOVE_COLOR = 0xFF6B8A;
 static const uint32_t OPEN_MS = 260, CLOSE_MS = 260;

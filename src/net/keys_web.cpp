@@ -7,6 +7,7 @@
 #include <esp_random.h>
 #include "../hal/usb_hid.h"
 #include "device_auth.h"
+#include "safe_serial.h"   // Serial that never waits (see the header)
 
 static WebServer server(80);
 static bool routesAdded = false, active = false, mdnsUp = false;

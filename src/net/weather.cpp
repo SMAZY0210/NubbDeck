@@ -4,6 +4,7 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include "app_config.h"
+#include "safe_serial.h"   // Serial that never waits (see the header)
 
 static SemaphoreHandle_t lock;
 static TaskHandle_t task;

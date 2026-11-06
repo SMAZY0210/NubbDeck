@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <esp_attr.h>
 #include <esp_system.h>
+#include "safe_serial.h"   // Serial that never waits (see the header)
 
 static const uint32_t MAGIC = 0xC0FFEE42;
 static const int N = 24;

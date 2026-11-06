@@ -7,6 +7,7 @@
 #include "USBHIDConsumerControl.h"
 #include "USBHIDMouse.h"
 #include "ble_hid.h"
+#include "safe_serial.h"   // Serial that never waits (see the header)
 
 // Every action goes out over USB and, when a device is paired and connected, Bluetooth too
 

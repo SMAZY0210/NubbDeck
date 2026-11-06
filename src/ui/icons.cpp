@@ -6,6 +6,7 @@
 extern "C" unsigned lodepng_decode32(unsigned char **out, unsigned *w, unsigned *h, const unsigned char *in, size_t insize);
 #include "app_config.h"
 #include "../hal/sd_card.h"
+#include "safe_serial.h"   // Serial that never waits (see the header)
 
 // .icn header: "ICN1", width u16, height u16, format u8 (0 = RGB565, 1 = RGB565 + alpha), 3 pad bytes
 struct __attribute__((packed)) IcnHeader {

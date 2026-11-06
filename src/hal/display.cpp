@@ -8,6 +8,7 @@
 #include "pins.h"
 #include "app_config.h"
 #include "spi_bus.h"
+#include "safe_serial.h"   // Serial that never waits (see the header)
 
 // MSP3520: ILI9488 + XPT2046 on one SPI bus (shared with the SD card).
 class LGFX : public lgfx::LGFX_Device {

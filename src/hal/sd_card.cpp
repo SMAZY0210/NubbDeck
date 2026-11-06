@@ -4,6 +4,7 @@
 #include "pins.h"
 #include "app_config.h"
 #include "spi_bus.h"
+#include "safe_serial.h"   // Serial that never waits (see the header)
 
 static bool ready = false;
 

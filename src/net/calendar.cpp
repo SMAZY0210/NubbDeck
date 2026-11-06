@@ -4,6 +4,7 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include "ca_roots.h"
+#include "safe_serial.h"   // Serial that never waits (see the header)
 
 static const uint32_t CAL_REFRESH_MS = 10UL * 60UL * 1000UL, CAL_RETRY_MS = 2UL * 60UL * 1000UL;
 static const size_t URL_MAX = 480;

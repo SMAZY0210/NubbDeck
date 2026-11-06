@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <NimBLEDevice.h>
 #include <NimBLEHIDDevice.h>
+#include "safe_serial.h"   // Serial that never waits (see the header)
 
 static const char *DEVICE_NAME = "StreamdeckV2";
 static const uint32_t AUTH_TIMEOUT_MS = 10000;   // drop a link that never encrypts

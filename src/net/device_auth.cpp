@@ -3,6 +3,7 @@
 #include <esp_random.h>
 #include "mbedtls/md.h"
 #include "mbedtls/pkcs5.h"
+#include "safe_serial.h"   // Serial that never waits (see the header)
 
 static const uint32_t ITERATIONS = 4000;   // about a quarter of a second on the ESP32-S3
 static const size_t SALT_LEN = 16, HASH_LEN = 32;

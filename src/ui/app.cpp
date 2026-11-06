@@ -21,6 +21,7 @@
 #include "../net/keys_web.h"
 #include "../net/device_auth.h"
 #include "../net/calendar.h"
+#include "safe_serial.h"   // Serial that never waits (see the header)
 
 // The current theme's fonts (see tools/build_fonts.py)
 #define F14 (themeFonts().f14)
@@ -2630,6 +2631,7 @@ static void pollSerial() {
             case 't': Serial.printf("ui: date label = \"%s\"\n", wDate ? lv_label_get_text(wDate) : "(not on Home)"); break;
             case 'c': disableLoopWDT(); touchCalibrate(); enableLoopWDT(); rebuild(); break;
             case 'R': crumbsPrint(); break;
+            case '!': Serial.println("test: restarting"); Serial.flush(); delay(100); ESP.restart(); break;
             case 'f':   // fast-forward: the running phase ends in 3 s
                 if (!timerRunning) timerStartPause();
                 pomodoroEnd = millis() + 3000;

@@ -4,6 +4,7 @@
 #include <WebServer.h>
 #include <WiFi.h>
 #include "device_auth.h"
+#include "safe_serial.h"   // Serial that never waits (see the header)
 
 static const uint32_t CONNECT_TIMEOUT_MS = 20000;
 

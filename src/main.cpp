@@ -11,6 +11,7 @@
 #include "ui/icons.h"
 #include "ui/app.h"
 #include "ui/touch_test.h"
+#include "safe_serial.h"   // Serial that never waits (see the header)
 
 void setup() {
     hidBegin();   // keyboard, media keys and mouse wheel over USB, next to the serial port
