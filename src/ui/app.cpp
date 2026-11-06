@@ -12,6 +12,7 @@
 #include "robot.h"
 #include "../hal/input.h"
 #include "../hal/usb_hid.h"
+#include "../hal/ble_hid.h"
 #include "../hal/display.h"
 #include "../net/regions.h"
 #include "../net/weather.h"
@@ -33,8 +34,8 @@ static const uint32_t SUN_COLOR = 0xF2B544, WATER_COLOR = 0x2E9BE8;
 // ---- State ----
 
 enum Page { PAGE_HOME, PAGE_MONITOR, PAGE_SOUNDS, PAGE_TIMER, PAGE_SETTINGS, PAGE_COUNT };
-enum Mode { MODE_NONE, MODE_HIGHLIGHT, MODE_FOCUS, MODE_LIST, MODE_WIFI, MODE_KEYS };
-enum ListKind { LIST_THEME, LIST_CLOCK, LIST_COUNTRY, LIST_CITY, LIST_UNIT, LIST_FOCUS, LIST_BREAK, LIST_ROBOT };
+enum Mode { MODE_NONE, MODE_HIGHLIGHT, MODE_FOCUS, MODE_LIST, MODE_WIFI, MODE_KEYS, MODE_PAIR };
+enum ListKind { LIST_THEME, LIST_CLOCK, LIST_COUNTRY, LIST_CITY, LIST_UNIT, LIST_FOCUS, LIST_BREAK, LIST_ROBOT, LIST_BLE };
 
 static const uint8_t KNOB_MAIN = 3;   // Knob 4 drives the display
 
@@ -50,6 +51,10 @@ static uint32_t lastInput = 0;
 static int clockAfterMin = CLOCK_AFTER_DEFAULT_MIN;
 static int regionCountryIdx = 0, regionCityIdx = 0;
 static bool useFahrenheit = false;
+static bool bluetoothOn = true;
+static bool wasBleConnected = false;
+static const uint32_t PAIR_WINDOW_MS = 120000;
+static int pairNotice = 0;   // 0 normal, 1 "press again to forget", 2 "forgot them"
 static bool wasConnected = false;
 static uint32_t shownWeather = 0;
 static PortalState shownPortal = PORTAL_OFF;
@@ -144,7 +149,7 @@ static lv_obj_t *wCpuArc, *wGpuArc, *wNetDown, *wNetUp, *wRamText;
 static lv_obj_t *wChart;
 static lv_chart_series_t *wCpuSeries, *wGpuSeries;
 static lv_obj_t *wPlayName, *wPlayBar, *wPlayTime;
-static lv_obj_t *wWifiStatus, *wKeysStatus;
+static lv_obj_t *wWifiStatus, *wKeysStatus, *wPairStatus, *wStatusBt;
 static lv_obj_t *wTimerPill, *wTimerPillText, *wTimerTime, *wTimerBar;
 static int lockPillY = 0;
 static lv_obj_t *alertLayer;
@@ -316,7 +321,7 @@ static void clearRefs() {
     wCpuSeries = wGpuSeries = nullptr;
     wPlayName = wPlayBar = wPlayTime = nullptr;
     wWifiStatus = nullptr;
-    wKeysStatus = nullptr;
+    wKeysStatus = wPairStatus = wStatusBt = nullptr;
     wTimerPill = wTimerPillText = wTimerTime = wTimerBar = nullptr;
 }
 
@@ -342,6 +347,7 @@ static void statusBar(const char *title, bool showClock) {
     batteryText(buf, sizeof(buf));
     wBattery = text(scr, F14, th.ink, LV_ALIGN_TOP_RIGHT, -8, 9, buf);
     wStatusWifi = text(scr, F14, wifiConnected() ? th.ink : th.muted, LV_ALIGN_TOP_RIGHT, -80, 9, LV_SYMBOL_WIFI);
+    if (bleConnected()) wStatusBt = text(scr, F14, th.ink, LV_ALIGN_TOP_RIGHT, -100, 9, LV_SYMBOL_BLUETOOTH);
     if (showClock) wStatusClock = text(scr, F14, th.muted, LV_ALIGN_TOP_RIGHT, -120, 9, "");
     if (page != PAGE_TIMER) timerPill(scr, F14, 22);
 }
@@ -552,7 +558,7 @@ static void buildSounds() {
 }
 
 // Settings rows
-enum { SET_THEME, SET_CLOCK, SET_ROBOT, SET_KEYS, SET_WIFI, SET_REGION, SET_UNIT, SET_SERVER, SET_TOUCH, SET_ABOUT, SET_COUNT };
+enum { SET_THEME, SET_CLOCK, SET_ROBOT, SET_KEYS, SET_BLE, SET_PAIR, SET_WIFI, SET_REGION, SET_UNIT, SET_SERVER, SET_TOUCH, SET_ABOUT, SET_COUNT };
 static const int VISIBLE_ROWS = 6;
 
 static void clockChoiceText(char *buf, size_t n, int minutes) {
@@ -582,6 +588,7 @@ static int listCount() {
         case LIST_FOCUS: return COUNT(FOCUS_CHOICES);
         case LIST_BREAK: return COUNT(BREAK_CHOICES);
         case LIST_ROBOT: return COUNT(ROBOT_CHOICES);
+        case LIST_BLE: return 2;
         default: return 2;
     }
 }
@@ -595,6 +602,7 @@ static const char *listTitle() {
         case LIST_FOCUS: return "Focus length";
         case LIST_BREAK: return "Break length";
         case LIST_ROBOT: return "Robot face";
+        case LIST_BLE: return "Bluetooth";
         default: return "Temperature";
     }
 }
@@ -641,6 +649,11 @@ static void buildList() {
                 snprintf(name, sizeof(name), "%s", ROBOT_CHOICES[item]);
                 if (item == robotFreq) snprintf(value, sizeof(value), LV_SYMBOL_OK);
                 else snprintf(value, sizeof(value), "%s", ROBOT_CHOICE_HINTS[item]);
+                break;
+            case LIST_BLE:
+                snprintf(name, sizeof(name), item ? "Off" : "On");
+                if ((item == 0) == bluetoothOn) snprintf(value, sizeof(value), LV_SYMBOL_OK);
+                else snprintf(value, sizeof(value), item ? "USB only" : "USB and Bluetooth");
                 break;
             default:
                 snprintf(name, sizeof(name), item ? "Fahrenheit" : "Celsius");
@@ -745,7 +758,60 @@ static void buildKeysScreen() {
     refreshKeysStatus();
 }
 
+static void refreshPairStatus() {
+    if (!wPairStatus) return;
+    const ThemeColors &th = theme();
+    if (pairNotice == 1) {
+        lv_label_set_text(wPairStatus, LV_SYMBOL_WARNING " Press Knob 4 again to forget all paired devices");
+        lv_obj_set_style_text_color(wPairStatus, col(th.warn), 0);
+    } else if (pairNotice == 2) {
+        lv_label_set_text(wPairStatus, LV_SYMBOL_OK " Forgot all paired devices");
+        lv_obj_set_style_text_color(wPairStatus, col(th.ok), 0);
+    } else if (blePairedThisWindow() && bleConnected()) {
+        lv_label_set_text(wPairStatus, LV_SYMBOL_OK " Paired and connected");
+        lv_obj_set_style_text_color(wPairStatus, col(th.ok), 0);
+    } else if (blePairing()) {
+        uint32_t s = (blePairingLeftMs() + 999) / 1000;
+        lv_label_set_text_fmt(wPairStatus, "Ready to pair: %u:%02u left", (unsigned)(s / 60), (unsigned)(s % 60));
+        lv_obj_set_style_text_color(wPairStatus, col(th.accent), 0);
+    } else {
+        lv_label_set_text(wPairStatus, "Pairing time ran out. Press Knob 4 to go back, then try again");
+        lv_obj_set_style_text_color(wPairStatus, col(th.muted), 0);
+    }
+}
+
+static void buildPairScreen() {
+    const ThemeColors &th = theme();
+    lv_obj_t *c = card(scr, 8, 36, 464, 276);
+    const char *steps[3][2] = {
+        {"On your laptop, phone or tablet", "Open Bluetooth settings"},
+        {"Add a device, then choose", "StreamdeckV2"},
+        {"Next time it reconnects", "by itself"},
+    };
+    for (int i = 0; i < 3; i++) {
+        int y = 16 + i * 58;
+        lv_obj_t *dot = box(c, 16, y, 24, 24, th.accent, 12);
+        char n[4];
+        snprintf(n, sizeof(n), "%d", i + 1);
+        text(dot, F14, th.bg, LV_ALIGN_CENTER, 0, 0, n);
+        text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 52, y, steps[i][0]);
+        text(c, F20, th.ink, LV_ALIGN_TOP_LEFT, 52, y + 20, steps[i][1]);
+    }
+    text(c, F40, bleConnected() ? th.accent : th.muted, LV_ALIGN_TOP_RIGHT, -24, 30, LV_SYMBOL_BLUETOOTH);
+    char paired[32];
+    snprintf(paired, sizeof(paired), "%d paired", bleBondCount());
+    text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -16, 90, paired);
+    wPairStatus = text(c, F14, th.ink, LV_ALIGN_BOTTOM_LEFT, 16, -34, "");
+    text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 16, -12, "Hold Knob 4 to go back. Press twice to forget devices.");
+    refreshPairStatus();
+}
+
 static void buildSettings() {
+    if (mode == MODE_PAIR) {
+        statusBar("Pair Bluetooth", true);
+        buildPairScreen();
+        return;
+    }
     if (mode == MODE_KEYS) {
         statusBar("Keys", true);
         buildKeysScreen();
@@ -774,6 +840,8 @@ static void buildSettings() {
         {"Clock after", clockBuf},
         {"Robot face", ROBOT_CHOICES[robotFreq]},
         {"Keys", "Edit from your phone"},
+        {"Bluetooth", !bluetoothOn ? "Off" : bleConnected() ? "On, connected" : "On"},
+        {"Pair Bluetooth", "Add a laptop, phone or tablet"},
         {"Wi-Fi", wifiBuf},
         {"Region", regionBuf},
         {"Temperature", useFahrenheit ? DEG "F" : DEG "C"},
@@ -1007,6 +1075,10 @@ static void refreshClock() {
         lv_obj_set_style_text_color(wStatusWifi, col(wifiConnected() ? theme().ink : theme().muted), 0);
         lv_obj_align_to(wStatusWifi, wBattery, LV_ALIGN_OUT_LEFT_MID, -10, 0);
         lv_obj_t *left = wStatusWifi;
+        if (wStatusBt) {
+            lv_obj_align_to(wStatusBt, left, LV_ALIGN_OUT_LEFT_MID, -8, 0);
+            left = wStatusBt;
+        }
         if (wStatusClock) {
             lv_obj_align_to(wStatusClock, left, LV_ALIGN_OUT_LEFT_MID, -12, 0);
             left = wStatusClock;
@@ -1284,6 +1356,7 @@ static const char *modeName() {
         case MODE_LIST: return "list";
         case MODE_WIFI: return "wifi";
         case MODE_KEYS: return "keys";
+        case MODE_PAIR: return "pair";
         default: return "none";
     }
 }
@@ -1318,6 +1391,7 @@ static void savePrefs() {
     p.putString("city", city().name);
     p.putBool("fahrenheit", useFahrenheit);
     p.putInt("robotFreq", robotFreq);
+    p.putBool("bluetooth", bluetoothOn);
     p.putInt("focusMin", focusMin);
     p.putInt("breakMin", breakMin);
     p.end();
@@ -1332,6 +1406,7 @@ static void loadPrefs() {
     String cityName = p.getString("city", REGION_DEFAULT_CITY);
     useFahrenheit = p.getBool("fahrenheit", false);
     // "robot" was the old setting, from before Very often was added at the top of the list
+    bluetoothOn = p.getBool("bluetooth", true);
     int oldFreq = p.getInt("robot", -1);
     robotFreq = constrain(p.getInt("robotFreq", oldFreq >= 0 ? oldFreq + 1 : 2), 0, COUNT(ROBOT_CHOICES) - 1);
     focusMin = p.getInt("focusMin", 25);
@@ -1427,6 +1502,14 @@ static void mainPress() {
                     if (CLOCK_CHOICES[i] == clockAfterMin) cur = i;
                 }
                 openList(LIST_CLOCK, cur);
+            } else if (sel == SET_BLE) {
+                openList(LIST_BLE, bluetoothOn ? 0 : 1);
+            } else if (sel == SET_PAIR) {
+                mode = MODE_PAIR;
+                pairNotice = 0;
+                bluetoothOn = true;   // pairing needs it on
+                savePrefs();
+                bleStartPairing(PAIR_WINDOW_MS);
             } else if (sel == SET_KEYS) {
                 mode = MODE_KEYS;   // without Wi-Fi the screen says so instead
                 lastSavedKey = -1;
@@ -1480,6 +1563,11 @@ static void mainPress() {
                     breakMin = BREAK_CHOICES[listSel];
                     mode = MODE_HIGHLIGHT;
                     break;
+                case LIST_BLE:
+                    bluetoothOn = listSel == 0;
+                    bleSetEnabled(bluetoothOn);
+                    mode = MODE_HIGHLIGHT;
+                    break;
                 case LIST_ROBOT:
                     robotFreq = listSel;
                     mode = MODE_HIGHLIGHT;
@@ -1487,6 +1575,21 @@ static void mainPress() {
             }
             savePrefs();
             break;
+        case MODE_PAIR: {
+            // Two presses within 5 s forget every paired device
+            static uint32_t armedAt = 0;
+            if (pairNotice == 1 && millis() - armedAt < 5000) {
+                bleForgetAll();
+                pairNotice = 2;
+                rebuild();   // the paired count changes
+            } else {
+                armedAt = millis();
+                pairNotice = 1;
+                refreshPairStatus();
+            }
+            logState("pair: forget");
+            return;
+        }
         case MODE_KEYS: {
             // Two presses within 5 s clear the deck password: someone holding the deck owns it
             static uint32_t armedAt = 0;
@@ -1525,6 +1628,11 @@ static void mainHold() {
         case MODE_LIST:
             if (listKind == LIST_CITY) openList(LIST_COUNTRY, listCountry);   // back to the countries
             else mode = MODE_HIGHLIGHT;
+            rebuild();
+            break;
+        case MODE_PAIR:
+            bleStopPairing();
+            mode = MODE_HIGHLIGHT;
             rebuild();
             break;
         case MODE_KEYS:
@@ -1663,6 +1771,7 @@ void appBegin() {
         cpuHistory[i] = 30;
         gpuHistory[i] = 60;
     }
+    bleBegin(bluetoothOn);
     weatherBegin();
     wifiBegin();
     applyRegion();
@@ -1677,6 +1786,7 @@ void appUpdate() {
     pollSerial();
     wifiLoop();
     keysWebLoop();
+    bleLoop();
     InputEvent e;
     while (inputPoll(e)) handleEvent(e);
 
@@ -1735,7 +1845,7 @@ void appUpdate() {
     if (weatherVersion() != shownWeather && !controlsUp && (locked || page == PAGE_HOME)) rebuild();
 
     // Auto clock: everywhere except Monitor and the Wi-Fi setup screen. Only a Knob 4 press brings the page back.
-    if (!locked && !controlsUp && !timerAlert && clockAfterMin > 0 && page != PAGE_MONITOR && mode != MODE_WIFI && mode != MODE_KEYS &&
+    if (!locked && !controlsUp && !timerAlert && clockAfterMin > 0 && page != PAGE_MONITOR && mode != MODE_WIFI && mode != MODE_KEYS && mode != MODE_PAIR &&
         now - lastInput >= (uint32_t)clockAfterMin * 60000UL) {
         lockScreen();
         rebuild();
@@ -1777,7 +1887,17 @@ void appUpdate() {
         if (++batt >= 5) {
             batt = 0;
             readBattery();
+            if (batteryVolts >= 2.5f) bleSetBattery(batteryPercent());
         }
         refreshValues();
+        refreshPairStatus();   // the pairing countdown
+    }
+
+    // A Bluetooth device connected or dropped: redraw so the status bar icon and rows update
+    bool bleNow = bleConnected();
+    if (bleNow != wasBleConnected) {
+        wasBleConnected = bleNow;
+        Serial.printf("ui: bluetooth %s\n", bleNow ? "connected" : "disconnected");
+        if (!controlsUp && !timerAlert && !robotShowing) rebuild();
     }
 }

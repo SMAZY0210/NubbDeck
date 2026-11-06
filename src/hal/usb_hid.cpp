@@ -6,6 +6,9 @@
 #include "USBHIDKeyboard.h"
 #include "USBHIDConsumerControl.h"
 #include "USBHIDMouse.h"
+#include "ble_hid.h"
+
+// Every action goes out over USB and, when a device is paired and connected, Bluetooth too
 
 // Created before setup(): the USB stack starts before then, and each of these adds itself
 // to the USB description as it's constructed.
@@ -149,6 +152,13 @@ static void tapMedia(uint16_t code) {
     media.press(code);
     delay(8);
     media.release();
+    bleMedia(code);
+}
+
+static void bleShortcut(uint8_t mods, uint16_t code) {
+    uint8_t usage = 0;
+    if (code && !bleUsageFor(code, usage, mods)) return;
+    bleTap(mods, usage);
 }
 
 void hidKey(int key) {
@@ -160,17 +170,20 @@ void hidKey(int key) {
             if (k.code) keyboard.press((uint8_t)k.code);
             delay(8);
             keyboard.releaseAll();
+            bleShortcut(k.mods, k.code);   // MOD_* bits are the HID modifier bits
             break;
         case KK_MEDIA:
             tapMedia(k.code);
             break;
         case KK_TEXT:
             keyboard.print(k.text);
+            bleText(k.text);
             break;
         default:
             break;
     }
-    Serial.printf("hid: key %d -> %s%s\n", key + 1, k.label[0] ? k.label : "(no label)", hidReady() ? "" : " (PC not connected)");
+    const char *to = hidReady() && bleConnected() ? " (USB and Bluetooth)" : hidReady() ? "" : bleConnected() ? " (Bluetooth)" : " (nothing connected)";
+    Serial.printf("hid: key %d -> %s%s\n", key + 1, k.label[0] ? k.label : "(no label)", to);
 }
 
 void hidKnobTurn(int k, int delta) {
@@ -181,6 +194,7 @@ void hidKnobTurn(int k, int delta) {
             break;
         case 1:   // scroll whatever is under the mouse; clockwise scrolls down
             mouse.move(0, 0, (int8_t)constrain(-delta, -127, 127));
+            bleWheel((int8_t)constrain(-delta, -127, 127));
             break;
         case 2:   // zoom: Ctrl + wheel
             pressModifier(KEY_LEFT_CTRL);
@@ -188,6 +202,11 @@ void hidKnobTurn(int k, int delta) {
             mouse.move(0, 0, (int8_t)constrain(delta, -127, 127));
             delay(4);
             keyboard.releaseAll();
+            bleHold(MOD_CTRL);
+            delay(8);
+            bleWheel((int8_t)constrain(delta, -127, 127));
+            delay(8);
+            bleRelease();
             break;
     }
 }
@@ -195,12 +214,16 @@ void hidKnobTurn(int k, int delta) {
 void hidKnobPress(int k) {
     switch (k) {
         case 0: tapMedia(CONSUMER_CONTROL_MUTE); break;
-        case 1: mouse.click(MOUSE_MIDDLE); break;
+        case 1:
+            mouse.click(MOUSE_MIDDLE);
+            bleClick(4);
+            break;
         case 2: {   // reset zoom: Ctrl+0
             pressModifier(KEY_LEFT_CTRL);
             keyboard.press('0');
             delay(8);
             keyboard.releaseAll();
+            bleShortcut(MOD_CTRL, '0');
             break;
         }
     }
