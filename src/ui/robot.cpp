@@ -160,7 +160,9 @@ static float ease(float t) { return t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t
 
 void robotTick(Robot *r, uint32_t now) {
     if (!r) return;
-    float t = (float)(now - r->start);
+    // Signed, so a "now" taken just before the face was created counts as time 0, not as ~49 days
+    int32_t elapsed = (int32_t)(now - r->start);
+    float t = (float)LV_MAX(elapsed, 0);
     float s = r->s;
 
     // Eyes open on arrival and close at the end
@@ -211,7 +213,34 @@ void robotTick(Robot *r, uint32_t now) {
     }
 }
 
-bool robotDone(Robot *r, uint32_t now) { return r && r->duration && now - r->start >= r->duration; }
+void robotDebug(Robot *r, uint32_t now) {
+    if (!r) {
+        Serial.println("robot: none on screen");
+        return;
+    }
+    lv_obj_update_layout(r->root);
+    lv_area_t a;
+    lv_obj_get_coords(r->root, &a);
+    Serial.printf("robot: %s t=%u/%u root=(%d,%d)-(%d,%d) parent=%p hidden=%d children=%u\n", robotName(r->expr),
+                  (unsigned)(now - r->start), (unsigned)r->duration, (int)a.x1, (int)a.y1, (int)a.x2, (int)a.y2,
+                  (void *)lv_obj_get_parent(r->root), lv_obj_has_flag(r->root, LV_OBJ_FLAG_HIDDEN), (unsigned)lv_obj_get_child_count(r->root));
+    for (int i = 0; i < 2; i++) {
+        lv_area_t b, c;
+        lv_obj_get_coords(r->eyeBox[i], &b);
+        lv_obj_get_coords(r->eyeArt[i], &c);
+        lv_obj_t *first = lv_obj_get_child(r->eyeArt[i], 0);
+        lv_area_t d = {0, 0, 0, 0};
+        if (first) lv_obj_get_coords(first, &d);
+        Serial.printf("robot:   eye%d box=(%d,%d)-(%d,%d) art=(%d,%d)-(%d,%d) shape=(%d,%d)-(%d,%d) shapes=%u color=%06x\n", i,
+                      (int)b.x1, (int)b.y1, (int)b.x2, (int)b.y2, (int)c.x1, (int)c.y1, (int)c.x2, (int)c.y2,
+                      (int)d.x1, (int)d.y1, (int)d.x2, (int)d.y2, (unsigned)lv_obj_get_child_count(r->eyeArt[i]), (unsigned)r->color);
+    }
+}
+
+bool robotDone(Robot *r, uint32_t now) {
+    // Signed for the same reason as in robotTick: the caller's "now" can predate the face
+    return r && r->duration && (int32_t)(now - r->start) >= (int32_t)r->duration;
+}
 
 void robotDelete(Robot *r) {
     if (!r) return;

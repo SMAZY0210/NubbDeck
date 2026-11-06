@@ -22,3 +22,4 @@ void robotTick(Robot *r, uint32_t now);
 bool robotDone(Robot *r, uint32_t now);     // true once a timed face has finished closing
 void robotDelete(Robot *r);                // removes its objects too
 const char *robotName(RobotExpr e);
+void robotDebug(Robot *r, uint32_t now);   // prints where the eyes really are, over serial

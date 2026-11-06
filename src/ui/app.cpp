@@ -1531,6 +1531,7 @@ static void pollSerial() {
                 pomodoroEnd = millis() + 3000;
                 logState("timer fast-forward");
                 break;
+            case 'g': robotDebug(lockRobot, millis()); break;
             case 'b':   // show the next robot expression now (on the lock screen)
                 if (!locked) lockScreen();
                 robotTest = (robotTest + 1) % RB_COUNT;
@@ -1641,6 +1642,7 @@ void appUpdate() {
     if (robotShowing && lockRobot && robotDone(lockRobot, now)) {
         robotShowing = false;
         scheduleRobot(now);
+        Serial.printf("robot: hidden, next in %u s\n", (unsigned)((nextRobotAt - now) / 1000));
         rebuild();
     }
 
