@@ -46,6 +46,12 @@ ICONS = {
  "reset": '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
  "coffee": '<path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M17 11h1.5a2.5 2.5 0 0 1 0 5H17"/><path d="M8 3v3M12 3v3"/>',
  "robot": '<rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 7V4"/><circle cx="12" cy="3" r="1"/><path d="M9 12v1M15 12v1"/>',
+ "calendar": '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+ "sunrise": '<path d="M12 3v5M8 7l4-4 4 4"/><path d="M5 17a7 7 0 0 1 14 0"/><path d="M2 21h20"/>',
+ "sunset": '<path d="M12 8V3M8 4l4 4 4-4"/><path d="M5 17a7 7 0 0 1 14 0"/><path d="M2 21h20"/>',
+ "leaf": '<path d="M5 19C5 9 11 4 20 4c0 9-5 15-15 15z"/><path d="M5 19l8-8"/>',
+ "hourglass": '<path d="M6 2h12M6 22h12"/><path d="M7 2v4l5 6-5 6v4M17 2v4l-5 6 5 6v4"/>',
+ "bluetooth": '<path d="m7 7 10 10-5 5V2l5 5L7 17"/>',
  "chevron": '<path d="m9 6 6 6-6 6"/>',
 }
 # Weather icons: line work in ink, with the sun in amber and water in the accent blue
@@ -474,6 +480,13 @@ def robot_svg(expr, w=480, h=240, c=None):
     elif expr == "stir":   # one eye peeks open
         parts = (f'<path d="M{L-46} {Y+34} Q{L} {Y+66} {L+46} {Y+34}" fill="none" stroke="{c}" stroke-width="14" stroke-linecap="round"/>'
                  + rr(R, Y + 34, 96, 34, 16))
+    elif expr == "worried":   # brows up in the middle, a drop of sweat
+        parts = rr(L, Y + 8, 92, 104, 30) + rr(R, Y + 8, 92, 104, 30)
+        parts += (f'<path d="M{L-48} {Y-58} L{L+40} {Y-74}" stroke="{c}" stroke-width="12" stroke-linecap="round"/>'
+                  f'<path d="M{R+48} {Y-58} L{R-40} {Y-74}" stroke="{c}" stroke-width="12" stroke-linecap="round"/>'
+                  f'<path d="M{R+82} {Y-34} q12 18 0 26 q-12 -8 0 -26z" fill="{WATER_C}"/>')
+    elif expr == "glance":   # looking right, towards the knobs
+        parts = rr(L + 40, Y, 96, 120, 32) + rr(R + 40, Y, 96, 120, 32)
     elif expr == "wake":   # wide open, glancing up
         parts = rr(L, Y - 6, 100, 128, 34) + rr(R, Y - 6, 100, 128, 34)
     elif expr == "surprised":
@@ -531,6 +544,111 @@ sleep_wake = night_lock("wake", ACC, MUTED, "Good morning! Unlocking...")
 SLEEP_ROWS = [("Clock after","5 min"),("Robot face","Sometimes"),("Night sleep","11 PM - 6 AM"),("Keys","Edit from your phone"),("Bluetooth","On, connected"),("Pair Bluetooth","Add a laptop, phone or tablet")]
 settings_sleep = status("Settings", 4) + setrows(SLEEP_ROWS, hl=2)
 sleep_pick = status("Night sleep", 4) + pickrows([("Off", ""), ("10 PM - 6 AM", ""), ("11 PM - 6 AM", ""), ("11 PM - 7 AM", ""), ("12 AM - 8 AM", "")], 2, check=2)
+
+# ---- Lock screen forecast (only on the lock screen) ----
+def lock_forecast(view):
+    top = (f'<div style="position: absolute; left: 16px; right: 16px; top: 10px; display: flex; justify-content: space-between; align-items: center">'
+           f'<div style="display: flex; flex-direction: column"><div style="display: flex; align-items: baseline; gap: 10px">{t("2:32", 96)}{t("PM", 28, MUTED)}</div>{t("Friday, 6 Nov 2026", 20)}</div>'
+           f'<div style="display: flex; flex-direction: column; align-items: flex-end; gap: 2px"><div style="display: flex; align-items: center; gap: 6px">{wicon("partly", 48)}{t("29°", 40)}</div>{t("Partly cloudy", 14, MUTED)}</div></div>')
+    if view == "hours":
+        cols = [("Now", "partly", "29°"), ("3 PM", "partly", "30°"), ("4 PM", "cloudy", "29°"), ("5 PM", "rain", "27°"), ("6 PM", "storm", "26°")]
+        label = "Next hours"
+    else:
+        cols = [("Today", "partly", "31° 23°"), ("Sat", "rain", "28° 22°"), ("Sun", "storm", "27° 22°"), ("Mon", "cloudy", "29° 23°"), ("Tue", "sunny", "31° 24°")]
+        label = "Next days"
+    cells = "".join(f'<div style="display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0">{t(a, 14, MUTED)}{wicon(i, 32)}{t(b, 20 if view == "hours" else 14)}</div>' for a, i, b in cols)
+    dots = "".join(f'<span style="width: 6px; height: 6px; border-radius: 3px; background: {ACC if (k == 0) == (view == "hours") else LINE}; display: block"></span>' for k in range(2))
+    strip = (f'<div style="position: absolute; left: 8px; right: 8px; top: 156px; height: 112px; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; background: #11151B; display: flex; flex-direction: column; gap: 4px">'
+             f'<div style="display: flex; justify-content: space-between; align-items: center">{t(label, 14, MUTED)}<div style="display: flex; gap: 4px">{dots}</div></div>'
+             f'<div style="flex: 1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: center">{cells}</div></div>')
+    air = (f'<div style="position: absolute; left: 0; right: 0; bottom: 14px; display: flex; justify-content: center; align-items: center; gap: 16px">'
+           f'<div style="display: flex; align-items: center; gap: 6px">{icon("sunrise", 20, MUTED)}{t("6:12 AM", 14, MUTED)}</div>'
+           f'<div style="display: flex; align-items: center; gap: 6px">{icon("sunset", 20, MUTED)}{t("5:16 PM", 14, MUTED)}</div>'
+           f'<div style="display: flex; align-items: center; gap: 6px">{icon("leaf", 20, MUTED)}<span style="width: 10px; height: 10px; border-radius: 5px; background: {HIGH}; display: block"></span>{t("Air 152, unhealthy", 14, MUTED)}</div></div>')
+    return top + strip + air
+
+lock_hours = lock_forecast("hours")
+lock_days = lock_forecast("days")
+
+# ---- Robot reactions ----
+react_battery = low_home + card(48, 52, 384, 216, f'<div style="height: 100%; padding: 8px 16px 16px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 4px">'
+                                f'{robot_svg("worried", 160, 80)}{t("Battery 8%", 28)}{t("3.41 V. Plug in the back USB-C port to charge.", 14, MUTED)}<div style="flex: 1"></div>'
+                                f'{t("Press Knob 4 to close", 14, MUTED)}</div>', f"border: 3px solid {HIGH}")
+react_bt = home + card(96, 8, 288, 84, f'<div style="height: 100%; padding: 6px 14px; box-sizing: border-box; display: flex; align-items: center; gap: 10px">'
+                       f'{robot_svg("surprised", 120, 60)}<div style="display: flex; flex-direction: column; gap: 2px">{t("Bluetooth connected", 14, ACC)}{t("Laptop", 20)}</div></div>', f"border: 2px solid {ACC}")
+react_knob = home + card(92, 104, 296, 112, f'<div style="height: 100%; padding: 8px 16px; box-sizing: border-box; display: flex; align-items: center; gap: 12px">'
+                         f'{robot_svg("glance", 120, 60)}<div style="display: flex; flex-direction: column; gap: 2px">{t("Volume", 14, MUTED)}{t("Up", 28)}</div></div>', f"border: 3px solid {ACC}")
+react_timer = done_overlay   # already designed: the happy robot when a session ends
+
+# ---- More timers: tabs on the Timer page ----
+MODES = ["Pomodoro", "Stopwatch", "Countdown", "World"]
+
+def mode_tabs(active, hl=False):
+    tabs = "".join(f'<div style="height: 28px; border-radius: 14px; display: flex; align-items: center; justify-content: center; '
+                   f'background: {ACC if i == active else SURF}; {"border: 2px solid " + INK + ";" if hl and i == active else ""}">{t(m, 14, BG if i == active else INK)}</div>' for i, m in enumerate(MODES))
+    return f'<div style="position: absolute; left: 8px; top: 36px; width: 464px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px">{tabs}</div>'
+
+def controls_row(items, hl=None, y=220, h=92):
+    out = ""
+    for i, (ic, label, sub) in enumerate(items):
+        on = i == hl
+        out += (f'<button type="button" style="height: {h}px; padding: 0; border-radius: 8px; background: {SURF}; font: inherit; color: {INK}; '
+                f'border: {"3px solid " + ACC if on else "0"}; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 0">'
+                f'{icon(ic, 28, INK)}{t(label, 14)}{t(sub, 14, MUTED) if sub else ""}</button>')
+    return f'<div style="position: absolute; left: 8px; top: {y}px; width: 464px; display: grid; grid-template-columns: repeat({len(items)}, minmax(0, 1fr)); gap: 8px">{out}</div>'
+
+def tab_card(inner):
+    return card(8, 72, 464, 140, f'<div style="height: 100%; box-sizing: border-box; padding: 10px 16px; display: flex; flex-direction: column; gap: 4px">{inner}</div>')
+
+pomo_inner = (f'<div style="display: flex; justify-content: space-between; align-items: center">{t("Focus", 20, TOMATO)}<div style="display: flex; align-items: center; gap: 10px">{t("Session 2 of 4", 14, MUTED)}{session_dots(1, 4, 1, TOMATO)}</div></div>'
+              f'<div style="display: flex; justify-content: space-between; align-items: baseline">{t("18:42", 80)}{t("Then a 5 min break", 14, MUTED)}</div><div style="flex: 1"></div>{bar(25, TOMATO, 8)}')
+timer_tabs_pomo = status("Timer", 3) + mode_tabs(0) + tab_card(pomo_inner) + controls_row(FOCUS_CTRL(True))
+
+laps = "".join(f'<div style="display: flex; justify-content: space-between; gap: 16px">{t(a, 14, MUTED)}{t(b, 14)}</div>' for a, b in [("Lap 3", "4:10.2"), ("Lap 2", "3:58.7"), ("Lap 1", "4:25.6")])
+sw_inner = (f'<div style="display: flex; justify-content: space-between">{t("Stopwatch", 20, ACC)}{t("Running", 14, MUTED)}</div>'
+            f'<div style="display: flex; justify-content: space-between; align-items: center"><div style="display: flex; align-items: baseline; gap: 2px">{t("12:34", 80)}{t(".5", 40, MUTED)}</div>'
+            f'<div style="display: flex; flex-direction: column; gap: 4px; min-width: 120px">{laps}</div></div>')
+timer_tabs_sw = status("Timer", 3) + mode_tabs(1) + tab_card(sw_inner) + controls_row([("pause", "Pause", ""), ("flag", "Lap", ""), ("reset", "Reset", "")], hl=1)
+
+cd_inner = (f'<div style="display: flex; justify-content: space-between">{t("Countdown", 20, WARN)}{t("of 10:00", 14, MUTED)}</div>'
+            f'<div style="display: flex; justify-content: space-between; align-items: baseline">{t("7:42", 80)}{t("Ends at 2:40 PM", 14, MUTED)}</div><div style="flex: 1"></div>{bar(23, WARN, 8)}')
+timer_tabs_cd = status("Timer", 3) + mode_tabs(2) + tab_card(cd_inner) + controls_row([("pause", "Pause", ""), ("reset", "Reset", ""), ("hourglass", "Length", "10 min")])
+
+WORLD = [("Dhaka", "2:32 PM", "Today", "sunny", "Here"), ("London", "8:32 AM", "Today", "sunny", "-6 h"), ("New York", "3:32 AM", "Today", "night", "-11 h"), ("Tokyo", "5:32 PM", "Today", "night", "+3 h")]
+world_rows = "".join(f'<div style="height: 52px; box-sizing: border-box; padding: 0 14px; border-radius: 8px; background: {SURF}; display: flex; align-items: center; gap: 12px">'
+                     f'{wicon(w, 32)}<div style="flex: 1; display: flex; flex-direction: column">{t(c, 20)}{t(d + ", " + o, 14, MUTED)}</div>{t(tm, 28)}</div>' for c, tm, d, w, o in WORLD)
+timer_tabs_world = status("Timer", 3) + mode_tabs(3) + f'<div style="position: absolute; left: 8px; top: 72px; width: 464px; display: flex; flex-direction: column; gap: 6px">{world_rows}</div>'
+timer_tabs_hl = status("Timer", 3) + mode_tabs(1, hl=True) + tab_card(sw_inner) + controls_row([("play", "Start", ""), ("flag", "Lap", ""), ("reset", "Reset", "")])
+world_pick = status("World clocks", 4) + pickrows([("London", "United Kingdom"), ("New York", "United States"), ("Tokyo", "Japan"), ("Add a city", ""), ("Remove a city", ""), ("Back", "")], 0)
+
+# ---- Calendar on Home ----
+def event_card(title, when, left, soon=False, none=False):
+    if none:
+        inner = (f'<div style="display: flex; align-items: center; gap: 8px">{icon("calendar", 20, MUTED)}{t("Calendar", 14, MUTED)}</div>'
+                 f'{t("No more events today", 20)}{t("Tomorrow: Standup at 10:00 AM", 14, MUTED)}')
+        return card(8, 184, 306, 128, f'<div style="height: 100%; box-sizing: border-box; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px">{inner}</div>')
+    c = WARN if soon else ACC
+    inner = (f'<div style="display: flex; justify-content: space-between; align-items: center"><div style="display: flex; align-items: center; gap: 8px">{icon("calendar", 20, c)}{t("Next", 14, MUTED)}</div>{t(left, 20, c)}</div>'
+             f'{t(title, 20, INK, "white-space: normal")}{t(when, 14, MUTED)}<div style="flex: 1"></div>{bar(85 if soon else 40, c, 4)}')
+    return card(8, 184, 306, 128, f'<div style="height: 100%; box-sizing: border-box; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px">{inner}</div>', f"border: 2px solid {c}" if soon else "")
+
+home_cal = status("Home", 0, clock=False) + bigclock() + event_card("Design review", "3:00 - 3:30 PM", "in 28 min") + bigstat(323, "CPU", "38%", OK, 38, "62°C")
+home_cal_soon = status("Home", 0, clock=False) + bigclock() + event_card("Design review", "3:00 - 3:30 PM, Meet link", "in 4 min", soon=True) + bigstat(323, "CPU", "38%", OK, 38, "62°C")
+home_cal_none = status("Home", 0, clock=False) + bigclock() + event_card("", "", "", none=True) + bigstat(323, "CPU", "38%", OK, 38, "62°C")
+CAL_ROWS = [("Night sleep","11 PM - 6 AM"),("Keys","Edit from your phone"),("Calendar","Linked, 3 events today"),("World clocks","London, New York, Tokyo"),("Bluetooth","On, connected"),("Wi-Fi","HomeNet")]
+settings_cal = status("Settings", 4) + setrows(CAL_ROWS, hl=2)
+
+phone_cal = (f'<div style="position: absolute; inset: 0; padding: 28px 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px">'
+             f'{t("StreamdeckV2", 14, ACC)}{t("Calendar", 28)}'
+             f'{t("Paste your calendar’s private iCal link. The deck checks it every 10 minutes and shows your next event on Home.", 16, MUTED, "white-space: normal; line-height: 22px")}'
+             f'<div style="display: flex; flex-direction: column; gap: 6px"><label for="ical" style="font-size: 14px; color: {MUTED}">iCal link (.ics)</label>'
+             f'<input id="ical" type="url" value="https://calendar.google.com/calendar/ical/.../basic.ics" style="height: 48px; padding: 0 12px; border-radius: 10px; border: 2px solid {LINE}; background: {BG}; color: {INK}; font: inherit; font-size: 14px"></div>'
+             f'<div style="padding: 12px 14px; border-radius: 10px; background: {SURF}; display: flex; flex-direction: column; gap: 6px">{t("Where to find it", 14, INK)}'
+             f'{t("Google: Settings, your calendar, Secret address in iCal format", 14, MUTED, "white-space: normal")}'
+             f'{t("Outlook: Settings, Calendar, Shared calendars, Publish, ICS link", 14, MUTED, "white-space: normal")}</div>'
+             f'<button type="button" style="height: 52px; border: 0; border-radius: 10px; background: {ACC}; color: {BG}; font: inherit; font-size: 18px">Save link</button>'
+             f'<div style="display: flex; align-items: center; gap: 8px">{icon("check", 20, OK)}{t("Checked 2:30 PM: 3 events today", 14, OK)}</div>'
+             f'{t("Anyone with this link can see your calendar, so it’s kept only on the deck and never shown again in full.", 14, MUTED, "white-space: normal")}</div>')
 
 # ---- Theme previews ----
 THEMES = {
@@ -626,6 +744,23 @@ files = {
  "SleepWake.dc.html": ("Night: waking up (Knob 4)", 480, 320, sleep_wake),
  "SettingsSleep.dc.html": ("Settings: night sleep row", 480, 320, settings_sleep),
  "SleepPick.dc.html": ("Settings: night hours", 480, 320, sleep_pick),
+ "LockHours.dc.html": ("Lock screen: forecast, next hours", 480, 320, lock_hours),
+ "LockDays.dc.html": ("Lock screen: forecast, next days", 480, 320, lock_days),
+ "ReactBattery.dc.html": ("Reaction: worried at low battery", 480, 320, react_battery),
+ "ReactBluetooth.dc.html": ("Reaction: surprised, Bluetooth connected", 480, 320, react_bt),
+ "ReactKnob.dc.html": ("Reaction: glancing at the knob", 480, 320, react_knob),
+ "ReactTimer.dc.html": ("Reaction: happy, session done", 480, 320, react_timer),
+ "TimerTabsPomodoro.dc.html": ("Timer tabs: Pomodoro", 480, 320, timer_tabs_pomo),
+ "TimerTabsStopwatch.dc.html": ("Timer tabs: Stopwatch, highlighter on Lap", 480, 320, timer_tabs_sw),
+ "TimerTabsCountdown.dc.html": ("Timer tabs: Countdown", 480, 320, timer_tabs_cd),
+ "TimerTabsWorld.dc.html": ("Timer tabs: World clocks", 480, 320, timer_tabs_world),
+ "TimerTabsHighlight.dc.html": ("Timer tabs: highlighter on the tabs", 480, 320, timer_tabs_hl),
+ "WorldPick.dc.html": ("Settings: world clocks", 480, 320, world_pick),
+ "HomeCalendar.dc.html": ("Home: next event", 480, 320, home_cal),
+ "HomeCalendarSoon.dc.html": ("Home: event starting soon", 480, 320, home_cal_soon),
+ "HomeCalendarNone.dc.html": ("Home: no more events today", 480, 320, home_cal_none),
+ "SettingsCalendar.dc.html": ("Settings: calendar and world clocks", 480, 320, settings_cal),
+ "PhoneCalendar.dc.html": ("Phone page: calendar link", 390, 844, phone_cal),
  "Home.dc.html": ("Home", 480, 320, home),
  "Monitor.dc.html": ("Monitor", 480, 320, monitor),
  "Sounds.dc.html": ("Sounds", 480, 320, sound),
@@ -638,7 +773,7 @@ files = {
 os.makedirs(OUT, exist_ok=True)
 for fn, (ti, w, h, body) in files.items():
     with open(os.path.join(OUT, fn), "w", encoding="utf-8", newline="\n") as fh:
-        black = fn in ("Lock.dc.html", "LockTimer.dc.html", "RobotHappy.dc.html", "RobotSleepy.dc.html", "RobotFaces.dc.html", "SleepDoze.dc.html", "SleepAsleep.dc.html", "SleepStir.dc.html", "SleepWake.dc.html")
+        black = fn in ("Lock.dc.html", "LockTimer.dc.html", "RobotHappy.dc.html", "RobotSleepy.dc.html", "RobotFaces.dc.html", "SleepDoze.dc.html", "SleepAsleep.dc.html", "SleepStir.dc.html", "SleepWake.dc.html", "LockHours.dc.html", "LockDays.dc.html")
         fh.write(page(ti, w, h, body, bg=("#000000" if black else BG), fonts=(THEME_FONTS if fn == "ThemePicker.dc.html" else FONTS_DEFAULT)))
 for fn, (ti, body, b0, f0, fonts0, ink0) in theme_files.items():
     with open(os.path.join(OUT, fn), "w", encoding="utf-8", newline="\n") as fh:
@@ -666,8 +801,16 @@ for i, fn in enumerate(["RobotHappy", "RobotSleepy", "RobotFaces", "RobotPick"])
     boards[fn + ".dc.html"] = dict(x=i * 560, y=6180, w=480, h=320, title=files[fn + ".dc.html"][0])
 for i, fn in enumerate(["SleepDoze", "SleepAsleep", "SleepStir", "SleepWake", "SettingsSleep", "SleepPick"]):
     boards[fn + ".dc.html"] = dict(x=i * 560, y=6880, w=480, h=320, title=files[fn + ".dc.html"][0])
+rows_new = [("forecast", 7580, ["LockHours", "LockDays"]),
+            ("reactions", 8280, ["ReactBattery", "ReactBluetooth", "ReactKnob", "ReactTimer"]),
+            ("timers", 8980, ["TimerTabsPomodoro", "TimerTabsStopwatch", "TimerTabsCountdown", "TimerTabsWorld", "TimerTabsHighlight", "WorldPick"]),
+            ("calendar", 9680, ["HomeCalendar", "HomeCalendarSoon", "HomeCalendarNone", "SettingsCalendar"])]
+for _, y, names in rows_new:
+    for i, fn in enumerate(names):
+        boards[fn + ".dc.html"] = dict(x=i * 560, y=y, w=480, h=320, title=files[fn + ".dc.html"][0])
+boards["PhoneCalendar.dc.html"] = dict(x=4 * 560, y=9680, w=390, h=844, title=files["PhoneCalendar.dc.html"][0])
 canvas = {"v": 3, "createdOnFiles": {"v": 1, "at": "2026-11-06T00:00:00Z"}, "title": "StreamdeckV2 UI Design", "launch": {"view": "canvas"}, "pages": [], "boards": boards, "order": list(boards),
- "notes": {"pages": {"x": 0, "y": 800, "text": "Lock screen and pages", "kind": "title1", "maxW": 2720}, "states": {"x": 0, "y": 1500, "text": "Shown only when needed", "kind": "title1", "maxW": 3280}, "highlight": {"x": 0, "y": 2200, "text": "Knob 4 highlighter and focus", "kind": "title1", "maxW": 3280}, "themes": {"x": 0, "y": 2900, "text": "Themes", "kind": "title1", "maxW": 3280}, "weather": {"x": 0, "y": 4040, "text": "Weather, region and Wi-Fi", "kind": "title1", "maxW": 4870}, "timer": {"x": 0, "y": 5240, "text": "Timer (Pomodoro)", "kind": "title1", "maxW": 3840}, "robot": {"x": 0, "y": 5940, "text": "Robot face", "kind": "title1", "maxW": 2160}, "sleep": {"x": 0, "y": 6640, "text": "Night sleep", "kind": "title1", "maxW": 3280}}, "designSystems": []}
+ "notes": {"pages": {"x": 0, "y": 800, "text": "Lock screen and pages", "kind": "title1", "maxW": 2720}, "states": {"x": 0, "y": 1500, "text": "Shown only when needed", "kind": "title1", "maxW": 3280}, "highlight": {"x": 0, "y": 2200, "text": "Knob 4 highlighter and focus", "kind": "title1", "maxW": 3280}, "themes": {"x": 0, "y": 2900, "text": "Themes", "kind": "title1", "maxW": 3280}, "weather": {"x": 0, "y": 4040, "text": "Weather, region and Wi-Fi", "kind": "title1", "maxW": 4870}, "timer": {"x": 0, "y": 5240, "text": "Timer (Pomodoro)", "kind": "title1", "maxW": 3840}, "robot": {"x": 0, "y": 5940, "text": "Robot face", "kind": "title1", "maxW": 2160}, "sleep": {"x": 0, "y": 6640, "text": "Night sleep", "kind": "title1", "maxW": 3280}, "forecast": {"x": 0, "y": 7340, "text": "Forecast (lock screen only)", "kind": "title1", "maxW": 2160}, "reactions": {"x": 0, "y": 8040, "text": "Robot reactions", "kind": "title1", "maxW": 2160}, "timers": {"x": 0, "y": 8740, "text": "More timers", "kind": "title1", "maxW": 3280}, "calendar": {"x": 0, "y": 9440, "text": "Calendar", "kind": "title1", "maxW": 2630}}, "designSystems": []}
 with open(os.path.join(OUT, "canvas.json"), "w", encoding="utf-8", newline="\n") as fh:
     json.dump(canvas, fh, indent=1)
 print("wrote", len(files) + 1, "files")
