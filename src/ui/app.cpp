@@ -16,6 +16,7 @@
 #include "../net/regions.h"
 #include "../net/weather.h"
 #include "../net/wifi_setup.h"
+#include "../net/keys_web.h"
 
 // The current theme's fonts (see tools/build_fonts.py)
 #define F14 (themeFonts().f14)
@@ -31,7 +32,7 @@ static const uint32_t SUN_COLOR = 0xF2B544, WATER_COLOR = 0x2E9BE8;
 // ---- State ----
 
 enum Page { PAGE_HOME, PAGE_MONITOR, PAGE_SOUNDS, PAGE_TIMER, PAGE_SETTINGS, PAGE_COUNT };
-enum Mode { MODE_NONE, MODE_HIGHLIGHT, MODE_FOCUS, MODE_LIST, MODE_WIFI };
+enum Mode { MODE_NONE, MODE_HIGHLIGHT, MODE_FOCUS, MODE_LIST, MODE_WIFI, MODE_KEYS };
 enum ListKind { LIST_THEME, LIST_CLOCK, LIST_COUNTRY, LIST_CITY, LIST_UNIT, LIST_FOCUS, LIST_BREAK, LIST_ROBOT };
 
 static const uint8_t KNOB_MAIN = 3;   // Knob 4 drives the display
@@ -52,6 +53,9 @@ static bool wasConnected = false;
 static uint32_t shownWeather = 0;
 static PortalState shownPortal = PORTAL_OFF;
 static uint32_t portalDoneAt = 0;
+static uint32_t shownKeyChanges = 0;
+static int lastSavedKey = -1;           // -1 none yet, -2 all reset, else the key just saved
+static KeyCfg keysBefore[KEY_COUNT];    // to tell which key the phone changed
 
 static const int CLOCK_CHOICES[] = {1, 2, 5, 10, 15, 30, 0};   // 0 = never
 static const int CLOCK_CHOICE_COUNT = sizeof(CLOCK_CHOICES) / sizeof(CLOCK_CHOICES[0]);
@@ -139,7 +143,7 @@ static lv_obj_t *wCpuArc, *wGpuArc, *wNetDown, *wNetUp, *wRamText;
 static lv_obj_t *wChart;
 static lv_chart_series_t *wCpuSeries, *wGpuSeries;
 static lv_obj_t *wPlayName, *wPlayBar, *wPlayTime;
-static lv_obj_t *wWifiStatus;
+static lv_obj_t *wWifiStatus, *wKeysStatus;
 static lv_obj_t *wTimerPill, *wTimerPillText, *wTimerTime, *wTimerBar;
 static int lockPillY = 0;
 static lv_obj_t *alertLayer;
@@ -311,6 +315,7 @@ static void clearRefs() {
     wCpuSeries = wGpuSeries = nullptr;
     wPlayName = wPlayBar = wPlayTime = nullptr;
     wWifiStatus = nullptr;
+    wKeysStatus = nullptr;
     wTimerPill = wTimerPillText = wTimerTime = wTimerBar = nullptr;
 }
 
@@ -546,7 +551,7 @@ static void buildSounds() {
 }
 
 // Settings rows
-enum { SET_THEME, SET_CLOCK, SET_ROBOT, SET_WIFI, SET_REGION, SET_UNIT, SET_SERVER, SET_TOUCH, SET_ABOUT, SET_COUNT };
+enum { SET_THEME, SET_CLOCK, SET_ROBOT, SET_KEYS, SET_WIFI, SET_REGION, SET_UNIT, SET_SERVER, SET_TOUCH, SET_ABOUT, SET_COUNT };
 static const int VISIBLE_ROWS = 6;
 
 static void clockChoiceText(char *buf, size_t n, int minutes) {
@@ -678,7 +683,64 @@ static void buildWifiSetup() {
     text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -46, 180, "Scan to join");
 }
 
+static void refreshKeysStatus() {
+    if (!wKeysStatus) return;
+    if (lastSavedKey >= 0) {
+        lv_label_set_text_fmt(wKeysStatus, LV_SYMBOL_OK " Saved key %d: %s", lastSavedKey + 1, hidKeyAction(lastSavedKey).label);
+        lv_obj_set_style_text_color(wKeysStatus, col(theme().ok), 0);
+    } else if (lastSavedKey == -2) {
+        lv_label_set_text(wKeysStatus, LV_SYMBOL_OK " All keys reset to the original layout");
+        lv_obj_set_style_text_color(wKeysStatus, col(theme().ok), 0);
+    } else {
+        lv_label_set_text(wKeysStatus, "Waiting for your phone");
+        lv_obj_set_style_text_color(wKeysStatus, col(theme().muted), 0);
+    }
+}
+
+static void buildKeysScreen() {
+    const ThemeColors &th = theme();
+    lv_obj_t *c = card(scr, 8, 36, 464, 276);
+    if (!keysWebActive()) {
+        text(c, F20, th.ink, LV_ALIGN_TOP_LEFT, 16, 20, "Wi-Fi needed");
+        lv_obj_t *m = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 56, "Keys are edited from your phone over Wi-Fi. Connect the deck first: Settings, Wi-Fi.");
+        lv_label_set_long_mode(m, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(m, 430);
+        text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 16, -12, "Hold Knob 4 to go back");
+        return;
+    }
+    String url = keysWebUrl();
+    const char *steps[3][2] = {{"On your phone, use the Wi-Fi", wifiSsid().c_str()}, {"Open", "streamdeck.local"}, {"or scan, or go to", url.c_str()}};
+    for (int i = 0; i < 3; i++) {
+        int y = 16 + i * 62;
+        lv_obj_t *dot = box(c, 16, y, 24, 24, th.accent, 12);
+        char n[4];
+        snprintf(n, sizeof(n), "%d", i + 1);
+        text(dot, F14, th.bg, LV_ALIGN_CENTER, 0, 0, n);
+        text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 52, y, steps[i][0]);
+        lv_obj_t *v = text(c, i == 2 ? F14 : F20, th.ink, LV_ALIGN_TOP_LEFT, 52, y + 20, steps[i][1]);
+        lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(v, 230);
+    }
+    wKeysStatus = text(c, F14, th.ink, LV_ALIGN_BOTTOM_LEFT, 16, -34, "");
+    text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 16, -12, "Hold Knob 4 to close the editor");
+    lv_obj_t *qr = lv_qrcode_create(c);
+    lv_qrcode_set_size(qr, 140);
+    lv_qrcode_set_dark_color(qr, lv_color_black());
+    lv_qrcode_set_light_color(qr, lv_color_white());
+    lv_qrcode_update(qr, url.c_str(), url.length());
+    lv_obj_set_style_border_color(qr, lv_color_white(), 0);
+    lv_obj_set_style_border_width(qr, 6, 0);
+    lv_obj_align(qr, LV_ALIGN_TOP_RIGHT, -16, 16);
+    text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -40, 180, "Scan to open");
+    refreshKeysStatus();
+}
+
 static void buildSettings() {
+    if (mode == MODE_KEYS) {
+        statusBar("Keys", true);
+        buildKeysScreen();
+        return;
+    }
     if (mode == MODE_WIFI) {
         statusBar("Wi-Fi setup", true);
         buildWifiSetup();
@@ -701,6 +763,7 @@ static void buildSettings() {
         {"Theme", theme().name},
         {"Clock after", clockBuf},
         {"Robot face", ROBOT_CHOICES[robotFreq]},
+        {"Keys", "Edit from your phone"},
         {"Wi-Fi", wifiBuf},
         {"Region", regionBuf},
         {"Temperature", useFahrenheit ? DEG "F" : DEG "C"},
@@ -1210,6 +1273,7 @@ static const char *modeName() {
         case MODE_FOCUS: return "focus";
         case MODE_LIST: return "list";
         case MODE_WIFI: return "wifi";
+        case MODE_KEYS: return "keys";
         default: return "none";
     }
 }
@@ -1353,6 +1417,12 @@ static void mainPress() {
                     if (CLOCK_CHOICES[i] == clockAfterMin) cur = i;
                 }
                 openList(LIST_CLOCK, cur);
+            } else if (sel == SET_KEYS) {
+                mode = MODE_KEYS;   // without Wi-Fi the screen says so instead
+                lastSavedKey = -1;
+                keysWebStart();
+                shownKeyChanges = keysWebChanges();
+                for (int i = 0; i < KEY_COUNT; i++) keysBefore[i] = hidKeyConfig(i);
             } else if (sel == SET_WIFI) {
                 mode = MODE_WIFI;
                 wifiStartPortal();
@@ -1408,7 +1478,8 @@ static void mainPress() {
             savePrefs();
             break;
         case MODE_WIFI:
-            break;   // the phone does the work; hold cancels
+        case MODE_KEYS:
+            break;   // the phone does the work; hold closes
     }
     rebuild();
     logState("press");
@@ -1430,6 +1501,11 @@ static void mainHold() {
         case MODE_LIST:
             if (listKind == LIST_CITY) openList(LIST_COUNTRY, listCountry);   // back to the countries
             else mode = MODE_HIGHLIGHT;
+            rebuild();
+            break;
+        case MODE_KEYS:
+            keysWebStop();
+            mode = MODE_HIGHLIGHT;
             rebuild();
             break;
         case MODE_WIFI:
@@ -1576,6 +1652,7 @@ void appBegin() {
 void appUpdate() {
     pollSerial();
     wifiLoop();
+    keysWebLoop();
     InputEvent e;
     while (inputPoll(e)) handleEvent(e);
 
@@ -1614,11 +1691,27 @@ void appUpdate() {
         logState("wifi saved");
     }
 
+    // A key was saved from the phone: say so on the Keys screen
+    if (keysWebChanges() != shownKeyChanges) {
+        shownKeyChanges = keysWebChanges();
+        int changed = 0, which = -1;
+        for (int i = 0; i < KEY_COUNT; i++) {
+            if (memcmp(&keysBefore[i], &hidKeyConfig(i), sizeof(KeyCfg)) != 0) {
+                changed++;
+                which = i;
+            }
+            keysBefore[i] = hidKeyConfig(i);
+        }
+        if (changed == 1) lastSavedKey = which;
+        else if (changed > 1) lastSavedKey = -2;   // a reset
+        refreshKeysStatus();
+    }
+
     // New weather: redraw the pages that show it
     if (weatherVersion() != shownWeather && !controlsUp && (locked || page == PAGE_HOME)) rebuild();
 
     // Auto clock: everywhere except Monitor and the Wi-Fi setup screen. Only a Knob 4 press brings the page back.
-    if (!locked && !controlsUp && !timerAlert && clockAfterMin > 0 && page != PAGE_MONITOR && mode != MODE_WIFI &&
+    if (!locked && !controlsUp && !timerAlert && clockAfterMin > 0 && page != PAGE_MONITOR && mode != MODE_WIFI && mode != MODE_KEYS &&
         now - lastInput >= (uint32_t)clockAfterMin * 60000UL) {
         lockScreen();
         rebuild();
