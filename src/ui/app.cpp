@@ -78,7 +78,7 @@ static const char *PAGE_ICONS[PAGE_COUNT] = {LV_SYMBOL_HOME, LV_SYMBOL_LIST, LV_
 #define COUNT(a) ((int)(sizeof(a) / sizeof((a)[0])))
 
 // Which page sits in each left-to-right slot of the page switcher and status dots: always
-// Home, Monitor, Sounds, Timer, Settings. Turning Knob 4 clockwise moves to the right.
+// Home, Monitor, Sounds, Timer, Settings.
 static int pageInSlot(int slot) { return slot; }
 
 // ---- Timer (Pomodoro) ----
@@ -2058,7 +2058,9 @@ static void mainTurn(int delta) {
     if (locked || controlsUp || timerAlert) return;
     switch (mode) {
         case MODE_NONE:
-            page = (Page)wrap(page + delta, PAGE_COUNT);
+            // Page switching turns the other way from lists and the highlighter (the user's choice);
+            // the strip itself stays Home, Monitor, Sounds, Timer, Settings
+            page = (Page)wrap(page - delta, PAGE_COUNT);
             rebuild();
             showPageSwitcher();
             break;
