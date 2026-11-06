@@ -10,6 +10,8 @@
 enum RobotExpr : uint8_t {
     RB_NEUTRAL, RB_HAPPY, RB_SLEEPY, RB_SURPRISED, RB_WINK, RB_LOVE, RB_LOOK, RB_SAD,
     RB_ASLEEP,   // night sleep: dozes off, then sleeps until robotWake()
+    RB_WORRIED,  // brows up, a drop of sweat (low battery)
+    RB_GLANCE,   // looking right, towards the knobs
     RB_COUNT
 };
 

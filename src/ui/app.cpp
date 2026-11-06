@@ -122,7 +122,7 @@ enum TimerKind { TK_POMODORO, TK_STOPWATCH, TK_COUNTDOWN, TK_WORLD, TK_COUNT };
 static const char *TK_NAMES[TK_COUNT] = {"Pomodoro", "Stopwatch", "Countdown", "World clocks"};
 static const char *TK_ICONS[TK_COUNT] = {LV_SYMBOL_BELL, LV_SYMBOL_PLAY, LV_SYMBOL_DOWN, LV_SYMBOL_GPS};
 static int timerKind = TK_POMODORO;
-static bool alertCountdown = false;   // the alert card is the countdown's, not the Pomodoro's
+static bool alertCloseOnly = false;   // the alert card (countdown, low battery) just closes on Knob 4
 
 // Stopwatch
 static bool swRunning = false;
@@ -267,6 +267,17 @@ static int lockPillY = 0;
 static lv_obj_t *alertLayer;
 
 static lv_obj_t *overlay;          // knob readout or page switcher
+static Robot *overlayRobot = nullptr;   // the robot glancing at the knob in the readout
+static int overlayKnob = -1;            // which knob the readout is showing (-1: not a readout)
+static lv_obj_t *wKnobAction;
+static lv_obj_t *toastLayer = nullptr;  // "Bluetooth connected", along the top
+static Robot *toastRobot = nullptr;
+static uint32_t toastUntil = 0;
+static const uint32_t TOAST_MS = 3500;
+// Low battery: the worried robot comes up once at 10%, and again only after charging past 20%
+static const int LOW_BATT_PCT = 10, LOW_BATT_REARM_PCT = 20;
+static bool lowBattArmed = true;
+static int fakeBattPct = -1;   // serial 'L', for testing without draining the cell
 static uint32_t overlayUntil = 0;
 static lv_obj_t *controlsLayer;
 
@@ -411,6 +422,10 @@ static void clockText(char *hm, size_t n, bool &pm, struct tm &t) {
 }
 
 static void readBattery() {
+    if (fakeBattPct >= 0) {
+        batteryVolts = 3.3f + 0.9f * fakeBattPct / 100.0f + 0.004f;
+        return;
+    }
     uint32_t mv = analogReadMilliVolts(PIN_VBAT_ADC) * 2;   // 100k/100k divider
     batteryVolts = mv / 1000.0f;
 }
@@ -1677,13 +1692,38 @@ static void simulateStats() {
 // ---- Overlays ----
 
 static void closeOverlay() {
+    robotDelete(overlayRobot);   // before its parent goes
+    overlayRobot = nullptr;
+    overlayKnob = -1;
+    wKnobAction = nullptr;
     if (overlay) lv_obj_delete(overlay);
     overlay = nullptr;
     overlayUntil = 0;
 }
 
+static void closeToast() {
+    robotDelete(toastRobot);
+    toastRobot = nullptr;
+    if (toastLayer) lv_obj_delete(toastLayer);
+    toastLayer = nullptr;
+    toastUntil = 0;
+}
+
+// A surprised robot along the top for a few seconds when a Bluetooth device connects
+static void showBluetoothToast() {
+    closeToast();
+    const ThemeColors &th = theme();
+    toastLayer = card(lv_layer_top(), 96, 8, 288, 84);
+    lv_obj_set_style_border_color(toastLayer, col(th.accent), 0);
+    lv_obj_set_style_border_width(toastLayer, 2, 0);
+    toastRobot = robotCreate(toastLayer, RB_SURPRISED, 6, 12, 0.25f, th.accent, th.surface, TOAST_MS);
+    text(toastLayer, F14, th.accent, LV_ALIGN_TOP_LEFT, 136, 16, "Bluetooth connected");
+    text(toastLayer, F20, th.ink, LV_ALIGN_TOP_LEFT, 136, 38, "Ready to type");
+    toastUntil = millis() + TOAST_MS;
+}
+
 static void showPageSwitcher() {
-    closeOverlay();
+    closeOverlay();   // also clears overlayKnob, so a knob turn afterwards builds a fresh readout
     const ThemeColors &th = theme();
     overlay = card(lv_layer_top(), 8, 92, 464, 136);
     lv_obj_set_style_border_color(overlay, col(th.line), 0);
@@ -1701,13 +1741,23 @@ static void showPageSwitcher() {
 // Brief readout while Knobs 1-3 turn. The PC doesn't report its volume back over a plain
 // USB keyboard, so this shows what was sent rather than a level.
 static void showKnobReadout(int k, int delta) {
+    static const char *ACTION[3][2] = {{"Down", "Up"}, {"Up", "Down"}, {"Out", "In"}};
+    const char *act = ACTION[k][delta > 0 ? 1 : 0];
+    if (overlay && overlayKnob == k && wKnobAction) {   // still turning: keep the robot, change the word
+        lv_label_set_text(wKnobAction, act);
+        overlayUntil = millis() + HUD_MS;
+        return;
+    }
     closeOverlay();
     const ThemeColors &th = theme();
     overlay = card(lv_layer_top(), 92, 104, 296, 112, true);
-    text(overlay, F40, th.accent, LV_ALIGN_LEFT_MID, 20, 0, hidKnobIcon(k));
-    text(overlay, F14, th.muted, LV_ALIGN_TOP_LEFT, 88, 22, hidKnobName(k));
-    static const char *ACTION[3][2] = {{"Down", "Up"}, {"Up", "Down"}, {"Out", "In"}};
-    text(overlay, F28, th.ink, LV_ALIGN_TOP_LEFT, 88, 44, ACTION[k][delta > 0 ? 1 : 0]);
+    // The robot glances over at the knobs while one turns
+    overlayRobot = robotCreate(overlay, RB_GLANCE, 6, 26, 0.25f, th.accent, th.surface, 0);
+    overlayKnob = k;
+    lv_obj_t *nm = text(overlay, F14, th.muted, LV_ALIGN_TOP_LEFT, 140, 24, hidKnobName(k));
+    lv_obj_update_layout(nm);
+    text(overlay, F14, th.muted, LV_ALIGN_TOP_LEFT, 140 + lv_obj_get_width(nm) + 8, 24, hidKnobIcon(k));
+    wKnobAction = text(overlay, F28, th.ink, LV_ALIGN_TOP_LEFT, 140, 46, act);
     overlayUntil = millis() + HUD_MS;
 }
 
@@ -1772,13 +1822,34 @@ static void closeAlert() {
     if (alertLayer) lv_obj_delete(alertLayer);
     alertLayer = nullptr;
     timerAlert = false;
-    alertCountdown = false;
+    alertCloseOnly = false;
+}
+
+// The cell is nearly flat: a worried robot until Knob 4 is pressed or held
+static void showBatteryAlert() {
+    closeAlert();
+    timerAlert = alertCloseOnly = true;
+    const ThemeColors &th = theme();
+    alertLayer = card(lv_layer_top(), 48, 52, 384, 216);
+    lv_obj_set_style_border_color(alertLayer, col(th.high), 0);
+    lv_obj_set_style_border_width(alertLayer, 3, 0);
+    alertRobot = robotCreate(alertLayer, RB_WORRIED, 109, 4, 0.33f, th.accent, th.surface, 0);
+    char buf[48];
+    snprintf(buf, sizeof(buf), "Battery %d%%", batteryPercent());
+    text(alertLayer, F28, th.ink, LV_ALIGN_TOP_MID, 0, 88, buf);
+    snprintf(buf, sizeof(buf), "%.2f V. Plug in the back USB-C port to charge.", batteryVolts);
+    lv_obj_t *m = text(alertLayer, F14, th.muted, LV_ALIGN_TOP_MID, 0, 126, buf);
+    lv_label_set_long_mode(m, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(m, 340);
+    lv_obj_set_style_text_align(m, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(m, LV_ALIGN_TOP_MID, 0, 126);
+    text(alertLayer, F14, th.muted, LV_ALIGN_BOTTOM_MID, 0, -14, "Press Knob 4 to close");
 }
 
 // The countdown reached zero: a happy robot until Knob 4 is pressed or held
 static void showCountdownAlert() {
     closeAlert();
-    timerAlert = alertCountdown = true;
+    timerAlert = alertCloseOnly = true;
     const ThemeColors &th = theme();
     alertLayer = card(lv_layer_top(), 40, 50, 400, 220);
     lv_obj_set_style_border_color(alertLayer, col(th.warn), 0);
@@ -2010,10 +2081,10 @@ static void mainTurn(int delta) {
 }
 
 static void mainPress() {
-    if (timerAlert && alertCountdown) {
+    if (timerAlert && alertCloseOnly) {
         closeAlert();
         rebuild();
-        logState("countdown: closed");
+        logState("alert: closed");
         return;
     }
     if (timerAlert) {   // start the next phase
@@ -2253,10 +2324,10 @@ static void mainPress() {
 }
 
 static void mainHold() {
-    if (timerAlert && alertCountdown) {
+    if (timerAlert && alertCloseOnly) {
         closeAlert();
         rebuild();
-        logState("countdown: closed");
+        logState("alert: closed");
         return;
     }
     if (timerAlert) {   // skip: the next phase waits on the Timer page
@@ -2413,6 +2484,14 @@ static void pollSerial() {
                 logState("countdown fast-forward");
                 break;
             case 'g': robotDebug(lockRobot, millis()); break;
+            case 'L':   // pretend the battery is at 8% (again to go back to the real reading)
+                fakeBattPct = fakeBattPct < 0 ? 8 : -1;
+                if (fakeBattPct < 0) lowBattArmed = true;
+                readBattery();
+                Serial.printf("battery: %s\n", fakeBattPct < 0 ? "real reading" : "pretending 8%");
+                break;
+            case 'B': showBluetoothToast(); Serial.println("ui: bluetooth toast (test)"); break;
+            case 'K': showKnobReadout(0, 1); Serial.println("ui: knob readout (test)"); break;
             case 'k': hidTestF13(); break;
             case 'x': hidTestCtrl(); break;
             case 'n':   // pretend it's night, to test sleep mode in the daytime
@@ -2474,6 +2553,7 @@ void appUpdate() {
         }
     }
     if (overlay && now > overlayUntil) closeOverlay();
+    if (toastLayer && (int32_t)(now - toastUntil) >= 0) closeToast();
     if (playing >= 0 && (now - playStart) / 1000.0f >= SOUND_SECONDS[playing]) {
         playing = -1;
         if (page == PAGE_SOUNDS && !locked) rebuild();
@@ -2591,6 +2671,8 @@ void appUpdate() {
         lastFrame = now;
         if (lockRobot) robotTick(lockRobot, now);
         if (alertRobot) robotTick(alertRobot, now);
+        if (overlayRobot) robotTick(overlayRobot, now);
+        if (toastRobot) robotTick(toastRobot, now);
         static uint32_t lastTenth = 0;
         if (wTimerTenth && swRunning && now - lastTenth >= 100) {   // the stopwatch's tenths
             lastTenth = now;
@@ -2612,7 +2694,19 @@ void appUpdate() {
         if (++batt >= 5) {
             batt = 0;
             readBattery();
-            if (batteryVolts >= 2.5f) bleSetBattery(batteryPercent());
+            if (batteryVolts >= 2.5f) {
+                int pct = batteryPercent();
+                bleSetBattery(pct);
+                if (pct >= LOW_BATT_REARM_PCT) lowBattArmed = true;
+                if (lowBattArmed && pct <= LOW_BATT_PCT && !timerAlert && !controlsUp) {
+                    lowBattArmed = false;
+                    locked = false;   // shown over Home, as a page would be
+                    robotShowing = false;
+                    rebuild();
+                    showBatteryAlert();
+                    logState("battery low");
+                }
+            }
         }
         refreshValues();
         refreshPairStatus();   // the pairing countdown
@@ -2624,5 +2718,6 @@ void appUpdate() {
         wasBleConnected = bleNow;
         Serial.printf("ui: bluetooth %s\n", bleNow ? "connected" : "disconnected");
         if (!controlsUp && !timerAlert && !robotShowing) rebuild();
+        if (bleNow && !controlsUp && !(locked && sleepShown)) showBluetoothToast();
     }
 }

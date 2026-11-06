@@ -25,7 +25,7 @@ struct Robot {
 static const uint32_t DOZE_MS = 3200, POKE_MS = 900, WAKE_MS = 1300;
 
 const char *robotName(RobotExpr e) {
-    static const char *NAMES[RB_COUNT] = {"neutral", "happy", "sleepy", "surprised", "wink", "love", "look", "sad", "asleep"};
+    static const char *NAMES[RB_COUNT] = {"neutral", "happy", "sleepy", "surprised", "wink", "love", "look", "sad", "asleep", "worried", "glance"};
     return e < RB_COUNT ? NAMES[e] : "?";
 }
 
@@ -97,6 +97,9 @@ static void buildEye(Robot *r, int i) {
         case RB_LOVE:
             heartEye(art, r, cx, cy);
             break;
+        case RB_WORRIED:
+            shape(art, r, cx, cy + 6, 92, 104, 30, r->color);
+            break;
         case RB_SAD: {
             shape(art, r, cx, cy + 4, 96, 116, 32, r->color);
             // A background-coloured bar across the top, sloping down towards the nose
@@ -132,6 +135,15 @@ Robot *robotCreate(lv_obj_t *parent, RobotExpr e, int x, int y, float scale, uin
             lv_obj_t *c = shape(r->root, r, i ? 364 : 116, 170, 40, 20, 999, LOVE_COLOR);
             lv_obj_set_style_bg_opa(c, LV_OPA_50, 0);
         }
+    }
+    if (e == RB_WORRIED) {   // brows rising towards the middle, and a drop of sweat
+        for (int i = 0; i < 2; i++) {
+            lv_obj_t *b = shape(r->root, r, i ? 324 : 156, 46, 92, 12, 999, eyeColor);
+            lv_obj_set_style_transform_pivot_x(b, lroundf(46 * scale), 0);
+            lv_obj_set_style_transform_pivot_y(b, lroundf(6 * scale), 0);
+            lv_obj_set_style_transform_rotation(b, i ? 105 : -105, 0);
+        }
+        shape(r->root, r, 412, 96, 18, 26, 999, 0x2E9BE8);
     }
     if (e == RB_SURPRISED) {   // small "o" mouth
         lv_obj_t *m = shape(r->root, r, 240, 212, 32, 40, 999, bg);
@@ -236,7 +248,8 @@ void robotTick(Robot *r, uint32_t now) {
     if (r->duration) open = fminf(open, ease((float)(r->duration - (int32_t)t) / CLOSE_MS));
 
     // Blinks, for the expressions with round-rect eyes
-    bool blinks = r->expr == RB_NEUTRAL || r->expr == RB_LOOK || r->expr == RB_SAD || r->expr == RB_SURPRISED || r->expr == RB_WINK;
+    bool blinks = r->expr == RB_NEUTRAL || r->expr == RB_LOOK || r->expr == RB_SAD || r->expr == RB_SURPRISED || r->expr == RB_WINK ||
+                  r->expr == RB_WORRIED || r->expr == RB_GLANCE;
     float blink = 1;
     if (blinks && now >= r->nextBlink) {
         float bt = (float)(now - r->nextBlink);
@@ -253,6 +266,8 @@ void robotTick(Robot *r, uint32_t now) {
         case RB_LOVE: scale = 1 + 0.08f * sinf(t * 6.2832f / 620.0f); break;
         case RB_SURPRISED: scale = t < 420 ? 1 + 0.16f * sinf(t / 420.0f * 3.1416f) : 1; break;
         case RB_SAD: dy = 6 + 2 * sinf(t / 1600.0f); break;
+        case RB_WORRIED: dx = 2.5f * sinf(t / 70.0f); dy = 0; break;   // a nervous tremble
+        case RB_GLANCE: dx = 40 * ease(t / 300) + 3 * sinf(t / 900.0f); dy = 0; break;
         default: break;
     }
 
