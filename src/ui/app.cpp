@@ -71,6 +71,10 @@ static const char *PAGE_ICONS[PAGE_COUNT] = {LV_SYMBOL_HOME, LV_SYMBOL_LIST, LV_
 
 #define COUNT(a) ((int)(sizeof(a) / sizeof((a)[0])))
 
+// Which page sits in each left-to-right slot of the page switcher and status dots. Flipped
+// along with Knob 4, so the highlight always moves the same way the knob turns.
+static int pageInSlot(int slot) { return KNOB4_DIRECTION < 0 ? PAGE_COUNT - 1 - slot : slot; }
+
 // ---- Timer (Pomodoro) ----
 enum TimerPhase { PH_FOCUS, PH_SHORT, PH_LONG };
 static const uint32_t TOMATO = 0xE5575B;
@@ -351,7 +355,7 @@ static void statusBar(const char *title, bool showClock) {
     lv_obj_update_layout(t);
     int x = 8 + lv_obj_get_width(t) + 12;
     for (int i = 0; i < PAGE_COUNT; i++) {
-        box(scr, x + i * 12, 12, 8, 8, i == page ? th.accent : th.line, 4);
+        box(scr, x + i * 12, 12, 8, 8, pageInSlot(i) == page ? th.accent : th.line, 4);
     }
     char buf[24];
     batteryText(buf, sizeof(buf));
@@ -1242,10 +1246,11 @@ static void showPageSwitcher() {
     lv_obj_set_style_border_color(overlay, col(th.line), 0);
     lv_obj_set_style_border_width(overlay, 2, 0);
     for (int i = 0; i < PAGE_COUNT; i++) {
-        bool on = i == page;
+        int pg = pageInSlot(i);
+        bool on = pg == page;
         lv_obj_t *t = box(overlay, 14 + i * 88, 14, 84, 104, on ? th.accent : th.line);
-        text(t, F28, on ? th.bg : th.ink, LV_ALIGN_CENTER, 0, -14, PAGE_ICONS[i]);
-        text(t, F14, on ? th.bg : th.ink, LV_ALIGN_CENTER, 0, 24, PAGE_NAMES[i]);
+        text(t, F28, on ? th.bg : th.ink, LV_ALIGN_CENTER, 0, -14, PAGE_ICONS[pg]);
+        text(t, F14, on ? th.bg : th.ink, LV_ALIGN_CENTER, 0, 24, PAGE_NAMES[pg]);
     }
     overlayUntil = millis() + PAGE_SWITCH_MS;
 }
