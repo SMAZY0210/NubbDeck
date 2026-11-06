@@ -1471,7 +1471,18 @@ static void handleEvent(const InputEvent &e) {
         case INPUT_KNOB_TURN:
             Serial.printf("input: knob %d turn %+d\n", e.index + 1, e.delta);
             if (e.index == KNOB_MAIN) {
-                mainTurn(e.delta);
+                // Knob 4 moves one step every few clicks, so it doesn't overshoot in lists.
+                // Reversing or pausing starts the count again.
+                static int clicks = 0;
+                static uint32_t lastClick = 0;
+                uint32_t t = millis();
+                if (t - lastClick > KNOB4_CLICK_RESET_MS || (clicks > 0) != (e.delta > 0)) clicks = 0;
+                lastClick = t;
+                clicks += e.delta;
+                if (abs(clicks) >= KNOB4_CLICKS_PER_STEP) {
+                    mainTurn(clicks > 0 ? 1 : -1);
+                    clicks = 0;
+                }
             } else {
                 knobValue[e.index] = constrain(knobValue[e.index] + e.delta * 2, 0, 100);
                 if (!locked && !controlsUp) showKnobReadout(e.index);

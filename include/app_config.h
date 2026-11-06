@@ -20,6 +20,8 @@
 #define KNOB_HOLD_MS 500          // press longer than this counts as a hold
 #define ENC_STEPS_PER_DETENT 4    // quadrature steps between clicks on an EC11
 #define ENC_DIRECTION 1           // -1 if clockwise goes the wrong way
+#define KNOB4_CLICKS_PER_STEP 2   // Knob 4 clicks needed to move one page, row or list item
+#define KNOB4_CLICK_RESET_MS 600  // a pause this long throws away a half-finished step
 
 // UI
 #define CLOCK_AFTER_DEFAULT_MIN 5 // idle minutes before the clock shows (changeable in Settings)
