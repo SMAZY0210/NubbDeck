@@ -1,3 +1,4 @@
+#include "calendar.h"
 #include "keys_web.h"
 #include <ArduinoJson.h>
 #include <ESPmDNS.h>
@@ -31,7 +32,7 @@ h1{font-size:24px;margin:0}p{margin:0;color:var(--muted);line-height:1.45}.k{col
 .grid button[aria-pressed=true]{border-color:var(--accent)}
 .card{background:var(--surface);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px}
 label{font-size:14px;color:var(--muted);display:flex;flex-direction:column;gap:6px}
-select,input[type=text]{height:44px;border-radius:8px;border:2px solid var(--line);background:var(--bg);color:var(--ink);font-size:16px;padding:0 10px}
+select,input[type=text],input[type=url]{height:44px;border-radius:8px;border:2px solid var(--line);background:var(--bg);color:var(--ink);font-size:16px;padding:0 10px}
 .mods{display:flex;gap:8px;flex-wrap:wrap}.mods label{flex-direction:row;align-items:center;gap:6px;color:var(--ink);background:var(--bg);border:2px solid var(--line);border-radius:8px;padding:8px 12px}
 .row{display:flex;gap:8px;flex-wrap:wrap}.row button{flex:1;min-width:120px;height:46px;border:0;border-radius:8px;font-size:16px;cursor:pointer}
 .save{background:var(--accent);color:var(--bg)}.test{background:var(--line);color:var(--ink)}.reset{background:transparent;color:var(--bad);border:2px solid var(--bad)!important}
@@ -65,8 +66,15 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 <div id="msg"></div>
 </section>
 <div class="row"><button type="button" class="reset" id="reset">Reset all keys to the original layout</button></div>
+<section class="card" id="cal" aria-live="polite"><strong>Calendar</strong>
+<p id="calNow">Checking...</p>
+<label for="calUrl">Private iCal link (.ics)<input type="url" id="calUrl" placeholder="https://calendar.google.com/calendar/ical/.../basic.ics" autocomplete="off" inputmode="url"></label>
+<div class="row"><button type="button" class="save" id="calSave">Save link</button><button type="button" class="test" id="calRemove" hidden>Remove link</button></div>
+<div id="calMsg" style="font-size:14px;min-height:20px"></div>
+<p style="font-size:14px">Google: Settings, your calendar, Integrate calendar, Secret address in iCal format.<br>Outlook: Settings, Calendar, Shared calendars, Publish a calendar, ICS link.<br>Keep this link private: anyone who has it can read the calendar.</p>
+</section>
 </div>
-<p>This page only works while Settings, Keys is open on the deck.</p>
+<p>This page only works while Settings, Keys or Settings, Calendar is open on the deck.</p>
 </main><script>
 const W={Ctrl:1,Shift:2,Alt:4,Win:8};
 const KEYS=[];for(const c of "abcdefghijklmnopqrstuvwxyz0123456789")KEYS.push([c.toUpperCase(),c.charCodeAt(0)]);
@@ -121,7 +129,13 @@ $("test").onclick=async()=>{try{await api("/api/press?i="+cur);say("Sent the sav
 $("reset").onclick=async()=>{if(!window.confirm||confirm("Put all 14 keys back to the original layout?")){try{await api("/api/reset");await load();say("All keys are back to the original layout.",true)}catch(e){say("Couldn't reset: "+e.message,false)}}};
 async function load(){const r=await fetch("/api/keys");if(r.status==401){showAuth(true);return}
 const d=await r.json();keys=d.keys;icons=d.icons;
-opt($("icon"),icons.map((n,i)=>[n,i]));opt($("preset"),P.map((p,i)=>[p[0],i]));opt($("key"),KEYS);opt($("media"),MEDIA);show()}
+opt($("icon"),icons.map((n,i)=>[n,i]));opt($("preset"),P.map((p,i)=>[p[0],i]));opt($("key"),KEYS);opt($("media"),MEDIA);show();calLoad()}
+function calSay(t,ok){$("calMsg").textContent=t;$("calMsg").style.color=ok?"var(--ok)":"var(--bad)"}
+async function calLoad(){try{const r=await fetch("/api/calendar");if(!r.ok)return;const c=await r.json();
+$("calNow").textContent=c.linked?"Linked to "+c.host+". "+c.status:"Not linked yet. Paste your calendar's private link: the deck checks it every 10 minutes and shows your next event on Home.";
+$("calRemove").hidden=!c.linked;$("calSave").textContent=c.linked?"Replace link":"Save link"}catch(e){}}
+$("calSave").onclick=async()=>{try{await api("/api/calendar",{url:$("calUrl").value});$("calUrl").value="";calSay("Saved. Your next event shows on Home in a few seconds.",true);setTimeout(calLoad,4000);calLoad()}catch(e){calSay(e.message)}};
+$("calRemove").onclick=async()=>{if(window.confirm&&!confirm("Remove the calendar link from the deck?"))return;try{await api("/api/calendar/remove");calSay("Removed. Home shows the usage cards again.",true);calLoad()}catch(e){calSay(e.message)}};
 fetch("/api/auth/status").then(r=>r.json()).then(s=>{if(s.signedIn){$("editor").hidden=false;return load()}showAuth(s.hasPassword)})
 .catch(e=>{$("auth").hidden=false;authSay("Couldn't reach the deck: "+e.message)});
 </script></body></html>)HTML";
@@ -217,6 +231,52 @@ static void handleCreate() {
     startSession();
 }
 
+// ---- Calendar ----
+
+static void handleCalendarGet() {
+    if (!requireSignIn()) return;
+    static CalData d;
+    calGet(d);
+    JsonDocument doc;
+    doc["linked"] = calLinked();
+    doc["host"] = calHost();   // never the secret part of the link
+    char status[96];
+    time_t now = time(nullptr);
+    int upcoming = 0;
+    for (int i = 0; i < d.count; i++) if (d.ev[i].end > now) upcoming++;
+    if (d.state == CAL_LOADING) snprintf(status, sizeof(status), "Loading...");
+    else if (d.state == CAL_ERROR) snprintf(status, sizeof(status), "Problem: %s.", d.error);
+    else if (d.error[0]) snprintf(status, sizeof(status), "%d coming up today or tomorrow. Last check: %s.", upcoming, d.error);
+    else snprintf(status, sizeof(status), "%d coming up today or tomorrow.", upcoming);
+    doc["status"] = status;
+    String out;
+    serializeJson(doc, out);
+    server.send(200, "application/json", out);
+}
+
+static void handleCalendarSet() {
+    if (!requireSignIn()) return;
+    JsonDocument doc;
+    if (deserializeJson(doc, server.arg("plain"))) {
+        server.send(400, "text/plain", "bad data");
+        return;
+    }
+    String problem;
+    if (!calSetUrl(String(doc["url"] | ""), problem)) {
+        server.send(400, "text/plain", problem);
+        return;
+    }
+    changes++;
+    server.send(200, "application/json", "{\"ok\":true}");
+}
+
+static void handleCalendarRemove() {
+    if (!requireSignIn()) return;
+    calClear();
+    changes++;
+    server.send(200, "application/json", "{\"ok\":true}");
+}
+
 // ---- Keys ----
 
 static void sendJsonKeys() {
@@ -303,6 +363,9 @@ bool keysWebStart() {
         server.on("/api/auth/status", HTTP_GET, handleStatus);
         server.on("/api/auth/login", HTTP_POST, handleLogin);
         server.on("/api/auth/create", HTTP_POST, handleCreate);
+        server.on("/api/calendar", HTTP_GET, handleCalendarGet);
+        server.on("/api/calendar", HTTP_POST, handleCalendarSet);
+        server.on("/api/calendar/remove", HTTP_POST, handleCalendarRemove);
         static const char *HEADERS[] = {"Cookie"};
         server.collectHeaders(HEADERS, 1);
         server.onNotFound([] { server.send(404, "text/plain", "not found"); });

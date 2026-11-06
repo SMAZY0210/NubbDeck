@@ -6,6 +6,7 @@
 #include "hal/input.h"
 #include "hal/sd_card.h"
 #include "hal/usb_hid.h"
+#include "hal/crumbs.h"
 #include "ui/theme.h"
 #include "ui/icons.h"
 #include "ui/app.h"
@@ -16,6 +17,7 @@ void setup() {
     Serial.begin(115200);
     delay(300);
     Serial.printf("PSRAM: %u KB free\n", ESP.getFreePsram() / 1024);
+    crumbsBegin();
 
     lv_display_t *disp = displayBegin();
     sdBegin();
@@ -27,6 +29,7 @@ void setup() {
 #else
     appBegin();
 #endif
+    enableLoopWDT();   // a loop stuck for 5 s resets the deck; the crumbs then say where
 }
 
 void loop() {
@@ -34,8 +37,11 @@ void loop() {
     if (Serial.available() && Serial.read() == 'c') touchCalibrate();
     touchTestUpdate();
 #else
+    crumb(CR_LOOP);
     appUpdate();
 #endif
+    crumb(CR_LVGL);
     lv_timer_handler();
+    crumb(CR_LVGL_DONE);
     delay(5);
 }

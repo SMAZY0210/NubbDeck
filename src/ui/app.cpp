@@ -14,11 +14,13 @@
 #include "../hal/usb_hid.h"
 #include "../hal/ble_hid.h"
 #include "../hal/display.h"
+#include "../hal/crumbs.h"
 #include "../net/regions.h"
 #include "../net/weather.h"
 #include "../net/wifi_setup.h"
 #include "../net/keys_web.h"
 #include "../net/device_auth.h"
+#include "../net/calendar.h"
 
 // The current theme's fonts (see tools/build_fonts.py)
 #define F14 (themeFonts().f14)
@@ -63,6 +65,8 @@ static const uint32_t PAIR_WINDOW_MS = 120000;
 static int pairNotice = 0;   // 0 normal, 1 "press again to forget", 2 "forgot them"
 static bool wasConnected = false;
 static uint32_t shownWeather = 0;
+static uint32_t shownCal = 0;
+static bool keysForCalendar = false;   // the phone-page screen was opened from Settings > Calendar
 static PortalState shownPortal = PORTAL_OFF;
 static uint32_t portalDoneAt = 0;
 static uint32_t shownKeyChanges = 0;
@@ -532,6 +536,122 @@ static void homeWeather() {
     lv_obj_align(hl, LV_ALIGN_TOP_RIGHT, -16, 132);
 }
 
+// ---- Calendar card on Home ----
+
+static void timeText(char *b, size_t n, time_t t, bool withAmPm = true) {
+    struct tm x;
+    localtime_r(&t, &x);
+    int h = x.tm_hour % 12;
+    if (withAmPm) snprintf(b, n, "%d:%02d %s", h ? h : 12, x.tm_min, x.tm_hour >= 12 ? "PM" : "AM");
+    else snprintf(b, n, "%d:%02d", h ? h : 12, x.tm_min);
+}
+
+static void rangeText(char *b, size_t n, time_t s, time_t e) {
+    struct tm a, z;
+    localtime_r(&s, &a);
+    localtime_r(&e, &z);
+    char x[12], y[12];
+    bool samePart = (a.tm_hour >= 12) == (z.tm_hour >= 12);
+    timeText(x, sizeof(x), s, !samePart);
+    timeText(y, sizeof(y), e);
+    snprintf(b, n, "%s - %s", x, y);
+}
+
+static void inText(char *b, size_t n, long secs) {
+    long m = (secs + 59) / 60;
+    if (m < 60) snprintf(b, n, "%ld min", m < 1 ? 1 : m);
+    else if (m % 60 == 0) snprintf(b, n, "%ld h", m / 60);
+    else snprintf(b, n, "%ld h %ld min", m / 60, m % 60);
+}
+
+static int dayOffset(time_t t, time_t now) {   // 0 today, 1 tomorrow, -1 yesterday
+    struct tm a, b;
+    localtime_r(&t, &a);
+    localtime_r(&now, &b);
+    if (a.tm_year == b.tm_year) return a.tm_yday - b.tm_yday;
+    return a.tm_year > b.tm_year ? 1 : -1;
+}
+
+static void calCard() {
+    const ThemeColors &th = theme();
+    static CalData cd;
+    calGet(cd);
+    time_t now = time(nullptr);
+    char buf[80], when[40];
+    int next = -1;
+    for (int i = 0; i < cd.count; i++) {
+        if (cd.ev[i].end > now && dayOffset(cd.ev[i].start, now) <= 0) { next = i; break; }
+    }
+    bool ongoing = next >= 0 && cd.ev[next].start <= now;
+    long until = next >= 0 ? (long)(cd.ev[next].start - now) : 0;
+    bool soon = next >= 0 && !ongoing && until <= 10 * 60;
+    uint32_t c = soon ? th.warn : th.accent;
+    lv_obj_t *k = card(scr, 8, 184, 464, 128);
+    if (soon) {
+        lv_obj_set_style_border_color(k, col(th.warn), 0);
+        lv_obj_set_style_border_width(k, 2, 0);
+    }
+    bool haveData = cd.fetchedAt != 0;
+    if (!haveData) {   // first load, or it failed before anything arrived
+        text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 14, 10, LV_SYMBOL_BELL "  Calendar");
+        if (cd.state == CAL_ERROR) {
+            text(k, F20, th.ink, LV_ALIGN_TOP_LEFT, 14, 38, "Couldn't load the calendar");
+            lv_obj_t *e = text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 14, 70, cd.error);
+            lv_label_set_long_mode(e, LV_LABEL_LONG_DOT);
+            lv_obj_set_width(e, 436);
+            text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 14, 92, "Check the link: Settings, Calendar");
+        } else {
+            text(k, F20, th.ink, LV_ALIGN_TOP_LEFT, 14, 38, wifiConnected() ? "Loading your calendar" : "Calendar needs Wi-Fi");
+            text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 14, 70, cd.error[0] ? cd.error : "Your next event shows here");
+        }
+        return;
+    }
+    if (next < 0) {   // nothing more today
+        text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 14, 10, LV_SYMBOL_BELL "  Calendar");
+        text(k, F28, th.ink, LV_ALIGN_TOP_LEFT, 14, 36, "No more events today");
+        int t = -1;
+        for (int i = 0; i < cd.count; i++) if (dayOffset(cd.ev[i].start, now) == 1) { t = i; break; }
+        if (t >= 0) {
+            timeText(when, sizeof(when), cd.ev[t].start);
+            snprintf(buf, sizeof(buf), "Tomorrow: %s at %s", cd.ev[t].title, when);
+        } else {
+            snprintf(buf, sizeof(buf), "Nothing tomorrow either");
+        }
+        lv_obj_t *m = text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 14, 80, buf);
+        lv_label_set_long_mode(m, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(m, 436);
+        return;
+    }
+    const CalEvent &e = cd.ev[next];
+    text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 14, 10, ongoing ? LV_SYMBOL_BELL "  Happening now" : LV_SYMBOL_BELL "  Next event");
+    char left[24];
+    inText(left, sizeof(left), ongoing ? (long)(e.end - now) : until);
+    snprintf(buf, sizeof(buf), ongoing ? "ends in %s" : "in %s", left);
+    text(k, F20, c, LV_ALIGN_TOP_RIGHT, -14, 7, buf);
+    lv_obj_t *ti = text(k, F28, th.ink, LV_ALIGN_TOP_LEFT, 14, 34, e.title);
+    lv_label_set_long_mode(ti, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(ti, 436);
+    rangeText(when, sizeof(when), e.start, e.end);
+    lv_obj_t *wl = text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 14, 76, when);
+    lv_obj_update_layout(wl);
+    for (int j = next + 1; j < cd.count; j++) {
+        if (cd.ev[j].start > e.start && dayOffset(cd.ev[j].start, now) == 0) {
+            char at[12];
+            timeText(at, sizeof(at), cd.ev[j].start);
+            snprintf(buf, sizeof(buf), "Then: %s at %s", cd.ev[j].title, at);
+            lv_obj_t *th2 = text(k, F14, th.muted, LV_ALIGN_TOP_RIGHT, -14, 76, buf);
+            lv_label_set_long_mode(th2, LV_LABEL_LONG_DOT);
+            lv_obj_set_width(th2, LV_MIN(lv_obj_get_width(th2), 436 - lv_obj_get_width(wl) - 16));
+            lv_obj_set_style_text_align(th2, LV_TEXT_ALIGN_RIGHT, 0);
+            lv_obj_align(th2, LV_ALIGN_TOP_RIGHT, -14, 76);
+            break;
+        }
+    }
+    // Progress: through the event while it runs; over the last hour before it otherwise
+    int pct = ongoing ? (int)((now - e.start) * 100 / LV_MAX(1, (long)(e.end - e.start))) : (int)(100 - LV_MIN(until, 3600L) * 100 / 3600);
+    bar(k, 14, 108, 436, 4, constrain(pct, 0, 100), col(c));
+}
+
 static void buildHome() {
     const ThemeColors &th = theme();
     statusBar("Home", false);
@@ -539,6 +659,10 @@ static void buildHome() {
     wClockAmPm = text(scr, F28, th.muted, LV_ALIGN_TOP_LEFT, 12, 100, "");
     wDate = text(scr, F20, th.muted, LV_ALIGN_TOP_LEFT, 14, 146, "");
     homeWeather();
+    if (calLinked()) {   // the calendar takes the usage cards' place (they're on Monitor too)
+        calCard();
+        return;
+    }
     lv_obj_t *dummy;
     statCard(8, "CPU", wCpuVal, wCpuSub, wCpuBar);
     statCard(165, "GPU", wGpuVal, wGpuSub, wGpuBar);
@@ -828,7 +952,7 @@ static void buildSounds() {
 }
 
 // Settings rows
-enum { SET_THEME, SET_CLOCK, SET_ROBOT, SET_SLEEP, SET_WORLD, SET_KEYS, SET_BLE, SET_PAIR, SET_WIFI, SET_REGION, SET_UNIT, SET_SERVER, SET_TOUCH, SET_ABOUT, SET_COUNT };
+enum { SET_THEME, SET_CLOCK, SET_ROBOT, SET_SLEEP, SET_CAL, SET_WORLD, SET_KEYS, SET_BLE, SET_PAIR, SET_WIFI, SET_REGION, SET_UNIT, SET_SERVER, SET_TOUCH, SET_ABOUT, SET_COUNT };
 static const int VISIBLE_ROWS = 6;
 
 static void clockChoiceText(char *buf, size_t n, int minutes) {
@@ -1119,7 +1243,7 @@ static void buildSettings() {
         return;
     }
     if (mode == MODE_KEYS) {
-        statusBar("Keys", true);
+        statusBar(keysForCalendar ? "Calendar" : "Keys", true);
         buildKeysScreen();
         return;
     }
@@ -1148,11 +1272,30 @@ static void buildSettings() {
         snprintf(worldBuf + l, sizeof(worldBuf) - l, "%s%s", l ? ", " : "", regionCountry(world[i].country).cities[world[i].city].name);
     }
     if (!worldBuf[0]) snprintf(worldBuf, sizeof(worldBuf), "None");
+    char calBuf[40];
+    if (!calLinked()) {
+        snprintf(calBuf, sizeof(calBuf), "Link it from your phone");
+    } else {
+        static CalData cd;
+        calGet(cd);
+        time_t now = time(nullptr);
+        struct tm nt, et;
+        localtime_r(&now, &nt);
+        int today = 0;
+        for (int i = 0; i < cd.count; i++) {
+            localtime_r(&cd.ev[i].start, &et);
+            if (et.tm_yday == nt.tm_yday && et.tm_year == nt.tm_year) today++;
+        }
+        if (cd.state == CAL_LOADING) snprintf(calBuf, sizeof(calBuf), "Loading");
+        else if (cd.state == CAL_ERROR) snprintf(calBuf, sizeof(calBuf), "Couldn't load");
+        else snprintf(calBuf, sizeof(calBuf), "Linked, %d event%s today", today, today == 1 ? "" : "s");
+    }
     const struct { const char *n, *v; } rows[SET_COUNT] = {
         {"Theme", theme().name},
         {"Clock after", clockBuf},
         {"Robot face", ROBOT_CHOICES[robotFreq]},
         {"Night sleep", SLEEP_CHOICES[sleepChoice].name},
+        {"Calendar", calBuf},
         {"World clocks", worldBuf},
         {"Keys", "Edit from your phone"},
         {"Bluetooth", !bluetoothOn ? "Off" : bleConnected() ? "On, connected" : "On"},
@@ -1250,11 +1393,13 @@ static void refreshTimerView() {
 
 // Local time in another city: TZ is switched for a moment and put back
 static void cityTime(const char *tz, time_t now, struct tm &out) {
+    calTzLock();   // the calendar task reads local time too
     setenv("TZ", tz, 1);
     tzset();
     localtime_r(&now, &out);
     setenv("TZ", city().tz, 1);
     tzset();
+    calTzUnlock();
 }
 
 static void worldRow(int y, const City &c, bool here) {
@@ -1419,8 +1564,11 @@ static void buildRobotLock() {
 }
 
 // True during the night-sleep hours (or while forced on for testing)
+// The deck starts asleep: the robot dozes until Knob 4 is pressed (keys and knobs work meanwhile)
+static bool bootSleep = true;
+
 static bool nightNow() {
-    if (forceNight) return true;
+    if (forceNight || bootSleep) return true;
     int from = SLEEP_CHOICES[sleepChoice].from, to = SLEEP_CHOICES[sleepChoice].to;
     if (from < 0) return false;
     time_t now = time(nullptr);
@@ -1510,6 +1658,7 @@ static void buildLock() {
 static void refreshValues();
 
 static void rebuild() {
+    crumb(CR_REBUILD);
     // The robot keeps a pointer to its objects, so remove it before the screen is cleared
     robotDelete(lockRobot);
     lockRobot = nullptr;
@@ -1535,6 +1684,7 @@ static void rebuild() {
     }
     shownWeather = weatherVersion();
     refreshValues();
+    crumb(CR_REBUILD_DONE);
 }
 
 // ---- Refreshing values ----
@@ -2180,7 +2330,8 @@ static void mainPress() {
                 bluetoothOn = true;   // pairing needs it on
                 savePrefs();
                 bleStartPairing(PAIR_WINDOW_MS);
-            } else if (sel == SET_KEYS) {
+            } else if (sel == SET_KEYS || sel == SET_CAL) {
+                keysForCalendar = sel == SET_CAL;   // the same phone page has the calendar link
                 mode = MODE_KEYS;   // without Wi-Fi the screen says so instead
                 lastSavedKey = -1;
                 keysWebStart();
@@ -2194,7 +2345,9 @@ static void mainPress() {
             } else if (sel == SET_UNIT) {
                 openList(LIST_UNIT, useFahrenheit ? 1 : 0);
             } else if (sel == SET_TOUCH) {
+                disableLoopWDT();   // calibration waits for taps
                 touchCalibrate();
+                enableLoopWDT();
             }
             break;
         case MODE_FOCUS:
@@ -2382,6 +2535,7 @@ static void mainHold() {
 }
 
 static void handleEvent(const InputEvent &e) {
+    crumb(CR_EVENT);
     lastInput = millis();
     // While asleep, using a key or Knobs 1-3 makes the robot stir (the action still goes out)
     bool stirs = e.type == INPUT_KEY_DOWN || ((e.type == INPUT_KNOB_TURN || e.type == INPUT_KNOB_PRESS) && e.index != KNOB_MAIN);
@@ -2474,7 +2628,8 @@ static void pollSerial() {
                 break;
             }
             case 't': Serial.printf("ui: date label = \"%s\"\n", wDate ? lv_label_get_text(wDate) : "(not on Home)"); break;
-            case 'c': touchCalibrate(); rebuild(); break;
+            case 'c': disableLoopWDT(); touchCalibrate(); enableLoopWDT(); rebuild(); break;
+            case 'R': crumbsPrint(); break;
             case 'f':   // fast-forward: the running phase ends in 3 s
                 if (!timerRunning) timerStartPause();
                 pomodoroEnd = millis() + 3000;
@@ -2492,6 +2647,22 @@ static void pollSerial() {
                 readBattery();
                 Serial.printf("battery: %s\n", fakeBattPct < 0 ? "real reading" : "pretending 8%");
                 break;
+            case 'Y': calSelfTest(); break;
+            case 'C': {
+                static CalData cd;
+                calGet(cd);
+                Serial.printf("calendar: linked=%d host=%s state=%d events=%d error=\"%s\"\n", calLinked(), calHost().c_str(), cd.state, cd.count, cd.error);
+                time_t now = time(nullptr);
+                for (int i = 0; i < cd.count; i++)
+                    Serial.printf("calendar:   %+ld min, %ld min long: %s\n", (long)(cd.ev[i].start - now) / 60, (long)(cd.ev[i].end - cd.ev[i].start) / 60, cd.ev[i].title);
+                break;
+            }
+            case 'U': {   // test: link a public calendar (Bangladesh holidays) to check the download
+                String problem;
+                calSetUrl("https://calendar.google.com/calendar/ical/en.bd%23holiday%40group.v.calendar.google.com/public/basic.ics", problem);
+                break;
+            }
+            case '-': calClear(); break;
             case 'B': showBluetoothToast(); Serial.println("ui: bluetooth toast (test)"); break;
             case 'K': showKnobReadout(0, 1); Serial.println("ui: knob readout (test)"); break;
             case 'k': hidTestF13(); break;
@@ -2528,22 +2699,30 @@ void appBegin() {
     }
     bleBegin(bluetoothOn);
     weatherBegin();
+    calBegin();
     wifiBegin();
     applyRegion();
     scr = themeScreen(nullptr);
     lv_screen_load(scr);
     lastInput = millis();
+    lockScreen();   // boots into the sleeping robot; one Knob 4 press wakes it
     rebuild();
     logState("start");
 }
 
 void appUpdate() {
+    crumb(CR_SERIAL);
     pollSerial();
+    crumb(CR_WIFI);
     wifiLoop();
+    crumb(CR_KEYSWEB);
     keysWebLoop();
+    crumb(CR_BLE);
     bleLoop();
+    crumb(CR_INPUT);
     InputEvent e;
     while (inputPoll(e)) handleEvent(e);
+    crumb(CR_TIMERS);
 
     uint32_t now = millis();
     if (pendingLockAt && (int32_t)(now - pendingLockAt) >= 0) {
@@ -2554,7 +2733,9 @@ void appUpdate() {
             logState("press");
         }
     }
+    crumb(CR_OVERLAY);
     if (overlay && now > overlayUntil) closeOverlay();
+    crumb(CR_TOAST);
     if (toastLayer && (int32_t)(now - toastUntil) >= 0) closeToast();
     if (playing >= 0 && (now - playStart) / 1000.0f >= SOUND_SECONDS[playing]) {
         playing = -1;
@@ -2568,6 +2749,7 @@ void appUpdate() {
         if (connected) {
             configTzTime(city().tz, "pool.ntp.org", "time.google.com");
             weatherRefresh();
+            calRefresh();
         }
         logNet(connected ? "wifi up" : "wifi down");
         if (!controlsUp) rebuild();
@@ -2605,6 +2787,14 @@ void appUpdate() {
         refreshKeysStatus();
     }
 
+    crumb(CR_CAL);
+    // New calendar data: redraw Home (and Settings, whose Calendar row says how it went)
+    if (calVersion() != shownCal) {
+        shownCal = calVersion();
+        if (!locked && !controlsUp && !timerAlert && ((page == PAGE_HOME && mode == MODE_NONE) || (page == PAGE_SETTINGS && mode == MODE_HIGHLIGHT))) rebuild();
+    }
+
+    crumb(CR_WEATHER_UI);
     // New weather: redraw the pages that show it
     if (weatherVersion() != shownWeather && !controlsUp && (locked || page == PAGE_HOME)) rebuild();
 
@@ -2634,6 +2824,7 @@ void appUpdate() {
     if (minuteNow != shownMinute) {
         shownMinute = minuteNow;
         if (!locked && !controlsUp && !timerAlert && page == PAGE_TIMER && timerKind == TK_WORLD && mode != MODE_LIST) rebuild();
+        if (!locked && !controlsUp && !timerAlert && page == PAGE_HOME && mode == MODE_NONE && calLinked()) rebuild();   // "in 28 min" 
     }
 
     // Timer phase finished
@@ -2643,8 +2834,10 @@ void appUpdate() {
         logState("timer done");
     }
 
+    crumb(CR_NIGHT);
     // Night sleep: switch the lock screen when night starts or ends, and unlock once awake
     if (locked && sleepShown && lockRobot && robotDone(lockRobot, now)) {
+        bootSleep = false;   // awake for the day: night sleep takes over from here
         locked = false;
         robotShowing = false;
         rebuild();
@@ -2661,6 +2854,7 @@ void appUpdate() {
         }
     }
 
+    crumb(CR_ROBOT_FACE);
     // Robot face: appears on the lock screen now and then, then hands back to the clock (not at night)
     if (locked && !sleepShown && !robotShowing && nextRobotAt && now >= nextRobotAt) {
         robotExpr = pickRobotExpr();
@@ -2668,6 +2862,7 @@ void appUpdate() {
         rebuild();
         Serial.printf("robot: showing %s\n", robotName(robotExpr));
     }
+    crumb(CR_ROBOT_TICK);
     static uint32_t lastFrame = 0;
     if (now - lastFrame >= 33) {   // about 30 frames a second while a face is up
         lastFrame = now;
@@ -2688,6 +2883,7 @@ void appUpdate() {
         rebuild();
     }
 
+    crumb(CR_STATS);
     static uint32_t lastTick = 0;
     if (now - lastTick >= 1000) {
         lastTick = now;
@@ -2710,10 +2906,12 @@ void appUpdate() {
                 }
             }
         }
+        crumb(CR_REFRESH);
         refreshValues();
         refreshPairStatus();   // the pairing countdown
     }
 
+    crumb(CR_BLE_CHANGE);
     // A Bluetooth device connected or dropped: redraw so the status bar icon and rows update
     bool bleNow = bleConnected();
     if (bleNow != wasBleConnected) {
