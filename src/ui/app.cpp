@@ -2209,9 +2209,9 @@ static void mainTurn(int delta) {
     if (locked || controlsUp || timerAlert) return;
     switch (mode) {
         case MODE_NONE:
-            // Page switching turns the other way from lists and the highlighter (the user's choice);
-            // the strip itself stays Home, Monitor, Sounds, Timer, Settings
-            page = (Page)wrap(page - delta, PAGE_COUNT);
+            // Page switching kept its feel when the rest of Knob 4 was reversed, so it now runs the
+            // same way as lists. The strip itself stays Home, Monitor, Sounds, Timer, Settings.
+            page = (Page)wrap(page + delta, PAGE_COUNT);
             rebuild();
             showPageSwitcher();
             break;
