@@ -17,6 +17,7 @@
 #include "../net/weather.h"
 #include "../net/wifi_setup.h"
 #include "../net/keys_web.h"
+#include "../net/device_auth.h"
 
 // The current theme's fonts (see tools/build_fonts.py)
 #define F14 (themeFonts().f14)
@@ -691,8 +692,17 @@ static void refreshKeysStatus() {
     } else if (lastSavedKey == -2) {
         lv_label_set_text(wKeysStatus, LV_SYMBOL_OK " All keys reset to the original layout");
         lv_obj_set_style_text_color(wKeysStatus, col(theme().ok), 0);
+    } else if (lastSavedKey == -3) {
+        lv_label_set_text(wKeysStatus, LV_SYMBOL_WARNING " Press Knob 4 again to clear the password");
+        lv_obj_set_style_text_color(wKeysStatus, col(theme().warn), 0);
+    } else if (lastSavedKey == -4) {
+        lv_label_set_text(wKeysStatus, LV_SYMBOL_OK " Password cleared. Make a new one on your phone");
+        lv_obj_set_style_text_color(wKeysStatus, col(theme().ok), 0);
+    } else if (!authHasPassword()) {
+        lv_label_set_text(wKeysStatus, "No password yet: you'll create one on your phone");
+        lv_obj_set_style_text_color(wKeysStatus, col(theme().muted), 0);
     } else {
-        lv_label_set_text(wKeysStatus, "Waiting for your phone");
+        lv_label_set_text(wKeysStatus, "Waiting for your phone to sign in");
         lv_obj_set_style_text_color(wKeysStatus, col(theme().muted), 0);
     }
 }
@@ -708,8 +718,8 @@ static void buildKeysScreen() {
         text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 16, -12, "Hold Knob 4 to go back");
         return;
     }
-    String url = keysWebUrl();
-    const char *steps[3][2] = {{"On your phone, use the Wi-Fi", wifiSsid().c_str()}, {"Open", "streamdeck.local"}, {"or scan, or go to", url.c_str()}};
+    String url = keysWebUrl(), ssid = wifiSsid();   // kept alive while the labels copy them
+    const char *steps[3][2] = {{"On your phone, use the Wi-Fi", ssid.c_str()}, {"Open", "streamdeck.local"}, {"or scan, or go to", url.c_str()}};
     for (int i = 0; i < 3; i++) {
         int y = 16 + i * 62;
         lv_obj_t *dot = box(c, 16, y, 24, 24, th.accent, 12);
@@ -722,7 +732,7 @@ static void buildKeysScreen() {
         lv_obj_set_width(v, 230);
     }
     wKeysStatus = text(c, F14, th.ink, LV_ALIGN_BOTTOM_LEFT, 16, -34, "");
-    text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 16, -12, "Hold Knob 4 to close the editor");
+    text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 16, -12, "Hold Knob 4 to close. Press it twice to clear the password.");
     lv_obj_t *qr = lv_qrcode_create(c);
     lv_qrcode_set_size(qr, 140);
     lv_qrcode_set_dark_color(qr, lv_color_black());
@@ -1477,8 +1487,22 @@ static void mainPress() {
             }
             savePrefs();
             break;
+        case MODE_KEYS: {
+            // Two presses within 5 s clear the deck password: someone holding the deck owns it
+            static uint32_t armedAt = 0;
+            if (lastSavedKey == -3 && millis() - armedAt < 5000) {
+                authClearPassword();
+                keysWebSignOut();
+                lastSavedKey = -4;
+            } else if (keysWebActive()) {
+                armedAt = millis();
+                lastSavedKey = -3;
+            }
+            refreshKeysStatus();
+            logState("keys: password reset");
+            return;   // no rebuild: just the status line changes
+        }
         case MODE_WIFI:
-        case MODE_KEYS:
             break;   // the phone does the work; hold closes
     }
     rebuild();

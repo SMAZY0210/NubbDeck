@@ -3,11 +3,20 @@
 #include <ESPmDNS.h>
 #include <WebServer.h>
 #include <WiFi.h>
+#include <esp_random.h>
 #include "../hal/usb_hid.h"
+#include "device_auth.h"
 
 static WebServer server(80);
 static bool routesAdded = false, active = false, mdnsUp = false;
 static volatile uint32_t changes = 0;
+
+// Sign-in: one session token at a time, kept only in RAM and wiped when the editor closes
+static String sessionToken;
+static int failedTries = 0;
+static uint32_t lockedUntil = 0;
+static const int MAX_TRIES = 5;
+static const uint32_t LOCKOUT_MS = 60000;
 
 static const char PAGE[] PROGMEM = R"HTML(<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>StreamdeckV2 keys</title>
@@ -31,6 +40,12 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 </style></head><body><main>
 <div class="k">StreamdeckV2</div><h1>Keys</h1>
 <p>Pick a key, choose what it does, then save. Top row is keys 1 to 7, bottom row 8 to 14, as on the deck.</p>
+<section class="card" id="auth" hidden><strong id="authTitle">Sign in</strong><p id="authHelp"></p>
+<form id="authForm" style="display:flex;flex-direction:column;gap:12px">
+<label for="pw">Deck password<input type="password" id="pw" autocomplete="current-password" maxlength="64" style="height:44px;border-radius:8px;border:2px solid var(--line);background:var(--bg);color:var(--ink);font-size:16px;padding:0 10px"></label>
+<label for="pw2" id="pw2Box" hidden>Type it again<input type="password" id="pw2" autocomplete="new-password" maxlength="64" style="height:44px;border-radius:8px;border:2px solid var(--line);background:var(--bg);color:var(--ink);font-size:16px;padding:0 10px"></label>
+<div class="row"><button type="submit" class="save" id="authBtn">Sign in</button></div><div id="authMsg" style="font-size:14px;min-height:20px"></div></form></section>
+<div id="editor" hidden style="display:flex;flex-direction:column;gap:16px">
 <div class="grid" id="grid" role="group" aria-label="Keys"></div>
 <section class="card" aria-live="polite">
 <strong id="title">Key 1</strong>
@@ -50,6 +65,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 <div id="msg"></div>
 </section>
 <div class="row"><button type="button" class="reset" id="reset">Reset all keys to the original layout</button></div>
+</div>
 <p>This page only works while Settings, Keys is open on the deck.</p>
 </main><script>
 const W={Ctrl:1,Shift:2,Alt:4,Win:8};
@@ -86,18 +102,125 @@ if(v=="preset"){const p=P[+$("preset").value];k.kind=p[3];k.mods=p[4];k.code=p[5
 else if(v=="1"){k.kind=1;for(const m in W)if($("m"+m).checked)k.mods|=W[m];k.code=+$("key").value}
 else if(v=="2"){k.kind=2;k.code=+$("media").value}else if(v=="3"){k.kind=3;k.text=$("text").value.slice(0,40)}return k}
 async function api(path,body){const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:body?JSON.stringify(body):"{}"});
+if(r.status==401&&path.indexOf("/api/auth")<0){showAuth(true);throw new Error("Please sign in again")}
 if(!r.ok)throw new Error(await r.text()||r.statusText);return r}
+let creating=false;
+function showAuth(has){creating=!has;$("editor").hidden=true;$("auth").hidden=false;$("pw").value="";$("pw2").value="";$("pw2Box").hidden=has;
+$("authTitle").textContent=has?"Sign in":"Create a deck password";$("authBtn").textContent=has?"Sign in":"Create password";
+$("pw").autocomplete=has?"current-password":"new-password";$("pw").required=true;$("pw").minLength=has?1:6;$("pw2").required=!has;
+$("authHelp").textContent=has?"Enter the deck password you created when you set up the deck.":"This deck doesn't have a password yet. Create one now: you'll need it every time you change the keys. At least 6 characters.";
+$("pw").focus()}
+function authSay(t){$("authMsg").textContent=t;$("authMsg").style.color="var(--bad)"}
+$("authForm").onsubmit=async ev=>{ev.preventDefault();authSay("");
+try{if(creating)await api("/api/auth/create",{password:$("pw").value,confirm:$("pw2").value});else await api("/api/auth/login",{password:$("pw").value});
+$("auth").hidden=true;$("editor").hidden=false;await load()}catch(e){authSay(e.message)}};
 $("kind").onchange=showKind;
 $("preset").onchange=()=>{const p=P[+$("preset").value];$("label").value=p[1];$("icon").value=Math.max(0,icons.indexOf(p[2]))};
 $("save").onclick=async()=>{try{const k=read();await api("/api/key?i="+cur,k);keys[cur]=k;grid();say("Saved. Key "+(cur+1)+" now does this.",true)}catch(e){say("Couldn't save: "+e.message+". Is Settings, Keys still open on the deck?",false)}};
 $("test").onclick=async()=>{try{await api("/api/press?i="+cur);say("Sent the saved action for key "+(cur+1)+" to the PC.")}catch(e){say("Couldn't reach the deck: "+e.message,false)}};
 $("reset").onclick=async()=>{if(!window.confirm||confirm("Put all 14 keys back to the original layout?")){try{await api("/api/reset");await load();say("All keys are back to the original layout.",true)}catch(e){say("Couldn't reset: "+e.message,false)}}};
-async function load(){const r=await fetch("/api/keys");const d=await r.json();keys=d.keys;icons=d.icons;
+async function load(){const r=await fetch("/api/keys");if(r.status==401){showAuth(true);return}
+const d=await r.json();keys=d.keys;icons=d.icons;
 opt($("icon"),icons.map((n,i)=>[n,i]));opt($("preset"),P.map((p,i)=>[p[0],i]));opt($("key"),KEYS);opt($("media"),MEDIA);show()}
-load().catch(e=>say("Couldn't load the keys: "+e.message,false));
+fetch("/api/auth/status").then(r=>r.json()).then(s=>{if(s.signedIn){$("editor").hidden=false;return load()}showAuth(s.hasPassword)})
+.catch(e=>{$("auth").hidden=false;authSay("Couldn't reach the deck: "+e.message)});
 </script></body></html>)HTML";
 
+// ---- Sign-in ----
+
+static bool signedIn() {
+    if (sessionToken.isEmpty()) return false;
+    String cookie = server.header("Cookie");
+    String want = "sd=" + sessionToken;
+    int at = cookie.indexOf(want);
+    if (at < 0) return false;
+    int end = at + want.length();   // the whole value must match, not just a prefix
+    return end == (int)cookie.length() || cookie[end] == ';';
+}
+
+// Every editing endpoint goes through this
+static bool requireSignIn() {
+    if (signedIn()) return true;
+    server.send(401, "text/plain", "Please sign in");
+    return false;
+}
+
+static void startSession() {
+    uint8_t raw[16];
+    esp_fill_random(raw, sizeof(raw));
+    char hex[33];
+    for (int i = 0; i < 16; i++) sprintf(hex + i * 2, "%02x", raw[i]);
+    sessionToken = hex;
+    failedTries = 0;
+    // HttpOnly: page scripts can't read it. SameSite=Strict: other sites can't use it.
+    server.sendHeader("Set-Cookie", "sd=" + sessionToken + "; Path=/; HttpOnly; SameSite=Strict");
+    server.send(200, "application/json", "{\"ok\":true}");
+}
+
+static bool readPasswordBody(String &pw, String &confirm) {
+    JsonDocument doc;
+    if (deserializeJson(doc, server.arg("plain"))) {
+        server.send(400, "text/plain", "bad data");
+        return false;
+    }
+    pw = doc["password"] | "";
+    confirm = doc["confirm"] | "";
+    return true;
+}
+
+static void handleStatus() {
+    String out = String("{\"hasPassword\":") + (authHasPassword() ? "true" : "false") + ",\"signedIn\":" + (signedIn() ? "true" : "false") + "}";
+    server.send(200, "application/json", out);
+}
+
+static void handleLogin() {
+    if (millis() < lockedUntil) {
+        server.send(429, "text/plain", "Too many wrong passwords. Wait a minute and try again.");
+        return;
+    }
+    if (!authHasPassword()) {
+        server.send(409, "text/plain", "This deck has no password yet. Reload the page to create one.");
+        return;
+    }
+    String pw, confirm;
+    if (!readPasswordBody(pw, confirm)) return;
+    if (!authCheckPassword(pw)) {
+        if (++failedTries >= MAX_TRIES) {
+            lockedUntil = millis() + LOCKOUT_MS;
+            failedTries = 0;
+            Serial.println("keys: too many wrong passwords, sign-in locked for a minute");
+        }
+        server.send(401, "text/plain", "That password isn't right.");
+        return;
+    }
+    Serial.println("keys: signed in");
+    startSession();
+}
+
+static void handleCreate() {
+    // Only when there's no password yet. Changing one goes through Wi-Fi setup or a reset on the deck.
+    if (authHasPassword()) {
+        server.send(409, "text/plain", "This deck already has a password. Sign in with it instead.");
+        return;
+    }
+    String pw, confirm;
+    if (!readPasswordBody(pw, confirm)) return;
+    const char *problem = authPasswordProblem(pw, confirm);
+    if (problem) {
+        server.send(400, "text/plain", problem);
+        return;
+    }
+    if (!authSetPassword(pw)) {
+        server.send(500, "text/plain", "Couldn't save the password. Try again.");
+        return;
+    }
+    startSession();
+}
+
+// ---- Keys ----
+
 static void sendJsonKeys() {
+    if (!requireSignIn()) return;
     JsonDocument doc;
     JsonArray arr = doc["keys"].to<JsonArray>();
     for (int i = 0; i < KEY_COUNT; i++) {
@@ -124,6 +247,7 @@ static int keyArg() {
 }
 
 static void handleSaveKey() {
+    if (!requireSignIn()) return;
     int i = keyArg();
     if (i < 0) {
         server.send(400, "text/plain", "unknown key");
@@ -149,6 +273,7 @@ static void handleSaveKey() {
 }
 
 static void handlePress() {
+    if (!requireSignIn()) return;
     int i = keyArg();
     if (i < 0) {
         server.send(400, "text/plain", "unknown key");
@@ -159,6 +284,7 @@ static void handlePress() {
 }
 
 static void handleReset() {
+    if (!requireSignIn()) return;
     hidResetKeys();
     changes++;
     Serial.println("keys: reset to the original layout");
@@ -174,6 +300,11 @@ bool keysWebStart() {
         server.on("/api/key", HTTP_POST, handleSaveKey);
         server.on("/api/press", HTTP_POST, handlePress);
         server.on("/api/reset", HTTP_POST, handleReset);
+        server.on("/api/auth/status", HTTP_GET, handleStatus);
+        server.on("/api/auth/login", HTTP_POST, handleLogin);
+        server.on("/api/auth/create", HTTP_POST, handleCreate);
+        static const char *HEADERS[] = {"Cookie"};
+        server.collectHeaders(HEADERS, 1);
         server.onNotFound([] { server.send(404, "text/plain", "not found"); });
         routesAdded = true;
     }
@@ -191,6 +322,7 @@ void keysWebStop() {
     if (!active) return;
     server.stop();
     active = false;
+    sessionToken = "";   // closing the screen signs everyone out
     Serial.println("keys: editor closed");
 }
 
@@ -201,3 +333,4 @@ void keysWebLoop() {
 bool keysWebActive() { return active; }
 uint32_t keysWebChanges() { return changes; }
 String keysWebUrl() { return "http://" + WiFi.localIP().toString() + "/"; }
+void keysWebSignOut() { sessionToken = ""; }

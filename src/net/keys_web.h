@@ -10,3 +10,4 @@ void keysWebLoop();         // call from loop()
 bool keysWebActive();
 uint32_t keysWebChanges();  // goes up each time a key is saved or the layout is reset
 String keysWebUrl();        // http://<ip>/
+void keysWebSignOut();      // ends the current phone session (after the password is cleared)

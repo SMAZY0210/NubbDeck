@@ -3,11 +3,13 @@
 #include <Preferences.h>
 #include <WebServer.h>
 #include <WiFi.h>
+#include "device_auth.h"
 
 static const uint32_t CONNECT_TIMEOUT_MS = 20000;
 
 static String savedSsid, savedPass;
 static String pendingSsid, pendingPass;
+static String pendingDeckPass;   // saved with the Wi-Fi details once the deck has connected
 static PortalState state = PORTAL_OFF;
 static uint32_t connectStart = 0;
 
@@ -91,7 +93,14 @@ static void handleRoot() {
     WiFi.scanDelete();
     if (first) page += "<p>No networks found. Type the name below.</p>";
     page += "</div><div class=\"f\"><label for=\"other\">Or type a network name</label><input id=\"other\" name=\"other\" type=\"text\" autocomplete=\"off\"></div>";
-    page += "<div class=\"f\"><label for=\"pass\">Password</label><input id=\"pass\" name=\"pass\" type=\"password\"></div>";
+    page += "<div class=\"f\"><label for=\"pass\">Wi-Fi password</label><input id=\"pass\" name=\"pass\" type=\"password\"></div>";
+    // The deck password protects the Keys page. Required the first time, optional after that.
+    bool has = authHasPassword();
+    page += has ? "<h1 style=\"font-size:20px;margin-top:8px\">Change the deck password</h1><p>Leave these empty to keep your current one.</p>"
+                : "<h1 style=\"font-size:20px;margin-top:8px\">Create a deck password</h1><p>You'll need it to change what the keys do. At least 6 characters.</p>";
+    const char *req = has ? "" : " required minlength=\"6\"";
+    page += String("<div class=\"f\"><label for=\"dpass\">Deck password</label><input id=\"dpass\" name=\"dpass\" type=\"password\" autocomplete=\"new-password\" maxlength=\"64\"") + req + "></div>";
+    page += String("<div class=\"f\"><label for=\"dpass2\">Type it again</label><input id=\"dpass2\" name=\"dpass2\" type=\"password\" autocomplete=\"new-password\" maxlength=\"64\"") + req + "></div>";
     page += "<button type=\"submit\">Save and connect</button>";
     page += "<p>The setup network closes once the deck connects.</p></form></main></body></html>";
     server.send(200, "text/html", page);
@@ -106,6 +115,18 @@ static void handleSave() {
         server.send(303);
         return;
     }
+    // Check the deck password before touching the radio, so a typo is caught straight away
+    String dpass = server.arg("dpass"), dpass2 = server.arg("dpass2");
+    if (!authHasPassword() || dpass.length() || dpass2.length()) {
+        const char *problem = authPasswordProblem(dpass, dpass2);
+        if (problem) {
+            String page = FPSTR(PAGE_HEAD);
+            page += String("<h1>Check the deck password</h1><p>") + problem + "</p><p><a href=\"/\" style=\"color:#2E9BE8\">Go back and try again</a></p></main></body></html>";
+            server.send(400, "text/html", page);
+            return;
+        }
+    }
+    pendingDeckPass = dpass;
     pendingSsid = ssid;
     pendingPass = server.arg("pass");
     String page = FPSTR(PAGE_HEAD);
@@ -182,6 +203,8 @@ void wifiLoop() {
     if (state == PORTAL_CONNECTING) {
         if (WiFi.status() == WL_CONNECTED) {
             saveCredentials(pendingSsid, pendingPass);
+            if (pendingDeckPass.length()) authSetPassword(pendingDeckPass);
+            pendingDeckPass = "";
             state = PORTAL_DONE;
             Serial.printf("wifi: connected to %s, saved\n", pendingSsid.c_str());
         } else if (millis() - connectStart > CONNECT_TIMEOUT_MS) {
