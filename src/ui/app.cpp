@@ -35,7 +35,8 @@ static const uint32_t SUN_COLOR = 0xF2B544, WATER_COLOR = 0x2E9BE8;
 
 enum Page { PAGE_HOME, PAGE_MONITOR, PAGE_SOUNDS, PAGE_TIMER, PAGE_SETTINGS, PAGE_COUNT };
 enum Mode { MODE_NONE, MODE_HIGHLIGHT, MODE_FOCUS, MODE_LIST, MODE_WIFI, MODE_KEYS, MODE_PAIR, MODE_FORECAST };
-enum ListKind { LIST_THEME, LIST_CLOCK, LIST_COUNTRY, LIST_CITY, LIST_UNIT, LIST_FOCUS, LIST_BREAK, LIST_ROBOT, LIST_BLE, LIST_SLEEP };
+enum ListKind { LIST_THEME, LIST_CLOCK, LIST_COUNTRY, LIST_CITY, LIST_UNIT, LIST_FOCUS, LIST_BREAK, LIST_ROBOT, LIST_BLE, LIST_SLEEP,
+                LIST_TIMER, LIST_COUNTDOWN, LIST_WORLD, LIST_WORLD_SLOT };
 
 static const uint8_t KNOB_MAIN = 3;   // Knob 4 drives the display
 
@@ -116,6 +117,99 @@ static void timerText(char *buf, size_t n) {
 
 static const char *phaseName(TimerPhase p) { return p == PH_FOCUS ? "Focus" : p == PH_SHORT ? "Short break" : "Long break"; }
 
+// ---- More timers: picked from the menu on the Timer card's title ----
+enum TimerKind { TK_POMODORO, TK_STOPWATCH, TK_COUNTDOWN, TK_WORLD, TK_COUNT };
+static const char *TK_NAMES[TK_COUNT] = {"Pomodoro", "Stopwatch", "Countdown", "World clocks"};
+static const char *TK_ICONS[TK_COUNT] = {LV_SYMBOL_BELL, LV_SYMBOL_PLAY, LV_SYMBOL_DOWN, LV_SYMBOL_GPS};
+static int timerKind = TK_POMODORO;
+static bool alertCountdown = false;   // the alert card is the countdown's, not the Pomodoro's
+
+// Stopwatch
+static bool swRunning = false;
+static uint32_t swStart = 0, swAccum = 0, swLastLap = 0;   // swLastLap: elapsed time at the last lap
+static const int SW_LAPS_SHOWN = 3;
+static uint32_t swLaps[SW_LAPS_SHOWN];   // newest first
+static int swLapCount = 0;
+
+static uint32_t swElapsed() { return swAccum + (swRunning ? millis() - swStart : 0); }
+
+static void swStartPause() {
+    if (swRunning) swAccum += millis() - swStart;
+    else swStart = millis();
+    swRunning = !swRunning;
+}
+
+static void swLap() {
+    if (!swRunning) return;
+    uint32_t e = swElapsed();
+    for (int i = SW_LAPS_SHOWN - 1; i > 0; i--) swLaps[i] = swLaps[i - 1];
+    swLaps[0] = e - swLastLap;
+    swLastLap = e;
+    swLapCount++;
+}
+
+static void swReset() {
+    swRunning = false;
+    swAccum = swLastLap = 0;
+    swLapCount = 0;
+}
+
+// "12:34" and ".5", or "1:02:03" past an hour
+static void swText(char *big, size_t n, char *tenth, size_t m, uint32_t ms) {
+    uint32_t s = ms / 1000;
+    if (s >= 3600) snprintf(big, n, "%u:%02u:%02u", (unsigned)(s / 3600), (unsigned)(s / 60 % 60), (unsigned)(s % 60));
+    else snprintf(big, n, "%u:%02u", (unsigned)(s / 60), (unsigned)(s % 60));
+    if (tenth) snprintf(tenth, m, ".%u", (unsigned)(ms / 100 % 10));
+}
+
+// Countdown
+static const int CD_CHOICES[] = {1, 3, 5, 10, 15, 30};
+static int cdMin = 10;
+static bool cdRunning = false;
+static uint32_t cdEnd = 0, cdLeft = 0;   // cdLeft: ms left while paused; 0 = not started
+
+static uint32_t cdRemaining() {
+    if (cdRunning) {
+        int32_t l = (int32_t)(cdEnd - millis());
+        return l > 0 ? (uint32_t)l : 0;
+    }
+    return cdLeft ? cdLeft : (uint32_t)cdMin * 60000UL;
+}
+
+static bool cdActive() { return cdRunning || cdLeft > 0; }
+
+static void cdStartPause() {
+    if (cdRunning) {
+        cdLeft = cdRemaining();
+        if (!cdLeft) cdLeft = 1;
+        cdRunning = false;
+    } else {
+        cdEnd = millis() + cdRemaining();
+        cdRunning = true;
+    }
+}
+
+static void cdReset() {
+    cdRunning = false;
+    cdLeft = 0;
+}
+
+static void msText(char *buf, size_t n, uint32_t ms) {   // rounded up, so it never shows 0:00 early
+    uint32_t s = (ms + 999) / 1000;
+    if (s >= 3600) snprintf(buf, n, "%u:%02u:%02u", (unsigned)(s / 3600), (unsigned)(s / 60 % 60), (unsigned)(s % 60));
+    else snprintf(buf, n, "%u:%02u", (unsigned)(s / 60), (unsigned)(s % 60));
+}
+
+// World clocks: up to three cities besides the deck's own (set in Settings)
+static const int WORLD_N = 3;
+struct WorldClock { int country = -1, city = -1; };
+static WorldClock world[WORLD_N];
+static int worldSlot = 0;           // the slot being changed in Settings
+static bool worldPicking = false;   // the country and city lists are choosing a world clock
+
+// The small timer pill on other pages and the lock screen: Pomodoro first, then countdown, then stopwatch
+enum { PILL_NONE, PILL_POMO, PILL_CD, PILL_SW };
+
 // ---- Robot face on the lock screen ----
 static const uint32_t ROBOT_SHOW_MS = 9000, ROBOT_SHOW_SHORT_MS = 6000;
 static const char *ROBOT_CHOICES[] = {"Very often", "Often", "Sometimes", "Rarely", "Off"};
@@ -168,7 +262,7 @@ static lv_obj_t *wChart;
 static lv_chart_series_t *wCpuSeries, *wGpuSeries;
 static lv_obj_t *wPlayName, *wPlayBar, *wPlayTime;
 static lv_obj_t *wWifiStatus, *wKeysStatus, *wPairStatus, *wStatusBt;
-static lv_obj_t *wTimerPill, *wTimerPillText, *wTimerTime, *wTimerBar;
+static lv_obj_t *wTimerPill, *wTimerPillText, *wTimerTime, *wTimerBar, *wTimerTenth, *wTimerSide;
 static int lockPillY = 0;
 static lv_obj_t *alertLayer;
 
@@ -343,16 +437,25 @@ static void clearRefs() {
     wWifiStatus = nullptr;
     wKeysStatus = wPairStatus = wStatusBt = nullptr;
     wSleepLine = nullptr;
-    wTimerPill = wTimerPillText = wTimerTime = wTimerBar = nullptr;
+    wTimerPill = wTimerPillText = wTimerTime = wTimerBar = wTimerTenth = wTimerSide = nullptr;
 }
 
 static uint32_t phaseColor(TimerPhase p) { return p == PH_FOCUS ? TOMATO : theme().ok; }
 
-// Small "time left" pill shown on other pages while the timer runs
+static int pillKind() {
+    if (timerActive()) return PILL_POMO;
+    if (cdActive()) return PILL_CD;
+    if (swRunning) return PILL_SW;
+    return PILL_NONE;
+}
+
+// Small "time left" pill shown on other pages while a timer runs
 static void timerPill(lv_obj_t *parent, const lv_font_t *font, int h) {
-    if (!timerActive()) return;
+    int k = pillKind();
+    if (k == PILL_NONE) return;
+    uint32_t dot = k == PILL_POMO ? phaseColor(phase) : k == PILL_CD ? theme().warn : theme().accent;
     wTimerPill = box(parent, 0, 0, 80, h, theme().surface, h / 2);
-    box(wTimerPill, 10, (h - 10) / 2, 10, 10, phaseColor(phase), 5);
+    box(wTimerPill, 10, (h - 10) / 2, 10, 10, dot, 5);
     wTimerPillText = text(wTimerPill, font, theme().ink, LV_ALIGN_LEFT_MID, 26, 0, "");
 }
 
@@ -710,7 +813,7 @@ static void buildSounds() {
 }
 
 // Settings rows
-enum { SET_THEME, SET_CLOCK, SET_ROBOT, SET_SLEEP, SET_KEYS, SET_BLE, SET_PAIR, SET_WIFI, SET_REGION, SET_UNIT, SET_SERVER, SET_TOUCH, SET_ABOUT, SET_COUNT };
+enum { SET_THEME, SET_CLOCK, SET_ROBOT, SET_SLEEP, SET_WORLD, SET_KEYS, SET_BLE, SET_PAIR, SET_WIFI, SET_REGION, SET_UNIT, SET_SERVER, SET_TOUCH, SET_ABOUT, SET_COUNT };
 static const int VISIBLE_ROWS = 6;
 
 static void clockChoiceText(char *buf, size_t n, int minutes) {
@@ -742,6 +845,10 @@ static int listCount() {
         case LIST_ROBOT: return COUNT(ROBOT_CHOICES);
         case LIST_BLE: return 2;
         case LIST_SLEEP: return COUNT(SLEEP_CHOICES);
+        case LIST_TIMER: return TK_COUNT;
+        case LIST_COUNTDOWN: return COUNT(CD_CHOICES);
+        case LIST_WORLD: return WORLD_N;
+        case LIST_WORLD_SLOT: return 2;
         default: return 2;
     }
 }
@@ -750,13 +857,17 @@ static const char *listTitle() {
     switch (listKind) {
         case LIST_THEME: return "Theme";
         case LIST_CLOCK: return "Clock after";
-        case LIST_COUNTRY: return "Region: country";
+        case LIST_COUNTRY: return worldPicking ? "World clock: country" : "Region: country";
         case LIST_CITY: return regionCountry(listCountry).name;
         case LIST_FOCUS: return "Focus length";
         case LIST_BREAK: return "Break length";
         case LIST_ROBOT: return "Robot face";
         case LIST_BLE: return "Bluetooth";
         case LIST_SLEEP: return "Night sleep";
+        case LIST_TIMER: return "Timer";
+        case LIST_COUNTDOWN: return "Countdown length";
+        case LIST_WORLD: return "World clocks";
+        case LIST_WORLD_SLOT: return "World clock";
         default: return "Temperature";
     }
 }
@@ -779,7 +890,7 @@ static void buildList() {
             case LIST_COUNTRY: {
                 const Country &c = regionCountry(item);
                 snprintf(name, sizeof(name), "%s", c.name);
-                if (item == regionCountryIdx) snprintf(value, sizeof(value), LV_SYMBOL_OK);
+                if (item == (worldPicking ? world[worldSlot].country : regionCountryIdx)) snprintf(value, sizeof(value), LV_SYMBOL_OK);
                 else snprintf(value, sizeof(value), "%d %s", c.count, c.count == 1 ? "city" : "cities");
                 break;
             }
@@ -788,7 +899,8 @@ static void buildList() {
                 snprintf(name, sizeof(name), "%s", c.name);
                 char off[16];
                 regionOffsetText(c.tz, off, sizeof(off));
-                bool current = listCountry == regionCountryIdx && item == regionCityIdx;
+                bool current = worldPicking ? (listCountry == world[worldSlot].country && item == world[worldSlot].city)
+                                            : (listCountry == regionCountryIdx && item == regionCityIdx);
                 snprintf(value, sizeof(value), current ? "%s  " LV_SYMBOL_OK : "%s", off);
                 break;
             }
@@ -807,6 +919,27 @@ static void buildList() {
             case LIST_SLEEP:
                 snprintf(name, sizeof(name), "%s", SLEEP_CHOICES[item].name);
                 if (item == sleepChoice) snprintf(value, sizeof(value), LV_SYMBOL_OK);
+                break;
+            case LIST_TIMER: {
+                static const char *HINTS[TK_COUNT] = {"", "with laps", "", ""};
+                snprintf(name, sizeof(name), "%s", TK_NAMES[item]);
+                if (item == timerKind) snprintf(value, sizeof(value), LV_SYMBOL_OK);
+                else if (item == TK_POMODORO) snprintf(value, sizeof(value), "Focus %d, break %d", focusMin, breakMin);
+                else if (item == TK_COUNTDOWN) snprintf(value, sizeof(value), "%d min", cdMin);
+                else snprintf(value, sizeof(value), "%s", HINTS[item]);
+                break;
+            }
+            case LIST_COUNTDOWN:
+                snprintf(name, sizeof(name), "%d min", CD_CHOICES[item]);
+                if (CD_CHOICES[item] == cdMin) snprintf(value, sizeof(value), LV_SYMBOL_OK);
+                break;
+            case LIST_WORLD:
+                snprintf(name, sizeof(name), "Clock %d", item + 1);
+                if (world[item].country >= 0) snprintf(value, sizeof(value), "%s", regionCountry(world[item].country).cities[world[item].city].name);
+                else snprintf(value, sizeof(value), "Add a city");
+                break;
+            case LIST_WORLD_SLOT:
+                snprintf(name, sizeof(name), item ? "Remove" : "Change city");
                 break;
             case LIST_BLE:
                 snprintf(name, sizeof(name), item ? "Off" : "On");
@@ -993,11 +1126,19 @@ static void buildSettings() {
     else if (wifiHasSaved()) snprintf(wifiBuf, sizeof(wifiBuf), "Connecting to %s", wifiSsid().c_str());
     else snprintf(wifiBuf, sizeof(wifiBuf), "Not set up");
     snprintf(regionBuf, sizeof(regionBuf), "%s, %s", city().name, regionCountry(regionCountryIdx).name);
+    char worldBuf[64] = "";
+    for (int i = 0; i < WORLD_N; i++) {
+        if (world[i].country < 0) continue;
+        size_t l = strlen(worldBuf);
+        snprintf(worldBuf + l, sizeof(worldBuf) - l, "%s%s", l ? ", " : "", regionCountry(world[i].country).cities[world[i].city].name);
+    }
+    if (!worldBuf[0]) snprintf(worldBuf, sizeof(worldBuf), "None");
     const struct { const char *n, *v; } rows[SET_COUNT] = {
         {"Theme", theme().name},
         {"Clock after", clockBuf},
         {"Robot face", ROBOT_CHOICES[robotFreq]},
         {"Night sleep", SLEEP_CHOICES[sleepChoice].name},
+        {"World clocks", worldBuf},
         {"Keys", "Edit from your phone"},
         {"Bluetooth", !bluetoothOn ? "Off" : bleConnected() ? "On, connected" : "On"},
         {"Pair Bluetooth", "Add a laptop, phone or tablet"},
@@ -1015,8 +1156,130 @@ static void buildSettings() {
     }
 }
 
-// Timer page items the highlighter moves between
-enum { TM_START, TM_RESET, TM_FOCUS, TM_BREAK, TM_COUNT };
+// Timer page items the highlighter moves between. Stop 0 is the card's title, which opens
+// the timer menu; the rest are the controls of the timer shown.
+enum { TM_TITLE, TM_START, TM_RESET, TM_FOCUS, TM_BREAK, TM_COUNT };
+enum { SW_START = 1, SW_LAP, SW_RESET, SW_COUNT };
+enum { CD_START = 1, CD_RESET, CD_LENGTH, CD_COUNT };
+
+static int timerStops() {
+    switch (timerKind) {
+        case TK_POMODORO: return TM_COUNT;
+        case TK_STOPWATCH: return SW_COUNT;
+        case TK_COUNTDOWN: return CD_COUNT;
+        default: return 1;
+    }
+}
+
+// The title chip: the timer's icon, its name and an arrow
+static lv_obj_t *timerChip(lv_obj_t *parent, int x, int y, bool hl) {
+    const ThemeColors &th = theme();
+    lv_obj_t *chip = box(parent, x, y, 40, 32, th.bg, 16);
+    lv_obj_set_style_border_color(chip, col(hl ? th.accent : th.line), 0);
+    lv_obj_set_style_border_width(chip, hl ? 3 : 1, 0);
+    lv_obj_t *ic = text(chip, F14, th.ink, LV_ALIGN_LEFT_MID, 10, 0, TK_ICONS[timerKind]);
+    lv_obj_t *nm = text(chip, F14, th.ink, LV_ALIGN_LEFT_MID, 0, 0, TK_NAMES[timerKind]);
+    lv_obj_update_layout(ic);
+    lv_obj_align(nm, LV_ALIGN_LEFT_MID, 10 + lv_obj_get_width(ic) + 6, 0);
+    lv_obj_t *ar = text(chip, F14, th.muted, LV_ALIGN_LEFT_MID, 0, 0, LV_SYMBOL_RIGHT);
+    lv_obj_update_layout(nm);
+    int x2 = lv_obj_get_x(nm) + lv_obj_get_width(nm) + 6;
+    lv_obj_align(ar, LV_ALIGN_LEFT_MID, x2, 0);
+    lv_obj_update_layout(ar);
+    lv_obj_set_width(chip, x2 + lv_obj_get_width(ar) + 10);
+    return chip;
+}
+
+struct Control { const char *icon, *name, *sub; };
+
+// The row of controls under the card. Stop i + 1 is control i.
+static void timerControls(const Control *items, int n, bool hl) {
+    const ThemeColors &th = theme();
+    int w = (464 - (n - 1) * 8) / n;
+    for (int i = 0; i < n; i++) {
+        lv_obj_t *b = card(scr, 8 + i * (w + 8), 224, w, 88, hl && sel == i + 1);
+        bool sub = items[i].sub && items[i].sub[0];
+        text(b, F28, th.ink, LV_ALIGN_TOP_MID, 0, sub ? 8 : 14, items[i].icon);
+        text(b, F14, th.ink, LV_ALIGN_TOP_MID, 0, sub ? 44 : 52, items[i].name);
+        if (sub) text(b, F14, th.muted, LV_ALIGN_TOP_MID, 0, 62, items[i].sub);
+    }
+}
+
+// The time on the Timer page, kept current by refreshValues (and more often for the stopwatch)
+static void refreshTimerView() {
+    if (!wTimerTime) return;
+    char tb[16], tenth[4];
+    if (timerKind == TK_STOPWATCH) {
+        swText(tb, sizeof(tb), tenth, sizeof(tenth), swElapsed());
+        lv_label_set_text(wTimerTime, tb);
+        if (wTimerTenth) {
+            lv_label_set_text(wTimerTenth, tenth);
+            lv_obj_update_layout(wTimerTime);
+            const lv_font_t *f = lv_obj_get_style_text_font(wTimerTime, 0);
+            int base = lv_obj_get_y(wTimerTime) + lv_font_get_line_height(f) - f->base_line;
+            lv_obj_set_pos(wTimerTenth, lv_obj_get_x(wTimerTime) + lv_obj_get_width(wTimerTime) + 2,
+                           base - (lv_font_get_line_height(F40) - F40->base_line));
+        }
+    } else if (timerKind == TK_COUNTDOWN) {
+        uint32_t left = cdRemaining(), total = (uint32_t)cdMin * 60000UL;
+        msText(tb, sizeof(tb), left);
+        lv_label_set_text(wTimerTime, tb);
+        if (wTimerBar) lv_bar_set_value(wTimerBar, (int)((total - LV_MIN(left, total)) * 100ULL / total), LV_ANIM_OFF);
+    } else {
+        timerText(tb, sizeof(tb));
+        lv_label_set_text(wTimerTime, tb);
+        uint32_t total = phaseMs(phase);
+        if (wTimerBar) lv_bar_set_value(wTimerBar, (int)((total - LV_MIN(timerRemaining(), total)) * 100ULL / total), LV_ANIM_OFF);
+    }
+}
+
+// Local time in another city: TZ is switched for a moment and put back
+static void cityTime(const char *tz, time_t now, struct tm &out) {
+    setenv("TZ", tz, 1);
+    tzset();
+    localtime_r(&now, &out);
+    setenv("TZ", city().tz, 1);
+    tzset();
+}
+
+static void worldRow(int y, const City &c, bool here) {
+    const ThemeColors &th = theme();
+    time_t now = time(nullptr);
+    struct tm ht, ct;
+    localtime_r(&now, &ht);
+    cityTime(c.tz, now, ct);
+    int dayDiff = ct.tm_year == ht.tm_year ? ct.tm_yday - ht.tm_yday : (ct.tm_year > ht.tm_year ? 1 : -1);
+    int diffMin = dayDiff * 1440 + (ct.tm_hour * 60 + ct.tm_min) - (ht.tm_hour * 60 + ht.tm_min);
+    lv_obj_t *r = card(scr, 8, y, 464, 50);
+    weatherIconAt(r, (ct.tm_hour >= 6 && ct.tm_hour < 18) ? WX_SUNNY : WX_NIGHT, 32, 12, 9);
+    text(r, F20, th.ink, LV_ALIGN_TOP_LEFT, 56, 3, c.name);
+    char sub[40], off[16];
+    if (here) snprintf(off, sizeof(off), "Here");
+    else if (diffMin == 0) snprintf(off, sizeof(off), "same time");
+    else if (diffMin % 60 == 0) snprintf(off, sizeof(off), "%+d h", diffMin / 60);
+    else snprintf(off, sizeof(off), "%s%d:%02d h", diffMin < 0 ? "-" : "+", abs(diffMin) / 60, abs(diffMin) % 60);
+    snprintf(sub, sizeof(sub), "%s, %s", dayDiff == 0 ? "Today" : dayDiff > 0 ? "Tomorrow" : "Yesterday", off);
+    text(r, F14, th.muted, LV_ALIGN_TOP_LEFT, 56, 27, sub);
+    char hm[12];
+    int h = ct.tm_hour % 12;
+    snprintf(hm, sizeof(hm), "%d:%02d %s", h ? h : 12, ct.tm_min, ct.tm_hour >= 12 ? "PM" : "AM");
+    text(r, F28, th.ink, LV_ALIGN_RIGHT_MID, -14, 0, hm);
+}
+
+static void buildWorld(bool hl) {
+    const ThemeColors &th = theme();
+    lv_obj_t *c = card(scr, 8, 36, 464, 48);
+    lv_obj_t *chip = timerChip(c, 8, 8, hl && sel == TM_TITLE);
+    (void)chip;
+    text(c, F14, th.muted, LV_ALIGN_RIGHT_MID, -12, 0, "Cities: Settings, World clocks");
+    int y = 92;
+    worldRow(y, city(), true);
+    for (int i = 0; i < WORLD_N; i++) {
+        if (world[i].country < 0) continue;
+        y += 54;
+        worldRow(y, regionCountry(world[i].country).cities[world[i].city], false);
+    }
+}
 
 static void buildTimer() {
     const ThemeColors &th = theme();
@@ -1027,25 +1290,73 @@ static void buildTimer() {
     }
     statusBar("Timer", true);
     bool hl = mode == MODE_HIGHLIGHT;
-    uint32_t pc = phaseColor(phase);
+    if (timerKind == TK_WORLD) {
+        buildWorld(hl);
+        return;
+    }
     lv_obj_t *c = card(scr, 8, 36, 464, 180);
-    text(c, F20, pc, LV_ALIGN_TOP_LEFT, 16, 12, phaseName(phase));
+    timerChip(c, 14, 10, hl && sel == TM_TITLE);
+    char buf[48];
 
-    // Session dots: done ones filled, the current focus session outlined
+    if (timerKind == TK_STOPWATCH) {
+        text(c, F14, swRunning ? th.accent : th.muted, LV_ALIGN_TOP_RIGHT, -16, 18, swRunning ? "Running" : swElapsed() ? "Paused" : "Ready");
+        wTimerTime = text(c, D96, th.ink, LV_ALIGN_TOP_LEFT, 14, 46, "");
+        wTimerTenth = text(c, F40, th.muted, LV_ALIGN_TOP_LEFT, 0, 0, "");
+        for (int i = 0; i < SW_LAPS_SHOWN && i < swLapCount; i++) {
+            char lt[16], ln[12];
+            uint32_t ms = swLaps[i];
+            snprintf(lt, sizeof(lt), "%u:%02u.%u", (unsigned)(ms / 60000), (unsigned)(ms / 1000 % 60), (unsigned)(ms / 100 % 10));
+            snprintf(ln, sizeof(ln), "Lap %d", swLapCount - i);
+            text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -86, 62 + i * 22, ln);
+            text(c, F14, th.ink, LV_ALIGN_TOP_RIGHT, -16, 62 + i * 22, lt);
+        }
+        Control items[] = {{swRunning ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY, swRunning ? "Pause" : swElapsed() ? "Resume" : "Start", ""},
+                           {LV_SYMBOL_PLUS, "Lap", ""}, {LV_SYMBOL_REFRESH, "Reset", ""}};
+        timerControls(items, 3, hl);
+        return;
+    }
+
+    if (timerKind == TK_COUNTDOWN) {
+        snprintf(buf, sizeof(buf), "of %d:00", cdMin);
+        text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -16, 18, buf);
+        wTimerTime = text(c, D96, th.ink, LV_ALIGN_TOP_LEFT, 14, 46, "");
+        if (cdRunning) {
+            time_t end = time(nullptr) + (cdRemaining() + 999) / 1000;
+            struct tm t;
+            localtime_r(&end, &t);
+            int h = t.tm_hour % 12;
+            snprintf(buf, sizeof(buf), "Ends at %d:%02d %s", h ? h : 12, t.tm_min, t.tm_hour >= 12 ? "PM" : "AM");
+        } else {
+            snprintf(buf, sizeof(buf), cdActive() ? "Paused" : "Ready");
+        }
+        wTimerSide = text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -16, 100, buf);
+        wTimerBar = bar(c, 16, 156, 432, 10, 0, col(th.warn));
+        char lenSub[12];
+        snprintf(lenSub, sizeof(lenSub), "%d min", cdMin);
+        Control items[] = {{cdRunning ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY, cdRunning ? "Pause" : cdActive() ? "Resume" : "Start", ""},
+                           {LV_SYMBOL_REFRESH, "Reset", ""}, {LV_SYMBOL_EDIT, "Length", lenSub}};
+        timerControls(items, 3, hl);
+        return;
+    }
+
+    // Pomodoro: the phase and session dots sit to the right of the title
+    uint32_t pc = phaseColor(phase);
     for (int i = 0; i < SESSIONS_PER_ROUND; i++) {
-        lv_obj_t *d = box(c, 448 - 16 - (SESSIONS_PER_ROUND - i) * 18 + 6, 18, 12, 12, i < sessionsDone ? pc : th.line, 6);
+        lv_obj_t *d = box(c, 448 - 16 - (SESSIONS_PER_ROUND - i) * 18 + 6, 20, 12, 12, i < sessionsDone ? pc : th.line, 6);
         if (i == sessionsDone && phase == PH_FOCUS) {
             lv_obj_set_style_bg_color(d, col(th.surface), 0);
             lv_obj_set_style_border_color(d, col(pc), 0);
             lv_obj_set_style_border_width(d, 2, 0);
         }
     }
-    char buf[48];
     if (phase == PH_FOCUS && !timerActive() && sessionsDone == 0) snprintf(buf, sizeof(buf), "Ready");
     else snprintf(buf, sizeof(buf), "Session %d of %d", LV_MIN(sessionsDone + (phase == PH_FOCUS ? 1 : 0), SESSIONS_PER_ROUND), SESSIONS_PER_ROUND);
-    text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -16 - SESSIONS_PER_ROUND * 18 - 4, 16, buf);
+    lv_obj_t *sess = text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -16 - SESSIONS_PER_ROUND * 18 - 4, 18, buf);
+    lv_obj_t *ph = text(c, F20, pc, LV_ALIGN_TOP_LEFT, 0, 0, phaseName(phase));
+    lv_obj_update_layout(sess);
+    lv_obj_align_to(ph, sess, LV_ALIGN_OUT_LEFT_MID, -10, 0);
 
-    wTimerTime = text(c, D96, th.ink, LV_ALIGN_TOP_LEFT, 14, 42, "");
+    wTimerTime = text(c, D96, th.ink, LV_ALIGN_TOP_LEFT, 14, 46, "");
     if (phase == PH_FOCUS) {
         bool longNext = sessionsDone + 1 >= SESSIONS_PER_ROUND;
         snprintf(buf, sizeof(buf), "Then a %d min %sbreak", longNext ? LONG_BREAK_MIN : breakMin, longNext ? "long " : "");
@@ -1061,15 +1372,8 @@ static void buildTimer() {
     char focusSub[12], breakSub[12];
     snprintf(focusSub, sizeof(focusSub), "%d min", focusMin);
     snprintf(breakSub, sizeof(breakSub), "%d min", breakMin);
-    const struct { const char *icon, *name, *sub; } items[TM_COUNT] = {
-        {startIcon, startName, ""}, {LV_SYMBOL_REFRESH, "Reset", ""}, {LV_SYMBOL_BELL, "Focus", focusSub}, {LV_SYMBOL_LOOP, "Break", breakSub},
-    };
-    for (int i = 0; i < TM_COUNT; i++) {
-        lv_obj_t *b = card(scr, 8 + i * 118, 224, 110, 88, hl && sel == i);
-        text(b, F28, th.ink, LV_ALIGN_TOP_MID, 0, items[i].sub[0] ? 8 : 14, items[i].icon);
-        text(b, F14, th.ink, LV_ALIGN_TOP_MID, 0, items[i].sub[0] ? 44 : 52, items[i].name);
-        if (items[i].sub[0]) text(b, F14, th.muted, LV_ALIGN_TOP_MID, 0, 62, items[i].sub);
-    }
+    Control items[] = {{startIcon, startName, ""}, {LV_SYMBOL_REFRESH, "Reset", ""}, {LV_SYMBOL_BELL, "Focus", focusSub}, {LV_SYMBOL_LOOP, "Break", breakSub}};
+    timerControls(items, 4, hl);
 }
 
 // Lock screen stack: time, then the date, then the weather line (and the timer pill if it's running)
@@ -1077,7 +1381,7 @@ static const int LOCK_DATE_GAP = 4, LOCK_WEATHER_GAP = 14, LOCK_WEATHER_H = 40, 
 
 static int lockBelowClock() {
     return LOCK_DATE_GAP + lv_font_get_line_height(F20) + LOCK_WEATHER_GAP + LOCK_WEATHER_H +
-           (timerActive() ? LOCK_PILL_GAP + LOCK_PILL_H : 0);
+           (pillKind() != PILL_NONE ? LOCK_PILL_GAP + LOCK_PILL_H : 0);
 }
 
 static int lockTop() {
@@ -1182,7 +1486,7 @@ static void buildLock() {
         lv_label_set_text(n, wifiConnected() ? "Updating weather" : LV_SYMBOL_WIFI "  No weather");
     }
     lv_obj_align(row, LV_ALIGN_TOP_MID, 0, y);
-    if (timerActive()) {
+    if (pillKind() != PILL_NONE) {
         lockPillY = y + LOCK_WEATHER_H + LOCK_PILL_GAP;
         timerPill(scr, F20, LOCK_PILL_H);
     }
@@ -1260,11 +1564,15 @@ static void refreshClock() {
         lv_label_set_text_fmt(wStatusClock, "%s %s", hm, pm ? "PM" : "AM");
     }
     if (wTimerPill) {
-        char tb[24];
-        timerText(tb, sizeof(tb));
+        char tb[24], lb[40];
+        int k = pillKind();
+        if (k == PILL_CD) msText(tb, sizeof(tb), cdRemaining());
+        else if (k == PILL_SW) swText(tb, sizeof(tb), nullptr, 0, swElapsed());
+        else timerText(tb, sizeof(tb));
         if (locked) {
-            char lb[40];
-            snprintf(lb, sizeof(lb), "%s %s left", phase == PH_FOCUS ? "Focus" : "Break", tb);
+            if (k == PILL_CD) snprintf(lb, sizeof(lb), "Countdown %s left", tb);
+            else if (k == PILL_SW) snprintf(lb, sizeof(lb), "Stopwatch %s", tb);
+            else snprintf(lb, sizeof(lb), "%s %s left", phase == PH_FOCUS ? "Focus" : "Break", tb);
             lv_label_set_text(wTimerPillText, lb);
         } else {
             lv_label_set_text(wTimerPillText, tb);
@@ -1338,13 +1646,7 @@ static void refreshValues() {
     if (wRamBar) { lv_bar_set_value(wRamBar, stats.ram, LV_ANIM_OFF); lv_obj_set_style_bg_color(wRamBar, cRam, LV_PART_INDICATOR); }
     if (wNetDown) lv_label_set_text_fmt(wNetDown, "%d MB/s", (int)stats.down);
     if (wNetUp) lv_label_set_text_fmt(wNetUp, "%d MB/s", (int)stats.up);
-    if (wTimerTime) {
-        char tb[16];
-        timerText(tb, sizeof(tb));
-        lv_label_set_text(wTimerTime, tb);
-        uint32_t total = phaseMs(phase);
-        lv_bar_set_value(wTimerBar, (int)((total - LV_MIN(timerRemaining(), total)) * 100ULL / total), LV_ANIM_OFF);
-    }
+    refreshTimerView();
     if (playing >= 0 && wPlayBar) {
         float elapsed = (millis() - playStart) / 1000.0f;
         lv_bar_set_value(wPlayBar, (int)(elapsed / SOUND_SECONDS[playing] * 100), LV_ANIM_OFF);
@@ -1470,6 +1772,24 @@ static void closeAlert() {
     if (alertLayer) lv_obj_delete(alertLayer);
     alertLayer = nullptr;
     timerAlert = false;
+    alertCountdown = false;
+}
+
+// The countdown reached zero: a happy robot until Knob 4 is pressed or held
+static void showCountdownAlert() {
+    closeAlert();
+    timerAlert = alertCountdown = true;
+    const ThemeColors &th = theme();
+    alertLayer = card(lv_layer_top(), 40, 50, 400, 220);
+    lv_obj_set_style_border_color(alertLayer, col(th.warn), 0);
+    lv_obj_set_style_border_width(alertLayer, 3, 0);
+    alertRobot = robotCreate(alertLayer, RB_HAPPY, 125, 4, 0.31f, th.accent, th.surface, 0);
+    text(alertLayer, F28, th.ink, LV_ALIGN_TOP_MID, 0, 80, "Time's up!");
+    char buf[48];
+    snprintf(buf, sizeof(buf), "Your %d min countdown has finished.", cdMin);
+    text(alertLayer, F14, th.muted, LV_ALIGN_TOP_MID, 0, 118, buf);
+    lv_obj_t *b = box(alertLayer, 16, 150, 362, 42, th.warn);
+    text(b, F20, th.bg, LV_ALIGN_CENTER, 0, 0, "Press Knob 4 to close");
 }
 
 // Shown when a phase ends; Knob 4 press starts the next one, hold just closes it
@@ -1571,9 +1891,14 @@ static const char *modeName() {
 static void logState(const char *why) {
     char tb[16];
     timerText(tb, sizeof(tb));
-    Serial.printf("ui: %s -> page=%s mode=%s sel=%d list=%d/%d locked=%d controls=%d theme=%d timer=%s/%s/%s/%d alert=%d robot=%d heap=%u\n",
+    char sw[16], cd[16];
+    swText(sw, sizeof(sw), nullptr, 0, swElapsed());
+    msText(cd, sizeof(cd), cdRemaining());
+    Serial.printf("ui: %s -> page=%s mode=%s sel=%d list=%d/%d locked=%d controls=%d theme=%d timer=%s/%s/%s/%d alert=%d robot=%d "
+                  "tk=%s sw=%s/%s/%d cd=%s/%s/%d heap=%u\n",
                   why, PAGE_NAMES[page], modeName(), sel, listKind, listSel, locked, controlsUp, themeIndex(),
                   phaseName(phase), timerRunning ? "run" : timerActive() ? "paused" : "idle", tb, sessionsDone, timerAlert, robotShowing,
+                  TK_NAMES[timerKind], swRunning ? "run" : "stop", sw, swLapCount, cdRunning ? "run" : cdActive() ? "paused" : "idle", cd, cdMin,
                   (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
 }
 
@@ -1581,7 +1906,7 @@ static int highlightCount() {
     switch (page) {
         case PAGE_MONITOR: return MON_COUNT;
         case PAGE_SOUNDS: return SOUND_COUNT;
-        case PAGE_TIMER: return TM_COUNT;
+        case PAGE_TIMER: return timerStops();
         case PAGE_SETTINGS: return SET_COUNT;
         default: return 0;
     }
@@ -1602,6 +1927,13 @@ static void savePrefs() {
     p.putInt("sleep", sleepChoice);
     p.putInt("focusMin", focusMin);
     p.putInt("breakMin", breakMin);
+    p.putInt("timerKind", timerKind);
+    p.putInt("cdMin", cdMin);
+    for (int i = 0; i < WORLD_N; i++) {
+        char key[4] = {'w', (char)('0' + i), 0};
+        if (world[i].country < 0) p.putString(key, "");
+        else p.putString(key, String(regionCountry(world[i].country).name) + "|" + regionCountry(world[i].country).cities[world[i].city].name);
+    }
     p.end();
 }
 
@@ -1620,6 +1952,17 @@ static void loadPrefs() {
     robotFreq = constrain(p.getInt("robotFreq", oldFreq >= 0 ? oldFreq + 1 : 2), 0, COUNT(ROBOT_CHOICES) - 1);
     focusMin = p.getInt("focusMin", 25);
     breakMin = p.getInt("breakMin", 5);
+    timerKind = constrain(p.getInt("timerKind", TK_POMODORO), 0, TK_COUNT - 1);
+    cdMin = p.getInt("cdMin", 10);
+    // World clocks: London, New York and Tokyo until changed ("" = an emptied slot)
+    static const char *DEF[WORLD_N][2] = {{"United Kingdom", "London"}, {"United States", "New York"}, {"Japan", "Tokyo"}};
+    for (int i = 0; i < WORLD_N; i++) {
+        char key[4] = {'w', (char)('0' + i), 0};
+        world[i] = WorldClock();
+        String v = p.isKey(key) ? p.getString(key, "") : String(DEF[i][0]) + "|" + DEF[i][1];
+        int bar = v.indexOf('|');
+        if (bar > 0) regionFind(v.substring(0, bar).c_str(), v.substring(bar + 1).c_str(), world[i].country, world[i].city);
+    }
     p.end();
     if (!regionFind(country.c_str(), cityName.c_str(), regionCountryIdx, regionCityIdx) &&
         !regionFind(REGION_DEFAULT_COUNTRY, REGION_DEFAULT_CITY, regionCountryIdx, regionCityIdx)) {
@@ -1667,6 +2010,12 @@ static void mainTurn(int delta) {
 }
 
 static void mainPress() {
+    if (timerAlert && alertCountdown) {
+        closeAlert();
+        rebuild();
+        logState("countdown: closed");
+        return;
+    }
     if (timerAlert) {   // start the next phase
         closeAlert();
         timerStartPause();
@@ -1711,7 +2060,21 @@ static void mainPress() {
             if (page == PAGE_MONITOR || page == PAGE_SOUNDS) {
                 mode = MODE_FOCUS;
             } else if (page == PAGE_TIMER) {
-                if (sel == TM_START) timerStartPause();
+                if (sel == TM_TITLE) {
+                    openList(LIST_TIMER, timerKind);
+                } else if (timerKind == TK_STOPWATCH) {
+                    if (sel == SW_START) swStartPause();
+                    else if (sel == SW_LAP) swLap();
+                    else swReset();
+                } else if (timerKind == TK_COUNTDOWN) {
+                    if (sel == CD_START) cdStartPause();
+                    else if (sel == CD_RESET) cdReset();
+                    else {
+                        int cur = 0;
+                        for (int i = 0; i < COUNT(CD_CHOICES); i++) if (CD_CHOICES[i] == cdMin) cur = i;
+                        openList(LIST_COUNTDOWN, cur);
+                    }
+                } else if (sel == TM_START) timerStartPause();
                 else if (sel == TM_RESET) timerReset();
                 else if (sel == TM_FOCUS) {
                     int cur = 0;
@@ -1734,6 +2097,8 @@ static void mainPress() {
                 openList(LIST_CLOCK, cur);
             } else if (sel == SET_SLEEP) {
                 openList(LIST_SLEEP, sleepChoice);
+            } else if (sel == SET_WORLD) {
+                openList(LIST_WORLD, 0);
             } else if (sel == SET_BLE) {
                 openList(LIST_BLE, bluetoothOn ? 0 : 1);
             } else if (sel == SET_PAIR) {
@@ -1774,9 +2139,17 @@ static void mainPress() {
                     break;
                 case LIST_COUNTRY:
                     listCountry = listSel;
-                    openList(LIST_CITY, listCountry == regionCountryIdx ? regionCityIdx : 0);
+                    if (worldPicking) openList(LIST_CITY, listCountry == world[worldSlot].country ? world[worldSlot].city : 0);
+                    else openList(LIST_CITY, listCountry == regionCountryIdx ? regionCityIdx : 0);
                     break;
                 case LIST_CITY:
+                    if (worldPicking) {
+                        world[worldSlot].country = listCountry;
+                        world[worldSlot].city = listSel;
+                        worldPicking = false;
+                        openList(LIST_WORLD, worldSlot);
+                        break;
+                    }
                     regionCountryIdx = listCountry;
                     regionCityIdx = listSel;
                     applyRegion();
@@ -1807,6 +2180,34 @@ static void mainPress() {
                 case LIST_ROBOT:
                     robotFreq = listSel;
                     mode = MODE_HIGHLIGHT;
+                    break;
+                case LIST_TIMER:
+                    timerKind = listSel;
+                    sel = TM_TITLE;
+                    mode = MODE_HIGHLIGHT;
+                    break;
+                case LIST_COUNTDOWN:
+                    cdMin = CD_CHOICES[listSel];
+                    if (!cdRunning) cdLeft = 0;   // a paused or idle countdown starts again at the new length
+                    mode = MODE_HIGHLIGHT;
+                    break;
+                case LIST_WORLD:
+                    worldSlot = listSel;
+                    if (world[worldSlot].country >= 0) {
+                        openList(LIST_WORLD_SLOT, 0);
+                    } else {
+                        worldPicking = true;
+                        openList(LIST_COUNTRY, regionCountryIdx);
+                    }
+                    break;
+                case LIST_WORLD_SLOT:
+                    if (listSel == 1) {
+                        world[worldSlot] = WorldClock();
+                        openList(LIST_WORLD, worldSlot);
+                    } else {
+                        worldPicking = true;
+                        openList(LIST_COUNTRY, world[worldSlot].country);
+                    }
                     break;
             }
             savePrefs();
@@ -1852,6 +2253,12 @@ static void mainPress() {
 }
 
 static void mainHold() {
+    if (timerAlert && alertCountdown) {
+        closeAlert();
+        rebuild();
+        logState("countdown: closed");
+        return;
+    }
     if (timerAlert) {   // skip: the next phase waits on the Timer page
         closeAlert();
         rebuild();
@@ -1866,6 +2273,10 @@ static void mainHold() {
             break;
         case MODE_LIST:
             if (listKind == LIST_CITY) openList(LIST_COUNTRY, listCountry);   // back to the countries
+            else if (listKind == LIST_COUNTRY && worldPicking) {
+                worldPicking = false;
+                openList(LIST_WORLD, worldSlot);
+            } else if (listKind == LIST_WORLD_SLOT) openList(LIST_WORLD, worldSlot);
             else mode = MODE_HIGHLIGHT;
             rebuild();
             break;
@@ -1996,6 +2407,11 @@ static void pollSerial() {
                 pomodoroEnd = millis() + 3000;
                 logState("timer fast-forward");
                 break;
+            case 'F':   // fast-forward: the countdown ends in 3 s
+                if (!cdRunning) cdStartPause();
+                cdEnd = millis() + 3000;
+                logState("countdown fast-forward");
+                break;
             case 'g': robotDebug(lockRobot, millis()); break;
             case 'k': hidTestF13(); break;
             case 'x': hidTestCtrl(); break;
@@ -2118,6 +2534,26 @@ void appUpdate() {
         logState("auto clock");
     }
 
+    // Countdown finished
+    if (cdRunning && (int32_t)(cdEnd - now) <= 0) {
+        cdRunning = false;
+        cdLeft = 0;
+        Serial.println("timer: countdown finished");
+        locked = false;   // the card wakes the deck from its clock
+        robotShowing = false;
+        showCountdownAlert();
+        if (!controlsUp) rebuild();
+        logState("countdown done");
+    }
+
+    // World clocks: redraw when the minute changes
+    static time_t shownMinute = 0;
+    time_t minuteNow = time(nullptr) / 60;
+    if (minuteNow != shownMinute) {
+        shownMinute = minuteNow;
+        if (!locked && !controlsUp && !timerAlert && page == PAGE_TIMER && timerKind == TK_WORLD && mode != MODE_LIST) rebuild();
+    }
+
     // Timer phase finished
     if (timerRunning && (int32_t)(pomodoroEnd - now) <= 0) {
         phaseComplete();
@@ -2155,6 +2591,11 @@ void appUpdate() {
         lastFrame = now;
         if (lockRobot) robotTick(lockRobot, now);
         if (alertRobot) robotTick(alertRobot, now);
+        static uint32_t lastTenth = 0;
+        if (wTimerTenth && swRunning && now - lastTenth >= 100) {   // the stopwatch's tenths
+            lastTenth = now;
+            refreshTimerView();
+        }
     }
     if (robotShowing && lockRobot && robotDone(lockRobot, now)) {
         robotShowing = false;
