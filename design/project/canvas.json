@@ -465,43 +465,50 @@
    "h": 320,
    "title": "Reaction: happy, session done"
   },
-  "TimerTabsPomodoro.dc.html": {
+  "TimerTitle.dc.html": {
    "x": 0,
    "y": 8980,
    "w": 480,
    "h": 320,
-   "title": "Timer tabs: Pomodoro"
+   "title": "Timer: highlighter on the title"
   },
-  "TimerTabsStopwatch.dc.html": {
+  "TimerMenu.dc.html": {
    "x": 560,
    "y": 8980,
    "w": 480,
    "h": 320,
-   "title": "Timer tabs: Stopwatch, highlighter on Lap"
+   "title": "Timer menu (press the title)"
   },
-  "TimerTabsCountdown.dc.html": {
+  "TimerStopwatch.dc.html": {
    "x": 1120,
    "y": 8980,
    "w": 480,
    "h": 320,
-   "title": "Timer tabs: Countdown"
+   "title": "Stopwatch, highlighter on Lap"
   },
-  "TimerTabsWorld.dc.html": {
+  "TimerCountdown.dc.html": {
    "x": 1680,
    "y": 8980,
    "w": 480,
    "h": 320,
-   "title": "Timer tabs: World clocks"
+   "title": "Countdown"
   },
-  "TimerTabsHighlight.dc.html": {
+  "CountdownPick.dc.html": {
    "x": 2240,
    "y": 8980,
    "w": 480,
    "h": 320,
-   "title": "Timer tabs: highlighter on the tabs"
+   "title": "Countdown length"
+  },
+  "TimerWorld.dc.html": {
+   "x": 2800,
+   "y": 8980,
+   "w": 480,
+   "h": 320,
+   "title": "World clocks"
   },
   "WorldPick.dc.html": {
-   "x": 2800,
+   "x": 3360,
    "y": 8980,
    "w": 480,
    "h": 320,
@@ -528,15 +535,22 @@
    "h": 320,
    "title": "Home: no more events today"
   },
-  "SettingsCalendar.dc.html": {
+  "HomeCalendarUnlinked.dc.html": {
    "x": 1680,
+   "y": 9680,
+   "w": 480,
+   "h": 320,
+   "title": "Home: no calendar linked, usage cards stay"
+  },
+  "SettingsCalendar.dc.html": {
+   "x": 2240,
    "y": 9680,
    "w": 480,
    "h": 320,
    "title": "Settings: calendar and world clocks"
   },
   "PhoneCalendar.dc.html": {
-   "x": 2240,
+   "x": 2800,
    "y": 9680,
    "w": 390,
    "h": 844,
@@ -609,15 +623,17 @@
   "ReactBluetooth.dc.html",
   "ReactKnob.dc.html",
   "ReactTimer.dc.html",
-  "TimerTabsPomodoro.dc.html",
-  "TimerTabsStopwatch.dc.html",
-  "TimerTabsCountdown.dc.html",
-  "TimerTabsWorld.dc.html",
-  "TimerTabsHighlight.dc.html",
+  "TimerTitle.dc.html",
+  "TimerMenu.dc.html",
+  "TimerStopwatch.dc.html",
+  "TimerCountdown.dc.html",
+  "CountdownPick.dc.html",
+  "TimerWorld.dc.html",
   "WorldPick.dc.html",
   "HomeCalendar.dc.html",
   "HomeCalendarSoon.dc.html",
   "HomeCalendarNone.dc.html",
+  "HomeCalendarUnlinked.dc.html",
   "SettingsCalendar.dc.html",
   "PhoneCalendar.dc.html"
  ],
@@ -695,16 +711,16 @@
   "timers": {
    "x": 0,
    "y": 8740,
-   "text": "More timers",
+   "text": "More timers (press the timer's title to pick one)",
    "kind": "title1",
-   "maxW": 3280
+   "maxW": 3840
   },
   "calendar": {
    "x": 0,
    "y": 9440,
-   "text": "Calendar",
+   "text": "Calendar (replaces the usage cards once linked)",
    "kind": "title1",
-   "maxW": 2630
+   "maxW": 3190
   }
  },
  "designSystems": []
