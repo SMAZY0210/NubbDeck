@@ -22,6 +22,7 @@
 #define ENC_DIRECTION 1           // -1 if clockwise goes the wrong way
 #define KNOB4_CLICKS_PER_STEP 2   // Knob 4 clicks needed to move one page, row or list item
 #define KNOB4_CLICK_RESET_MS 600  // a pause this long throws away a half-finished step
+#define KNOB4_DIRECTION -1        // 1 or -1: which way Knob 4 moves pages, rows and lists
 
 // UI
 #define CLOCK_AFTER_DEFAULT_MIN 5 // idle minutes before the clock shows (changeable in Settings)

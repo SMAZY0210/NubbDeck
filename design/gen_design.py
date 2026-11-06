@@ -466,6 +466,16 @@ def robot_svg(expr, w=480, h=240, c=None):
     elif expr == "sleepy":
         parts = rr(L, Y + 30, 100, 50, 22) + rr(R, Y + 30, 100, 50, 22)
         parts += f'<text x="{R + 70}" y="{Y - 40}" font-size="34" fill="{c}" font-family="Montserrat, sans-serif">z</text><text x="{R + 96}" y="{Y - 70}" font-size="24" fill="{c}" font-family="Montserrat, sans-serif">z</text>'
+    elif expr == "doze":   # lids coming down
+        parts = rr(L, Y + 22, 100, 76, 26) + rr(R, Y + 22, 100, 76, 26)
+    elif expr == "asleep":   # closed: two soft curves
+        parts = "".join(f'<path d="M{x-46} {Y+34} Q{x} {Y+66} {x+46} {Y+34}" fill="none" stroke="{c}" stroke-width="14" stroke-linecap="round"/>' for x in (L, R))
+        parts += f'<text x="{R + 70}" y="{Y - 30}" font-size="34" fill="{c}" font-family="Montserrat, sans-serif">z</text><text x="{R + 98}" y="{Y - 62}" font-size="24" fill="{c}" font-family="Montserrat, sans-serif">z</text><text x="{R + 120}" y="{Y - 88}" font-size="16" fill="{c}" font-family="Montserrat, sans-serif">z</text>'
+    elif expr == "stir":   # one eye peeks open
+        parts = (f'<path d="M{L-46} {Y+34} Q{L} {Y+66} {L+46} {Y+34}" fill="none" stroke="{c}" stroke-width="14" stroke-linecap="round"/>'
+                 + rr(R, Y + 34, 96, 34, 16))
+    elif expr == "wake":   # wide open, glancing up
+        parts = rr(L, Y - 6, 100, 128, 34) + rr(R, Y - 6, 100, 128, 34)
     elif expr == "surprised":
         parts = f'<circle cx="{L}" cy="{Y}" r="58" fill="{c}"/><circle cx="{R}" cy="{Y}" r="58" fill="{c}"/><ellipse cx="240" cy="{Y + 96}" rx="16" ry="20" fill="none" stroke="{c}" stroke-width="8"/>'
     elif expr == "wink":
@@ -506,6 +516,21 @@ done_overlay = home + card(40, 50, 400, 220, f'<div style="height: 100%; box-siz
                            f'{t("Hold Knob 4 to skip", 14, MUTED)}</div>', f"border: 3px solid {OK}")
 
 robot_pick = status("Robot face", 4) + pickrows([("Very often", "a few times a minute"), ("Often", "about every 2 min"), ("Sometimes", "about every 5 min"), ("Rarely", "about every 15 min"), ("Off", "")], 0, check=1)
+
+# ---- Night sleep ----
+DIM_EYES, DIM_TEXT = "#144668", "#4A5059"   # the accent and muted text at about 45%
+
+def night_lock(expr, c, bottom_c, bottom="2:32 AM  ·  Saturday, 7 Nov"):
+    return (f'<div style="position: absolute; left: 0; top: 24px">{robot_svg(expr, c=c)}</div>'
+            f'<div style="position: absolute; left: 0; right: 0; bottom: 26px; display: flex; justify-content: center">{t(bottom, 20, bottom_c)}</div>')
+
+sleep_doze = night_lock("doze", ACC, MUTED, "11:00 PM  ·  Getting sleepy")
+sleep_asleep = night_lock("asleep", DIM_EYES, DIM_TEXT)
+sleep_stir = night_lock("stir", DIM_EYES, MUTED, "2:32 AM  ·  Key sent")
+sleep_wake = night_lock("wake", ACC, MUTED, "Good morning! Unlocking...")
+SLEEP_ROWS = [("Clock after","5 min"),("Robot face","Sometimes"),("Night sleep","11 PM - 6 AM"),("Keys","Edit from your phone"),("Bluetooth","On, connected"),("Pair Bluetooth","Add a laptop, phone or tablet")]
+settings_sleep = status("Settings", 4) + setrows(SLEEP_ROWS, hl=2)
+sleep_pick = status("Night sleep", 4) + pickrows([("Off", ""), ("10 PM - 6 AM", ""), ("11 PM - 6 AM", ""), ("11 PM - 7 AM", ""), ("12 AM - 8 AM", "")], 2, check=2)
 
 # ---- Theme previews ----
 THEMES = {
@@ -595,6 +620,12 @@ files = {
  "RobotSleepy.dc.html": ("Lock screen: robot at night", 480, 320, robot_sleepy),
  "RobotFaces.dc.html": ("Robot expressions", 480, 320, robot_sheet),
  "RobotPick.dc.html": ("Settings: robot face", 480, 320, robot_pick),
+ "SleepDoze.dc.html": ("Night: dozing off", 480, 320, sleep_doze),
+ "SleepAsleep.dc.html": ("Night: asleep (dimmed)", 480, 320, sleep_asleep),
+ "SleepStir.dc.html": ("Night: stirs when a key is pressed", 480, 320, sleep_stir),
+ "SleepWake.dc.html": ("Night: waking up (Knob 4)", 480, 320, sleep_wake),
+ "SettingsSleep.dc.html": ("Settings: night sleep row", 480, 320, settings_sleep),
+ "SleepPick.dc.html": ("Settings: night hours", 480, 320, sleep_pick),
  "Home.dc.html": ("Home", 480, 320, home),
  "Monitor.dc.html": ("Monitor", 480, 320, monitor),
  "Sounds.dc.html": ("Sounds", 480, 320, sound),
@@ -607,7 +638,7 @@ files = {
 os.makedirs(OUT, exist_ok=True)
 for fn, (ti, w, h, body) in files.items():
     with open(os.path.join(OUT, fn), "w", encoding="utf-8", newline="\n") as fh:
-        black = fn in ("Lock.dc.html", "LockTimer.dc.html", "RobotHappy.dc.html", "RobotSleepy.dc.html", "RobotFaces.dc.html")
+        black = fn in ("Lock.dc.html", "LockTimer.dc.html", "RobotHappy.dc.html", "RobotSleepy.dc.html", "RobotFaces.dc.html", "SleepDoze.dc.html", "SleepAsleep.dc.html", "SleepStir.dc.html", "SleepWake.dc.html")
         fh.write(page(ti, w, h, body, bg=("#000000" if black else BG), fonts=(THEME_FONTS if fn == "ThemePicker.dc.html" else FONTS_DEFAULT)))
 for fn, (ti, body, b0, f0, fonts0, ink0) in theme_files.items():
     with open(os.path.join(OUT, fn), "w", encoding="utf-8", newline="\n") as fh:
@@ -633,8 +664,10 @@ for i, fn in enumerate(["Timer", "TimerRunning", "TimerSettings", "TimerBreak", 
     boards[fn + ".dc.html"] = dict(x=i * 560, y=5480, w=480, h=320, title=files[fn + ".dc.html"][0])
 for i, fn in enumerate(["RobotHappy", "RobotSleepy", "RobotFaces", "RobotPick"]):
     boards[fn + ".dc.html"] = dict(x=i * 560, y=6180, w=480, h=320, title=files[fn + ".dc.html"][0])
+for i, fn in enumerate(["SleepDoze", "SleepAsleep", "SleepStir", "SleepWake", "SettingsSleep", "SleepPick"]):
+    boards[fn + ".dc.html"] = dict(x=i * 560, y=6880, w=480, h=320, title=files[fn + ".dc.html"][0])
 canvas = {"v": 3, "createdOnFiles": {"v": 1, "at": "2026-11-06T00:00:00Z"}, "title": "StreamdeckV2 UI Design", "launch": {"view": "canvas"}, "pages": [], "boards": boards, "order": list(boards),
- "notes": {"pages": {"x": 0, "y": 800, "text": "Lock screen and pages", "kind": "title1", "maxW": 2720}, "states": {"x": 0, "y": 1500, "text": "Shown only when needed", "kind": "title1", "maxW": 3280}, "highlight": {"x": 0, "y": 2200, "text": "Knob 4 highlighter and focus", "kind": "title1", "maxW": 3280}, "themes": {"x": 0, "y": 2900, "text": "Themes", "kind": "title1", "maxW": 3280}, "weather": {"x": 0, "y": 4040, "text": "Weather, region and Wi-Fi", "kind": "title1", "maxW": 4870}, "timer": {"x": 0, "y": 5240, "text": "Timer (Pomodoro)", "kind": "title1", "maxW": 3840}, "robot": {"x": 0, "y": 5940, "text": "Robot face", "kind": "title1", "maxW": 2160}}, "designSystems": []}
+ "notes": {"pages": {"x": 0, "y": 800, "text": "Lock screen and pages", "kind": "title1", "maxW": 2720}, "states": {"x": 0, "y": 1500, "text": "Shown only when needed", "kind": "title1", "maxW": 3280}, "highlight": {"x": 0, "y": 2200, "text": "Knob 4 highlighter and focus", "kind": "title1", "maxW": 3280}, "themes": {"x": 0, "y": 2900, "text": "Themes", "kind": "title1", "maxW": 3280}, "weather": {"x": 0, "y": 4040, "text": "Weather, region and Wi-Fi", "kind": "title1", "maxW": 4870}, "timer": {"x": 0, "y": 5240, "text": "Timer (Pomodoro)", "kind": "title1", "maxW": 3840}, "robot": {"x": 0, "y": 5940, "text": "Robot face", "kind": "title1", "maxW": 2160}, "sleep": {"x": 0, "y": 6640, "text": "Night sleep", "kind": "title1", "maxW": 3280}}, "designSystems": []}
 with open(os.path.join(OUT, "canvas.json"), "w", encoding="utf-8", newline="\n") as fh:
     json.dump(canvas, fh, indent=1)
 print("wrote", len(files) + 1, "files")

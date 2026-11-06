@@ -19,10 +19,13 @@ struct Robot {
     lv_obj_t *eyeArt[2];     // the eye's shapes, centred inside eyeBox
     lv_obj_t *zz[2];
     uint32_t nextBlink;
+    uint32_t pokeAt, wakeAt;   // night sleep: when it last stirred, and when it started waking (0 = not)
 };
 
+static const uint32_t DOZE_MS = 3200, POKE_MS = 900, WAKE_MS = 1300;
+
 const char *robotName(RobotExpr e) {
-    static const char *NAMES[RB_COUNT] = {"neutral", "happy", "sleepy", "surprised", "wink", "love", "look", "sad"};
+    static const char *NAMES[RB_COUNT] = {"neutral", "happy", "sleepy", "surprised", "wink", "love", "look", "sad", "asleep"};
     return e < RB_COUNT ? NAMES[e] : "?";
 }
 
@@ -143,7 +146,7 @@ Robot *robotCreate(lv_obj_t *parent, RobotExpr e, int x, int y, float scale, uin
         buildEye(r, i);
         r->zz[i] = nullptr;
     }
-    if (e == RB_SLEEPY && scale > 0.5f) {
+    if ((e == RB_SLEEPY || e == RB_ASLEEP) && scale > 0.5f) {
         for (int i = 0; i < 2; i++) {
             lv_obj_t *z = lv_label_create(r->root);
             lv_label_set_text(z, "z");
@@ -158,12 +161,75 @@ Robot *robotCreate(lv_obj_t *parent, RobotExpr e, int x, int y, float scale, uin
 
 static float ease(float t) { return t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t); }
 
+static float since(uint32_t now, uint32_t at) {
+    int32_t d = (int32_t)(now - at);
+    return d > 0 ? (float)d : 0;
+}
+
+// Night sleep. The eye is the plain round-rect, with a lid coming down from the top:
+// the clipping box keeps its bottom edge fixed and only its height changes.
+static void asleepTick(Robot *r, uint32_t now, float t) {
+    const float s = r->s, SLEEP_OPEN = 0.16f;
+    float o;   // how open: 1 = wide, SLEEP_OPEN = a thin sliver
+    if (t < DOZE_MS) {
+        o = 1 - (1 - SLEEP_OPEN) * ease(t / DOZE_MS);
+        static const float BLINKS[2] = {900, 1900};   // two slow, heavy blinks while dozing off
+        for (float at : BLINKS) {
+            if (t >= at && t < at + 420) o *= 1 - 0.85f * sinf((t - at) / 420 * 3.1416f);
+        }
+    } else {
+        o = SLEEP_OPEN + 0.03f * sinf(t / 1400.0f);   // slow breathing
+    }
+    bool waking = r->wakeAt != 0;
+    float dx = 0, dy = 0;
+    if (waking) {
+        float wt = since(now, r->wakeAt);
+        o = fmaxf(o, SLEEP_OPEN + (1 - SLEEP_OPEN) * ease(wt / 420));
+        dy = -6 * ease(wt / 420);
+        if (wt > 420) dx = 34 * sinf((wt - 420) / 880 * 6.2832f);   // a quick look around
+    }
+    for (int i = 0; i < 2; i++) {
+        float oi = o;
+        if (!waking && i == 1 && r->pokeAt) {   // one eye peeks when a key or knob is used
+            float pt = since(now, r->pokeAt);
+            if (pt < POKE_MS) oi = fmaxf(oi, SLEEP_OPEN + 0.33f * sinf(pt / POKE_MS * 3.1416f));
+        }
+        float h = BOX_H * oi;
+        int bw = lroundf(BOX_W * s), bh = LV_MAX(1, lroundf(h * s));
+        lv_obj_set_size(r->eyeBox[i], bw, bh);
+        lv_obj_set_pos(r->eyeBox[i], lroundf((EYE_X[i] - BOX_W / 2 + dx) * s), lroundf((EYE_Y + BOX_H / 2 - h + dy) * s));
+        lv_obj_set_y(r->eyeArt[i], -lroundf((BOX_H - h) * s));
+    }
+    // "z"s only once it's properly asleep, and gone as it wakes
+    float zf = waking ? 1 - ease(since(now, r->wakeAt) / 300) : ease((t - DOZE_MS) / 800);
+    for (int i = 0; i < 2; i++) {
+        if (!r->zz[i]) continue;
+        float p = fmodf(t / 2600.0f + i * 0.5f, 1.0f);
+        lv_obj_set_pos(r->zz[i], lroundf((392 + 26 * i + 10 * p) * s), lroundf((84 - 44 * p) * s));
+        lv_obj_set_style_text_opa(r->zz[i], (lv_opa_t)(255 * zf * (p < 0.2f ? p / 0.2f : 1 - (p - 0.2f) / 0.8f)), 0);
+    }
+}
+
+void robotPoke(Robot *r) {
+    if (r && !r->wakeAt) r->pokeAt = millis();
+}
+
+void robotWake(Robot *r) {
+    if (r && !r->wakeAt) r->wakeAt = millis();
+}
+
+bool robotWaking(Robot *r) { return r && r->wakeAt; }
+
 void robotTick(Robot *r, uint32_t now) {
     if (!r) return;
     // Signed, so a "now" taken just before the face was created counts as time 0, not as ~49 days
     int32_t elapsed = (int32_t)(now - r->start);
     float t = (float)LV_MAX(elapsed, 0);
     float s = r->s;
+    if (r->expr == RB_ASLEEP) {
+        asleepTick(r, now, t);
+        return;
+    }
 
     // Eyes open on arrival and close at the end
     float open = ease(t / OPEN_MS);
@@ -238,6 +304,7 @@ void robotDebug(Robot *r, uint32_t now) {
 }
 
 bool robotDone(Robot *r, uint32_t now) {
+    if (r && r->expr == RB_ASLEEP) return r->wakeAt && since(now, r->wakeAt) >= WAKE_MS;
     // Signed for the same reason as in robotTick: the caller's "now" can predate the face
     return r && r->duration && (int32_t)(now - r->start) >= (int32_t)r->duration;
 }

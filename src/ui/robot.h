@@ -8,7 +8,9 @@
 #include <stdint.h>
 
 enum RobotExpr : uint8_t {
-    RB_NEUTRAL, RB_HAPPY, RB_SLEEPY, RB_SURPRISED, RB_WINK, RB_LOVE, RB_LOOK, RB_SAD, RB_COUNT
+    RB_NEUTRAL, RB_HAPPY, RB_SLEEPY, RB_SURPRISED, RB_WINK, RB_LOVE, RB_LOOK, RB_SAD,
+    RB_ASLEEP,   // night sleep: dozes off, then sleeps until robotWake()
+    RB_COUNT
 };
 
 struct Robot;
@@ -23,3 +25,8 @@ bool robotDone(Robot *r, uint32_t now);     // true once a timed face has finish
 void robotDelete(Robot *r);                // removes its objects too
 const char *robotName(RobotExpr e);
 void robotDebug(Robot *r, uint32_t now);   // prints where the eyes really are, over serial
+
+// Night sleep (RB_ASLEEP)
+void robotPoke(Robot *r);     // stirs: one eye peeks open for a moment
+void robotWake(Robot *r);     // wakes up: eyes open and look around, then robotDone() turns true
+bool robotWaking(Robot *r);

@@ -35,7 +35,7 @@ static const uint32_t SUN_COLOR = 0xF2B544, WATER_COLOR = 0x2E9BE8;
 
 enum Page { PAGE_HOME, PAGE_MONITOR, PAGE_SOUNDS, PAGE_TIMER, PAGE_SETTINGS, PAGE_COUNT };
 enum Mode { MODE_NONE, MODE_HIGHLIGHT, MODE_FOCUS, MODE_LIST, MODE_WIFI, MODE_KEYS, MODE_PAIR };
-enum ListKind { LIST_THEME, LIST_CLOCK, LIST_COUNTRY, LIST_CITY, LIST_UNIT, LIST_FOCUS, LIST_BREAK, LIST_ROBOT, LIST_BLE };
+enum ListKind { LIST_THEME, LIST_CLOCK, LIST_COUNTRY, LIST_CITY, LIST_UNIT, LIST_FOCUS, LIST_BREAK, LIST_ROBOT, LIST_BLE, LIST_SLEEP };
 
 static const uint8_t KNOB_MAIN = 3;   // Knob 4 drives the display
 
@@ -116,6 +116,15 @@ static const uint32_t ROBOT_GAP_MIN_MS[] = {6000, 84000, 210000, 630000, 0};
 static const uint32_t ROBOT_GAP_MAX_MS[] = {20000, 156000, 390000, 1170000, 0};
 static const int ROBOT_VERY_OFTEN = 0;
 static int robotFreq = 2;   // Sometimes
+
+// Night sleep: during these hours the locked screen shows the robot asleep instead of the clock
+static const struct { const char *name; int8_t from, to; } SLEEP_CHOICES[] = {
+    {"Off", -1, -1}, {"10 PM - 6 AM", 22, 6}, {"11 PM - 6 AM", 23, 6}, {"11 PM - 7 AM", 23, 7}, {"12 AM - 8 AM", 0, 8},
+};
+static int sleepChoice = 2;
+static bool forceNight = false;   // serial 'n', for testing in the daytime
+static bool sleepShown = false;   // the lock screen is showing the sleeping robot
+static lv_obj_t *wSleepLine;
 static uint32_t robotShowMs();
 static Robot *lockRobot = nullptr, *alertRobot = nullptr;
 static bool robotShowing = false;
@@ -322,6 +331,7 @@ static void clearRefs() {
     wPlayName = wPlayBar = wPlayTime = nullptr;
     wWifiStatus = nullptr;
     wKeysStatus = wPairStatus = wStatusBt = nullptr;
+    wSleepLine = nullptr;
     wTimerPill = wTimerPillText = wTimerTime = wTimerBar = nullptr;
 }
 
@@ -558,7 +568,7 @@ static void buildSounds() {
 }
 
 // Settings rows
-enum { SET_THEME, SET_CLOCK, SET_ROBOT, SET_KEYS, SET_BLE, SET_PAIR, SET_WIFI, SET_REGION, SET_UNIT, SET_SERVER, SET_TOUCH, SET_ABOUT, SET_COUNT };
+enum { SET_THEME, SET_CLOCK, SET_ROBOT, SET_SLEEP, SET_KEYS, SET_BLE, SET_PAIR, SET_WIFI, SET_REGION, SET_UNIT, SET_SERVER, SET_TOUCH, SET_ABOUT, SET_COUNT };
 static const int VISIBLE_ROWS = 6;
 
 static void clockChoiceText(char *buf, size_t n, int minutes) {
@@ -589,6 +599,7 @@ static int listCount() {
         case LIST_BREAK: return COUNT(BREAK_CHOICES);
         case LIST_ROBOT: return COUNT(ROBOT_CHOICES);
         case LIST_BLE: return 2;
+        case LIST_SLEEP: return COUNT(SLEEP_CHOICES);
         default: return 2;
     }
 }
@@ -603,6 +614,7 @@ static const char *listTitle() {
         case LIST_BREAK: return "Break length";
         case LIST_ROBOT: return "Robot face";
         case LIST_BLE: return "Bluetooth";
+        case LIST_SLEEP: return "Night sleep";
         default: return "Temperature";
     }
 }
@@ -649,6 +661,10 @@ static void buildList() {
                 snprintf(name, sizeof(name), "%s", ROBOT_CHOICES[item]);
                 if (item == robotFreq) snprintf(value, sizeof(value), LV_SYMBOL_OK);
                 else snprintf(value, sizeof(value), "%s", ROBOT_CHOICE_HINTS[item]);
+                break;
+            case LIST_SLEEP:
+                snprintf(name, sizeof(name), "%s", SLEEP_CHOICES[item].name);
+                if (item == sleepChoice) snprintf(value, sizeof(value), LV_SYMBOL_OK);
                 break;
             case LIST_BLE:
                 snprintf(name, sizeof(name), item ? "Off" : "On");
@@ -839,6 +855,7 @@ static void buildSettings() {
         {"Theme", theme().name},
         {"Clock after", clockBuf},
         {"Robot face", ROBOT_CHOICES[robotFreq]},
+        {"Night sleep", SLEEP_CHOICES[sleepChoice].name},
         {"Keys", "Edit from your phone"},
         {"Bluetooth", !bluetoothOn ? "Off" : bleConnected() ? "On, connected" : "On"},
         {"Pair Bluetooth", "Add a laptop, phone or tablet"},
@@ -940,7 +957,47 @@ static void buildRobotLock() {
     text(scr, F20, th.muted, LV_ALIGN_BOTTOM_MID, 0, -24, line);
 }
 
+// True during the night-sleep hours (or while forced on for testing)
+static bool nightNow() {
+    if (forceNight) return true;
+    int from = SLEEP_CHOICES[sleepChoice].from, to = SLEEP_CHOICES[sleepChoice].to;
+    if (from < 0) return false;
+    time_t now = time(nullptr);
+    struct tm t;
+    localtime_r(&now, &t);
+    int h = t.tm_hour;
+    return from <= to ? (h >= from && h < to) : (h >= from || h < to);   // e.g. 23 to 6 wraps midnight
+}
+
+// A colour at a fraction of its brightness: the backlight can't dim, so the night screen draws darker
+static uint32_t dimmed(uint32_t c, float f) {
+    uint32_t r = ((c >> 16) & 0xFF) * f, g = ((c >> 8) & 0xFF) * f, b = (c & 0xFF) * f;
+    return (r << 16) | (g << 8) | b;
+}
+
+static void sleepLineText() {
+    if (!wSleepLine) return;
+    char hm[8];
+    bool pm;
+    struct tm t;
+    clockText(hm, sizeof(hm), pm, t);
+    lv_label_set_text_fmt(wSleepLine, "%s %s    %s, %d %s", hm, pm ? "PM" : "AM", DAY_NAMES[t.tm_wday % 7], t.tm_mday, MONTH_NAMES[t.tm_mon % 12]);
+}
+
+static void buildSleepLock() {
+    const ThemeColors &th = theme();
+    lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
+    lockRobot = robotCreate(scr, RB_ASLEEP, 0, 30, 1.0f, dimmed(th.accent, 0.45f), 0x000000, 0);
+    wSleepLine = text(scr, F20, dimmed(th.muted, 0.6f), LV_ALIGN_BOTTOM_MID, 0, -24, "");
+    sleepLineText();
+}
+
 static void buildLock() {
+    sleepShown = nightNow();
+    if (sleepShown) {
+        buildSleepLock();
+        return;
+    }
     if (robotShowing) {
         buildRobotLock();
         return;
@@ -1043,6 +1100,7 @@ static void refreshClock() {
             lv_obj_align(wClockAmPm, LV_ALIGN_TOP_LEFT, 12 + clockW + 10, y0 + lh - f->base_line - amAbove);
         }
     }
+    sleepLineText();   // the time under the sleeping robot
     if (wDate) {
         // Built by hand: newlib's strftime has no "%-d", and a failed call leaves the buffer unset
         static const char *DAYS[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
@@ -1392,6 +1450,7 @@ static void savePrefs() {
     p.putBool("fahrenheit", useFahrenheit);
     p.putInt("robotFreq", robotFreq);
     p.putBool("bluetooth", bluetoothOn);
+    p.putInt("sleep", sleepChoice);
     p.putInt("focusMin", focusMin);
     p.putInt("breakMin", breakMin);
     p.end();
@@ -1407,6 +1466,7 @@ static void loadPrefs() {
     useFahrenheit = p.getBool("fahrenheit", false);
     // "robot" was the old setting, from before Very often was added at the top of the list
     bluetoothOn = p.getBool("bluetooth", true);
+    sleepChoice = constrain(p.getInt("sleep", 2), 0, COUNT(SLEEP_CHOICES) - 1);
     int oldFreq = p.getInt("robot", -1);
     robotFreq = constrain(p.getInt("robotFreq", oldFreq >= 0 ? oldFreq + 1 : 2), 0, COUNT(ROBOT_CHOICES) - 1);
     focusMin = p.getInt("focusMin", 25);
@@ -1461,6 +1521,14 @@ static void mainPress() {
         logState("alert: start next");
         return;
     }
+    if (locked && sleepShown && lockRobot) {
+        // Asleep: wake up first (eyes open, a look around); appUpdate unlocks when that's done
+        if (!robotWaking(lockRobot)) {
+            robotWake(lockRobot);
+            Serial.println("robot: waking up");
+        }
+        return;
+    }
     if (locked) {
         locked = false;
         robotShowing = false;
@@ -1502,6 +1570,8 @@ static void mainPress() {
                     if (CLOCK_CHOICES[i] == clockAfterMin) cur = i;
                 }
                 openList(LIST_CLOCK, cur);
+            } else if (sel == SET_SLEEP) {
+                openList(LIST_SLEEP, sleepChoice);
             } else if (sel == SET_BLE) {
                 openList(LIST_BLE, bluetoothOn ? 0 : 1);
             } else if (sel == SET_PAIR) {
@@ -1561,6 +1631,10 @@ static void mainPress() {
                     break;
                 case LIST_BREAK:
                     breakMin = BREAK_CHOICES[listSel];
+                    mode = MODE_HIGHLIGHT;
+                    break;
+                case LIST_SLEEP:
+                    sleepChoice = listSel;
                     mode = MODE_HIGHLIGHT;
                     break;
                 case LIST_BLE:
@@ -1658,6 +1732,9 @@ static void mainHold() {
 
 static void handleEvent(const InputEvent &e) {
     lastInput = millis();
+    // While asleep, using a key or Knobs 1-3 makes the robot stir (the action still goes out)
+    bool stirs = e.type == INPUT_KEY_DOWN || ((e.type == INPUT_KNOB_TURN || e.type == INPUT_KNOB_PRESS) && e.index != KNOB_MAIN);
+    if (stirs && locked && sleepShown) robotPoke(lockRobot);
     switch (e.type) {
         case INPUT_KEY_DOWN:
             Serial.printf("input: key %d down\n", e.index + 1);
@@ -1680,7 +1757,7 @@ static void handleEvent(const InputEvent &e) {
                 lastClick = t;
                 clicks += e.delta;
                 if (abs(clicks) >= KNOB4_CLICKS_PER_STEP) {
-                    mainTurn(clicks > 0 ? 1 : -1);
+                    mainTurn((clicks > 0 ? 1 : -1) * KNOB4_DIRECTION);
                     clicks = 0;
                 }
             } else {
@@ -1746,6 +1823,11 @@ static void pollSerial() {
             case 'g': robotDebug(lockRobot, millis()); break;
             case 'k': hidTestF13(); break;
             case 'x': hidTestCtrl(); break;
+            case 'n':   // pretend it's night, to test sleep mode in the daytime
+                forceNight = !forceNight;
+                Serial.printf("robot: night %s\n", forceNight ? "forced on" : "back to the clock");
+                if (locked) rebuild();
+                break;
             case 'b':   // show the next robot expression now (on the lock screen)
                 if (!locked) lockScreen();
                 robotTest = (robotTest + 1) % RB_COUNT;
@@ -1859,8 +1941,26 @@ void appUpdate() {
         logState("timer done");
     }
 
-    // Robot face: appears on the lock screen now and then, then hands back to the clock
-    if (locked && !robotShowing && nextRobotAt && now >= nextRobotAt) {
+    // Night sleep: switch the lock screen when night starts or ends, and unlock once awake
+    if (locked && sleepShown && lockRobot && robotDone(lockRobot, now)) {
+        locked = false;
+        robotShowing = false;
+        rebuild();
+        logState("awake: unlock");
+    } else if (locked && !controlsUp && !timerAlert && !(lockRobot && robotWaking(lockRobot))) {
+        static uint32_t lastNightCheck = 0;
+        if (now - lastNightCheck > 1000) {
+            lastNightCheck = now;
+            if (nightNow() != sleepShown) {
+                robotShowing = false;
+                rebuild();
+                Serial.printf("robot: %s\n", sleepShown ? "night: falling asleep" : "morning: back to the clock");
+            }
+        }
+    }
+
+    // Robot face: appears on the lock screen now and then, then hands back to the clock (not at night)
+    if (locked && !sleepShown && !robotShowing && nextRobotAt && now >= nextRobotAt) {
         robotExpr = pickRobotExpr();
         robotShowing = true;
         rebuild();

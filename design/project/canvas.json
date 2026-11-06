@@ -366,6 +366,48 @@
    "w": 480,
    "h": 320,
    "title": "Settings: robot face"
+  },
+  "SleepDoze.dc.html": {
+   "x": 0,
+   "y": 6880,
+   "w": 480,
+   "h": 320,
+   "title": "Night: dozing off"
+  },
+  "SleepAsleep.dc.html": {
+   "x": 560,
+   "y": 6880,
+   "w": 480,
+   "h": 320,
+   "title": "Night: asleep (dimmed)"
+  },
+  "SleepStir.dc.html": {
+   "x": 1120,
+   "y": 6880,
+   "w": 480,
+   "h": 320,
+   "title": "Night: stirs when a key is pressed"
+  },
+  "SleepWake.dc.html": {
+   "x": 1680,
+   "y": 6880,
+   "w": 480,
+   "h": 320,
+   "title": "Night: waking up (Knob 4)"
+  },
+  "SettingsSleep.dc.html": {
+   "x": 2240,
+   "y": 6880,
+   "w": 480,
+   "h": 320,
+   "title": "Settings: night sleep row"
+  },
+  "SleepPick.dc.html": {
+   "x": 2800,
+   "y": 6880,
+   "w": 480,
+   "h": 320,
+   "title": "Settings: night hours"
   }
  },
  "order": [
@@ -419,7 +461,13 @@
   "RobotHappy.dc.html",
   "RobotSleepy.dc.html",
   "RobotFaces.dc.html",
-  "RobotPick.dc.html"
+  "RobotPick.dc.html",
+  "SleepDoze.dc.html",
+  "SleepAsleep.dc.html",
+  "SleepStir.dc.html",
+  "SleepWake.dc.html",
+  "SettingsSleep.dc.html",
+  "SleepPick.dc.html"
  ],
  "notes": {
   "pages": {
@@ -470,6 +518,13 @@
    "text": "Robot face",
    "kind": "title1",
    "maxW": 2160
+  },
+  "sleep": {
+   "x": 0,
+   "y": 6640,
+   "text": "Night sleep",
+   "kind": "title1",
+   "maxW": 3280
   }
  },
  "designSystems": []
