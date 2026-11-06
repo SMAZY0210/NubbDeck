@@ -97,11 +97,15 @@ static void timerText(char *buf, size_t n) {
 static const char *phaseName(TimerPhase p) { return p == PH_FOCUS ? "Focus" : p == PH_SHORT ? "Short break" : "Long break"; }
 
 // ---- Robot face on the lock screen ----
-static const uint32_t ROBOT_SHOW_MS = 9000;
-static const char *ROBOT_CHOICES[] = {"Often", "Sometimes", "Rarely", "Off"};
-static const char *ROBOT_CHOICE_HINTS[] = {"about every 2 min", "about every 5 min", "about every 15 min", ""};
-static const uint32_t ROBOT_EVERY_MS[] = {120000, 300000, 900000, 0};
-static int robotFreq = 1;
+static const uint32_t ROBOT_SHOW_MS = 9000, ROBOT_SHOW_SHORT_MS = 6000;
+static const char *ROBOT_CHOICES[] = {"Very often", "Often", "Sometimes", "Rarely", "Off"};
+static const char *ROBOT_CHOICE_HINTS[] = {"a few times a minute", "about every 2 min", "about every 5 min", "about every 15 min", ""};
+// Random gap after a face closes, between these two (0 = never)
+static const uint32_t ROBOT_GAP_MIN_MS[] = {6000, 84000, 210000, 630000, 0};
+static const uint32_t ROBOT_GAP_MAX_MS[] = {20000, 156000, 390000, 1170000, 0};
+static const int ROBOT_VERY_OFTEN = 0;
+static int robotFreq = 2;   // Sometimes
+static uint32_t robotShowMs();
 static Robot *lockRobot = nullptr, *alertRobot = nullptr;
 static bool robotShowing = false;
 static RobotExpr robotExpr = RB_NEUTRAL;
@@ -795,7 +799,7 @@ static const char *MONTH_NAMES[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "J
 static void buildRobotLock() {
     const ThemeColors &th = theme();
     lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
-    lockRobot = robotCreate(scr, robotExpr, 0, 30, 1.0f, th.accent, 0x000000, ROBOT_SHOW_MS);
+    lockRobot = robotCreate(scr, robotExpr, 0, 30, 1.0f, th.accent, 0x000000, robotShowMs());
     char hm[8], line[64];
     bool pm;
     struct tm t;
@@ -1104,10 +1108,13 @@ static void showControls() {
 // ---- Timer flow ----
 
 static void scheduleRobot(uint32_t now) {
-    uint32_t every = ROBOT_EVERY_MS[robotFreq];
-    nextRobotAt = every ? now + every * 7 / 10 + random(every * 6 / 10) : 0;   // 70 to 130% of the interval
-    if (nextRobotAt == 0 && every) nextRobotAt = 1;
+    uint32_t lo = ROBOT_GAP_MIN_MS[robotFreq], hi = ROBOT_GAP_MAX_MS[robotFreq];
+    nextRobotAt = hi ? now + lo + random(hi - lo + 1) : 0;
+    if (nextRobotAt == 0 && hi) nextRobotAt = 1;   // 0 means "none scheduled"
 }
+
+// Faces are shorter when they come a few times a minute
+static uint32_t robotShowMs() { return robotFreq == ROBOT_VERY_OFTEN ? ROBOT_SHOW_SHORT_MS : ROBOT_SHOW_MS; }
 
 static void lockScreen() {
     locked = true;
@@ -1246,7 +1253,7 @@ static void savePrefs() {
     p.putString("country", regionCountry(regionCountryIdx).name);
     p.putString("city", city().name);
     p.putBool("fahrenheit", useFahrenheit);
-    p.putInt("robot", robotFreq);
+    p.putInt("robotFreq", robotFreq);
     p.putInt("focusMin", focusMin);
     p.putInt("breakMin", breakMin);
     p.end();
@@ -1260,7 +1267,9 @@ static void loadPrefs() {
     String country = p.getString("country", REGION_DEFAULT_COUNTRY);
     String cityName = p.getString("city", REGION_DEFAULT_CITY);
     useFahrenheit = p.getBool("fahrenheit", false);
-    robotFreq = constrain(p.getInt("robot", 1), 0, COUNT(ROBOT_CHOICES) - 1);
+    // "robot" was the old setting, from before Very often was added at the top of the list
+    int oldFreq = p.getInt("robot", -1);
+    robotFreq = constrain(p.getInt("robotFreq", oldFreq >= 0 ? oldFreq + 1 : 2), 0, COUNT(ROBOT_CHOICES) - 1);
     focusMin = p.getInt("focusMin", 25);
     breakMin = p.getInt("breakMin", 5);
     p.end();

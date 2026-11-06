@@ -505,7 +505,7 @@ done_overlay = home + card(40, 50, 400, 220, f'<div style="height: 100%; box-siz
                            f'<div style="height: 44px; width: 100%; border-radius: 8px; background: {OK}; display: flex; align-items: center; justify-content: center; gap: 8px">{icon("coffee", 22, BG)}{t("Press to start break", 20, BG)}</div>'
                            f'{t("Hold Knob 4 to skip", 14, MUTED)}</div>', f"border: 3px solid {OK}")
 
-robot_pick = status("Robot face", 4) + pickrows([("Often", "about every 2 min"), ("Sometimes", "about every 5 min"), ("Rarely", "about every 15 min"), ("Off", "")], 1, check=1)
+robot_pick = status("Robot face", 4) + pickrows([("Very often", "a few times a minute"), ("Often", "about every 2 min"), ("Sometimes", "about every 5 min"), ("Rarely", "about every 15 min"), ("Off", "")], 0, check=1)
 
 # ---- Theme previews ----
 THEMES = {
