@@ -11,10 +11,14 @@ extern "C" {
 #define WX_ICON_COUNT 9
 
 typedef struct {
-    const lv_image_dsc_t *main56, *acc56, *main40, *acc40;
+    const lv_image_dsc_t *main56, *acc56, *main40, *acc40, *main32, *acc32;
 } wx_icon_t;
 
 extern const wx_icon_t WX_ICONS[WX_ICON_COUNT];
+
+// Forecast extras, 24 px, one layer: tint with the muted text colour
+enum { FC_SUNRISE, FC_SUNSET, FC_LEAF, FC_ICON_COUNT };
+extern const lv_image_dsc_t *const FC_ICONS[FC_ICON_COUNT];
 
 #ifdef __cplusplus
 }

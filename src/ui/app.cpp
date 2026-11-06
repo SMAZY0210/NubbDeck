@@ -34,7 +34,7 @@ static const uint32_t SUN_COLOR = 0xF2B544, WATER_COLOR = 0x2E9BE8;
 // ---- State ----
 
 enum Page { PAGE_HOME, PAGE_MONITOR, PAGE_SOUNDS, PAGE_TIMER, PAGE_SETTINGS, PAGE_COUNT };
-enum Mode { MODE_NONE, MODE_HIGHLIGHT, MODE_FOCUS, MODE_LIST, MODE_WIFI, MODE_KEYS, MODE_PAIR };
+enum Mode { MODE_NONE, MODE_HIGHLIGHT, MODE_FOCUS, MODE_LIST, MODE_WIFI, MODE_KEYS, MODE_PAIR, MODE_FORECAST };
 enum ListKind { LIST_THEME, LIST_CLOCK, LIST_COUNTRY, LIST_CITY, LIST_UNIT, LIST_FOCUS, LIST_BREAK, LIST_ROBOT, LIST_BLE, LIST_SLEEP };
 
 static const uint8_t KNOB_MAIN = 3;   // Knob 4 drives the display
@@ -46,6 +46,11 @@ static int sel = 0;
 static int listSel = 0;
 static int listCountry = 0;     // country whose cities the city list shows
 static bool locked = false;
+// Home: one Knob 4 press locks, two quick presses open the forecast. The first press waits
+// this long for a second one before locking.
+static const uint32_t DOUBLE_PRESS_MS = 350;
+static uint32_t pendingLockAt = 0;   // 0 = no press waiting
+static bool forecastDays = false;    // forecast view: false = next hours, true = next days
 static bool controlsUp = false;
 static uint32_t lastInput = 0;
 static int clockAfterMin = CLOCK_AFTER_DEFAULT_MIN;
@@ -251,12 +256,14 @@ static lv_obj_t *tinted(lv_obj_t *parent, const lv_image_dsc_t *img, uint32_t co
     return o;
 }
 
-static void weatherIcon(lv_obj_t *parent, WeatherKind k, bool large, int x, int y) {
+static void weatherIconAt(lv_obj_t *parent, WeatherKind k, int size, int x, int y) {
     const wx_icon_t &ic = WX_ICONS[k];
     uint32_t acc = (k == WX_SUNNY || k == WX_PARTLY || k == WX_STORM) ? SUN_COLOR : WATER_COLOR;
-    tinted(parent, large ? ic.main56 : ic.main40, theme().ink, x, y);
-    tinted(parent, large ? ic.acc56 : ic.acc40, acc, x, y);
+    tinted(parent, size >= 56 ? ic.main56 : size >= 40 ? ic.main40 : ic.main32, theme().ink, x, y);
+    tinted(parent, size >= 56 ? ic.acc56 : size >= 40 ? ic.acc40 : ic.acc32, acc, x, y);
 }
+
+static void weatherIcon(lv_obj_t *parent, WeatherKind k, bool large, int x, int y) { weatherIconAt(parent, k, large ? 56 : 40, x, y); }
 
 static void setArc(lv_obj_t *a, int value, lv_color_t color) {
     if (!a) return;
@@ -349,13 +356,21 @@ static void timerPill(lv_obj_t *parent, const lv_font_t *font, int h) {
     wTimerPillText = text(wTimerPill, font, theme().ink, LV_ALIGN_LEFT_MID, 26, 0, "");
 }
 
-static void statusBar(const char *title, bool showClock) {
+// sub: a muted word after the title. dots/activeDot: draw these dots instead of the page dots.
+static void statusBar(const char *title, bool showClock, const char *sub = nullptr, int dots = 0, int activeDot = 0) {
     const ThemeColors &th = theme();
     lv_obj_t *t = text(scr, F20, th.ink, LV_ALIGN_TOP_LEFT, 8, 6, title);
     lv_obj_update_layout(t);
     int x = 8 + lv_obj_get_width(t) + 12;
-    for (int i = 0; i < PAGE_COUNT; i++) {
-        box(scr, x + i * 12, 12, 8, 8, pageInSlot(i) == page ? th.accent : th.line, 4);
+    if (sub) {
+        lv_obj_t *st = text(scr, F14, th.muted, LV_ALIGN_TOP_LEFT, x - 4, 10, sub);
+        lv_obj_update_layout(st);
+        x += lv_obj_get_width(st) + 6;
+    }
+    if (dots > 0) {
+        for (int i = 0; i < dots; i++) box(scr, x + i * 12, 12, 8, 8, i == activeDot ? th.accent : th.line, 4);
+    } else {
+        for (int i = 0; i < PAGE_COUNT; i++) box(scr, x + i * 12, 12, 8, 8, pageInSlot(i) == page ? th.accent : th.line, 4);
     }
     char buf[24];
     batteryText(buf, sizeof(buf));
@@ -411,6 +426,129 @@ static void buildHome() {
     statCard(165, "GPU", wGpuVal, wGpuSub, wGpuBar);
     statCard(323, "RAM", wRamVal, dummy, wRamBar);
     wRamText = dummy;
+}
+
+// ---- Forecast (Home, two quick Knob 4 presses) ----
+
+static void hourText(char *buf, size_t n, int h) { snprintf(buf, n, "%d %s", h % 12 == 0 ? 12 : h % 12, h >= 12 ? "PM" : "AM"); }
+
+static void minutesText(char *buf, size_t n, int m) {
+    if (m < 0) { snprintf(buf, n, "--"); return; }
+    int h = m / 60;
+    snprintf(buf, n, "%d:%02d %s", h % 12 == 0 ? 12 : h % 12, m % 60, h >= 12 ? "PM" : "AM");
+}
+
+static const char *SHORT_DAYS[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+
+static lv_obj_t *fcChip(int x, int icon, const char *label, const char *value, uint32_t dot) {
+    const ThemeColors &th = theme();
+    lv_obj_t *c = card(scr, x, 264, 149, 48);
+    tinted(c, FC_ICONS[icon], th.muted, 10, 12);
+    text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 42, 6, label);
+    lv_obj_t *v = text(c, F14, th.ink, LV_ALIGN_TOP_LEFT, 42, 25, value);
+    if (dot) {
+        lv_obj_update_layout(v);
+        box(c, 42 + lv_obj_get_width(v) + 6, 30, 8, 8, dot, 4);
+    }
+    return c;
+}
+
+static void buildForecast() {
+    const ThemeColors &th = theme();
+    statusBar("Forecast", true, city().name, 2, forecastDays ? 1 : 0);
+    WeatherData w = weatherGet();
+    char buf[48];
+    if (!w.valid) {
+        text(scr, F40, th.muted, LV_ALIGN_TOP_MID, 0, 100, LV_SYMBOL_WIFI);
+        text(scr, F20, th.ink, LV_ALIGN_TOP_MID, 0, 156, wifiConnected() ? "Getting the forecast" : "No forecast yet");
+        text(scr, F14, th.muted, LV_ALIGN_TOP_MID, 0, 186, wifiConnected() ? "It shows up in a few seconds" : "Connect to Wi-Fi in Settings");
+        text(scr, F14, th.muted, LV_ALIGN_BOTTOM_MID, 0, -12, "Press Knob 4 to go back");
+        return;
+    }
+    const char *deg = DEG;
+    // Now
+    weatherIconAt(scr, weatherKind(w.code, w.day), 56, 16, 44);
+    snprintf(buf, sizeof(buf), "%d%s", (int)lroundf(w.temp), deg);
+    text(scr, F40, th.ink, LV_ALIGN_TOP_LEFT, 84, 40, buf);
+    text(scr, F14, th.muted, LV_ALIGN_TOP_LEFT, 86, 90, weatherName(w.code, w.day));
+    snprintf(buf, sizeof(buf), "High %d%s  Low %d%s", (int)lroundf(w.hi), deg, (int)lroundf(w.lo), deg);
+    text(scr, F20, th.ink, LV_ALIGN_TOP_RIGHT, -16, 50, buf);
+    if (w.rainToday >= 0) snprintf(buf, sizeof(buf), "Feels like %d%s   Rain %d%%", (int)lroundf(w.feels), deg, w.rainToday);
+    else snprintf(buf, sizeof(buf), "Feels like %d%s", (int)lroundf(w.feels), deg);
+    text(scr, F14, th.muted, LV_ALIGN_TOP_RIGHT, -16, 78, buf);
+
+    // Next hours or next days
+    lv_obj_t *c = card(scr, 8, 116, 464, 140);
+    text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 8, forecastDays ? "Next days" : "Next hours");
+    if (!wifiConnected()) {
+        if (w.fetchedAt) {
+            struct tm t;
+            localtime_r(&w.fetchedAt, &t);
+            char hm[12];
+            minutesText(hm, sizeof(hm), t.tm_hour * 60 + t.tm_min);
+            snprintf(buf, sizeof(buf), "Updated %s, no Wi-Fi", hm);
+        } else {
+            snprintf(buf, sizeof(buf), "No Wi-Fi");
+        }
+        text(c, F14, th.high, LV_ALIGN_TOP_RIGHT, -10, 8, buf);
+    } else {
+        text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -10, 8, forecastDays ? "Turn Knob 4 for hours" : "Turn Knob 4 for days");
+    }
+    const int colW = 444 / FORECAST_N;
+    for (int i = 0; i < FORECAST_N; i++) {
+        int cx = 10 + i * colW;   // column left edge, inside the card
+        const char *label;
+        char lb[12], val[24];
+        int code, rain;
+        bool day = true;
+        if (forecastDays) {
+            const ForecastDay &d = w.days[i];
+            if (d.wday < 0) continue;
+            label = i == 0 ? "Today" : SHORT_DAYS[d.wday];
+            code = d.code;
+            rain = d.rain;
+            snprintf(val, sizeof(val), "%d%s %d%s", (int)lroundf(d.hi), deg, (int)lroundf(d.lo), deg);
+        } else {
+            const ForecastHour &h = w.hours[i];
+            if (h.hour < 0) continue;
+            hourText(lb, sizeof(lb), h.hour);
+            label = i == 0 ? "Now" : lb;
+            code = h.code;
+            day = h.day;
+            rain = h.rain;
+            snprintf(val, sizeof(val), "%d%s", (int)lroundf(h.temp), deg);
+        }
+        lv_obj_t *col_ = lv_obj_create(c);
+        lv_obj_remove_style_all(col_);
+        lv_obj_set_size(col_, colW, 112);
+        lv_obj_set_pos(col_, cx, 26);
+        text(col_, F14, th.muted, LV_ALIGN_TOP_MID, 0, 0, label);
+        weatherIconAt(col_, weatherKind(code, day), 32, (colW - 32) / 2, 20);
+        text(col_, forecastDays ? F14 : F20, th.ink, LV_ALIGN_TOP_MID, 0, forecastDays ? 58 : 55, val);
+        if (rain >= 0) {
+            snprintf(val, sizeof(val), "%d%%", rain);
+            text(col_, F14, rain > 0 ? WATER_COLOR : th.muted, LV_ALIGN_TOP_MID, 0, 82, val);
+        }
+    }
+
+    // Sun and air
+    char sr[12], ss[12];
+    minutesText(sr, sizeof(sr), w.sunrise);
+    minutesText(ss, sizeof(ss), w.sunset);
+    fcChip(8, FC_SUNRISE, "Sunrise", sr, 0);
+    fcChip(165, FC_SUNSET, "Sunset", ss, 0);
+    if (w.aqi >= 0) snprintf(buf, sizeof(buf), "Air %d", w.aqi);
+    else snprintf(buf, sizeof(buf), "Air --");
+    lv_obj_t *air = card(scr, 322, 264, 150, 48);
+    tinted(air, FC_ICONS[FC_LEAF], th.muted, 10, 12);
+    lv_obj_t *v = text(air, F14, th.ink, LV_ALIGN_TOP_LEFT, 42, 6, buf);
+    if (w.aqi >= 0) {
+        lv_obj_update_layout(v);
+        box(air, 42 + lv_obj_get_width(v) + 6, 11, 8, 8, aqiColor(w.aqi), 4);
+    }
+    lv_obj_t *an = text(air, F14, th.muted, LV_ALIGN_TOP_LEFT, 42, 25, aqiName(w.aqi));
+    lv_label_set_long_mode(an, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(an, 100);
 }
 
 static void gaugeCard(int x, const char *name, bool hl, lv_obj_t *&a, lv_obj_t *&val, lv_obj_t *&sub) {
@@ -1063,7 +1201,10 @@ static void rebuild() {
         buildLock();
     } else {
         switch (page) {
-            case PAGE_HOME: buildHome(); break;
+            case PAGE_HOME:
+                if (mode == MODE_FORECAST) buildForecast();
+                else buildHome();
+                break;
             case PAGE_MONITOR:
                 if (mode == MODE_FOCUS) buildMonitorFocus();
                 else buildMonitor();
@@ -1316,6 +1457,8 @@ static uint32_t robotShowMs() { return robotFreq == ROBOT_VERY_OFTEN ? ROBOT_SHO
 
 static void lockScreen() {
     locked = true;
+    pendingLockAt = 0;
+    if (mode == MODE_FORECAST) mode = MODE_NONE;   // unlocking goes back to Home
     robotShowing = false;
     closeOverlay();
     scheduleRobot(millis());
@@ -1420,6 +1563,7 @@ static const char *modeName() {
         case MODE_WIFI: return "wifi";
         case MODE_KEYS: return "keys";
         case MODE_PAIR: return "pair";
+        case MODE_FORECAST: return forecastDays ? "forecast-days" : "forecast-hours";
         default: return "none";
     }
 }
@@ -1512,6 +1656,10 @@ static void mainTurn(int delta) {
             listSel = wrap(listSel + delta, listCount());
             rebuild();
             break;
+        case MODE_FORECAST:   // two views, so either direction switches
+            forecastDays = !forecastDays;
+            rebuild();
+            break;
         default:
             break;
     }
@@ -1544,7 +1692,16 @@ static void mainPress() {
     switch (mode) {
         case MODE_NONE:
             if (page == PAGE_HOME) {
-                lockScreen();
+                if (pendingLockAt) {   // second quick press: the forecast instead of the clock
+                    pendingLockAt = 0;
+                    mode = MODE_FORECAST;
+                    forecastDays = false;
+                } else {               // appUpdate locks if no second press comes
+                    pendingLockAt = millis() + DOUBLE_PRESS_MS;
+                    if (!pendingLockAt) pendingLockAt = 1;
+                    logState("press: waiting for a second press");
+                    return;
+                }
             } else {
                 mode = MODE_HIGHLIGHT;
                 sel = 0;
@@ -1686,6 +1843,9 @@ static void mainPress() {
         }
         case MODE_WIFI:
             break;   // the phone does the work; hold closes
+        case MODE_FORECAST:
+            mode = MODE_NONE;
+            break;
     }
     rebuild();
     logState("press");
@@ -1725,10 +1885,12 @@ static void mainHold() {
             rebuild();
             break;
         case MODE_HIGHLIGHT:
+        case MODE_FORECAST:
             mode = MODE_NONE;
             rebuild();
             break;
         case MODE_NONE:
+            pendingLockAt = 0;   // holding isn't a press: don't lock behind the controls
             showControls();
             break;
     }
@@ -1818,6 +1980,15 @@ static void pollSerial() {
             case 'i': lastInput = millis() - 60UL * 60UL * 1000UL; break;   // pretend idle for an hour
             case 's': logState("status"); break;
             case 'w': logNet("status"); break;
+            case 'o': {   // the forecast data, as the forecast screen sees it
+                WeatherData w = weatherGet();
+                Serial.printf("forecast: valid=%d now=%.1f feels=%.1f hi=%.0f lo=%.0f rain=%d sun=%d-%d aqi=%d fetched=%ld\n", w.valid, w.temp, w.feels,
+                              w.hi, w.lo, w.rainToday, w.sunrise, w.sunset, w.aqi, (long)w.fetchedAt);
+                for (int i = 0; i < FORECAST_N; i++)
+                    Serial.printf("forecast: hour %d: %dh code %d %.1f rain %d | day wday %d code %d %.0f/%.0f rain %d\n", i, w.hours[i].hour, w.hours[i].code,
+                                  w.hours[i].temp, w.hours[i].rain, w.days[i].wday, w.days[i].code, w.days[i].hi, w.days[i].lo, w.days[i].rain);
+                break;
+            }
             case 't': Serial.printf("ui: date label = \"%s\"\n", wDate ? lv_label_get_text(wDate) : "(not on Home)"); break;
             case 'c': touchCalibrate(); rebuild(); break;
             case 'f':   // fast-forward: the running phase ends in 3 s
@@ -1878,6 +2049,14 @@ void appUpdate() {
     while (inputPoll(e)) handleEvent(e);
 
     uint32_t now = millis();
+    if (pendingLockAt && (int32_t)(now - pendingLockAt) >= 0) {
+        pendingLockAt = 0;
+        if (!locked && !controlsUp && !timerAlert && page == PAGE_HOME && mode == MODE_NONE) {
+            lockScreen();
+            rebuild();
+            logState("press");
+        }
+    }
     if (overlay && now > overlayUntil) closeOverlay();
     if (playing >= 0 && (now - playStart) / 1000.0f >= SOUND_SECONDS[playing]) {
         playing = -1;
