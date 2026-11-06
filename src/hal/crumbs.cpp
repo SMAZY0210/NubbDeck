@@ -15,7 +15,8 @@ static char report[400];
 
 static const char *NAMES[] = {"?", "loop", "serial", "wifi", "keysweb", "ble", "input", "timers", "robot tick", "refresh",
                               "stats", "lvgl", "lvgl done", "rebuild", "rebuild done", "overlay", "toast", "alert", "calendar",
-                              "weather ui", "night", "robot face", "battery", "ble change", "world", "event"};
+                              "weather ui", "night", "robot face", "battery", "ble change", "world", "event", "net time", "net log",
+                              "portal", "keys saved"};
 
 void crumb(uint8_t id) {
     uint32_t p = pos;

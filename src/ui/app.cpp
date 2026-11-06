@@ -5,6 +5,8 @@
 #include <WiFi.h>
 #include <sys/time.h>
 #include <time.h>
+#include <lwip/apps/sntp.h>
+#include <lwip/tcpip.h>
 #include "app_config.h"
 #include "pins.h"
 #include "theme.h"
@@ -391,10 +393,27 @@ static void setText(lv_obj_t *l, lv_color_t color, const char *fmt, float v) {
 
 static const City &city() { return regionCountry(regionCountryIdx).cities[regionCityIdx]; }
 
+// Internet time. The SNTP client keeps the clock in UTC and resyncs by itself, so it is started
+// once and never restarted; a region change only switches the time zone. It is started on
+// lwIP's own thread: calling sntp_init/sntp_stop from the main loop (as configTzTime does) races
+// that thread over lwIP's timer list and could leave the loop spinning there for good.
+static void sntpStartOnLwip(void *) {
+    if (sntp_enabled()) return;
+    sntp_setoperatingmode(SNTP_OPMODE_POLL);
+    sntp_setservername(0, (char *)"pool.ntp.org");
+    sntp_setservername(1, (char *)"time.google.com");
+    sntp_init();
+}
+
+static void startInternetTime() {
+    static bool asked = false;
+    if (asked) return;
+    asked = tcpip_callback(sntpStartOnLwip, nullptr) == ERR_OK;
+}
+
 static void applyRegion() {
     setenv("TZ", city().tz, 1);
     tzset();
-    if (wifiConnected()) configTzTime(city().tz, "pool.ntp.org", "time.google.com");
     weatherSetLocation(city().lat, city().lon, useFahrenheit);
 }
 
@@ -2749,15 +2768,18 @@ void appUpdate() {
     if (connected != wasConnected) {
         wasConnected = connected;
         if (connected) {
-            configTzTime(city().tz, "pool.ntp.org", "time.google.com");
+            crumb(CR_NET_TIME);
+            startInternetTime();
             weatherRefresh();
             calRefresh();
         }
+        crumb(CR_NET_LOG);
         logNet(connected ? "wifi up" : "wifi down");
         if (!controlsUp) rebuild();
     }
 
     // Setup page progress on the Wi-Fi screen; close it a moment after a successful join
+    crumb(CR_PORTAL);
     PortalState ps = wifiPortalState();
     if (ps != shownPortal) {
         shownPortal = ps;
@@ -2774,6 +2796,7 @@ void appUpdate() {
     }
 
     // A key was saved from the phone: say so on the Keys screen
+    crumb(CR_KEYS_SAVED);
     if (keysWebChanges() != shownKeyChanges) {
         shownKeyChanges = keysWebChanges();
         int changed = 0, which = -1;
