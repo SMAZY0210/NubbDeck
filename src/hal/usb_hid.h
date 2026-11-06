@@ -18,3 +18,6 @@ void hidKnobTurn(int knob, int delta); // knobs 0..2 (Knob 4 drives the screen)
 void hidKnobPress(int knob);
 const char *hidKnobName(int knob);
 const char *hidKnobIcon(int knob);
+// Test taps that do nothing visible: F13 (no normal keyboard has it), and Ctrl alone
+void hidTestF13();
+void hidTestCtrl();

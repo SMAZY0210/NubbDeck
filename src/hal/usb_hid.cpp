@@ -60,9 +60,16 @@ static void tapMedia(uint16_t code) {
     media.release();
 }
 
+// The library's press() turns a modifier into "key 0" and sends nothing, so a modifier on its
+// own (Ctrl held for zoom) never reached the PC. pressRaw() with the HID modifier code (0xE0+)
+// sends it straight away, the way a real keyboard reports Ctrl going down before C.
+static void pressModifier(uint8_t m) {
+    if (m >= KEY_LEFT_CTRL && m <= 0x87) keyboard.pressRaw(0xE0 + (m - KEY_LEFT_CTRL));
+}
+
 static void tapShortcut(const Action &a) {
     for (uint8_t m : a.mods) {
-        if (m) keyboard.press(m);
+        if (m) pressModifier(m);
     }
     keyboard.press((uint8_t)a.code);
     delay(8);
@@ -87,7 +94,7 @@ void hidKnobTurn(int k, int delta) {
             mouse.move(0, 0, (int8_t)constrain(-delta, -127, 127));
             break;
         case 2:   // zoom: Ctrl + wheel
-            keyboard.press(KEY_LEFT_CTRL);
+            pressModifier(KEY_LEFT_CTRL);
             delay(4);
             mouse.move(0, 0, (int8_t)constrain(delta, -127, 127));
             delay(4);
@@ -96,12 +103,27 @@ void hidKnobTurn(int k, int delta) {
     }
 }
 
+void hidTestF13() {
+    size_t a = keyboard.press(KEY_F13);
+    delay(30);
+    keyboard.releaseAll();
+    Serial.printf("hid: test F13 sent (press returned %u, usb ready %d)\n", (unsigned)a, hidReady());
+}
+
+void hidTestCtrl() {
+    pressModifier(KEY_LEFT_CTRL);
+    size_t a = 1;
+    delay(30);
+    keyboard.releaseAll();
+    Serial.printf("hid: test Ctrl sent (press returned %u)\n", (unsigned)a);
+}
+
 void hidKnobPress(int k) {
     switch (k) {
         case 0: tapMedia(CONSUMER_CONTROL_MUTE); break;
         case 1: mouse.click(MOUSE_MIDDLE); break;
         case 2: {   // reset zoom: Ctrl+0
-            keyboard.press(KEY_LEFT_CTRL);
+            pressModifier(KEY_LEFT_CTRL);
             keyboard.press('0');
             delay(8);
             keyboard.releaseAll();

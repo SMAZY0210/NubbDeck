@@ -1088,15 +1088,10 @@ static void showControls() {
     for (int i = 0; i < 14; i++) {
         int x = 8 + (i % 7) * (w + gapX), y = 192 + (i / 7) * (h + gapY);
         lv_obj_t *t = box(controlsLayer, x, y, w, h, th.surface);
-        if (page == PAGE_SOUNDS) {
-            lv_obj_t *n = text(t, F14, th.ink, LV_ALIGN_CENTER, 0, 0, SOUND_NAMES[i]);
-            lv_obj_set_style_text_letter_space(n, -1, 0);
-        } else {
-            const KeyAction &a = hidKeyAction(i);
-            text(t, F20, th.ink, LV_ALIGN_TOP_MID, 0, 8, a.icon);
-            lv_obj_t *n = text(t, F14, th.muted, LV_ALIGN_BOTTOM_MID, 0, -6, a.label);
-            lv_obj_set_style_text_letter_space(n, -1, 0);
-        }
+        const KeyAction &a = hidKeyAction(i);
+        text(t, F20, th.ink, LV_ALIGN_TOP_MID, 0, 8, a.icon);
+        lv_obj_t *n = text(t, F14, th.muted, LV_ALIGN_BOTTOM_MID, 0, -6, a.label);
+        lv_obj_set_style_text_letter_space(n, -1, 0);
     }
 }
 
@@ -1458,9 +1453,9 @@ static void handleEvent(const InputEvent &e) {
     switch (e.type) {
         case INPUT_KEY_DOWN:
             Serial.printf("input: key %d down\n", e.index + 1);
-            // On Sounds the keys play sounds; everywhere else (the clock too) they're shortcuts
-            if (!locked && page == PAGE_SOUNDS) startSound(e.index);
-            else hidKey(e.index);
+            // Keys are always shortcuts, on every page and on the clock. Sounds are played with
+            // Knob 4 on the Sounds page until the PC app can play them for real.
+            hidKey(e.index);
             break;
         case INPUT_KEY_UP:
             Serial.printf("input: key %d up\n", e.index + 1);
@@ -1541,6 +1536,8 @@ static void pollSerial() {
                 logState("timer fast-forward");
                 break;
             case 'g': robotDebug(lockRobot, millis()); break;
+            case 'k': hidTestF13(); break;
+            case 'x': hidTestCtrl(); break;
             case 'b':   // show the next robot expression now (on the lock screen)
                 if (!locked) lockScreen();
                 robotTest = (robotTest + 1) % RB_COUNT;
