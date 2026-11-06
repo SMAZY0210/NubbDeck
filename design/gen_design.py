@@ -545,30 +545,41 @@ SLEEP_ROWS = [("Clock after","5 min"),("Robot face","Sometimes"),("Night sleep",
 settings_sleep = status("Settings", 4) + setrows(SLEEP_ROWS, hl=2)
 sleep_pick = status("Night sleep", 4) + pickrows([("Off", ""), ("10 PM - 6 AM", ""), ("11 PM - 6 AM", ""), ("11 PM - 7 AM", ""), ("12 AM - 8 AM", "")], 2, check=2)
 
-# ---- Lock screen forecast (only on the lock screen) ----
-def lock_forecast(view):
-    top = (f'<div style="position: absolute; left: 16px; right: 16px; top: 10px; display: flex; justify-content: space-between; align-items: center">'
-           f'<div style="display: flex; flex-direction: column"><div style="display: flex; align-items: baseline; gap: 10px">{t("2:32", 96)}{t("PM", 28, MUTED)}</div>{t("Friday, 6 Nov 2026", 20)}</div>'
-           f'<div style="display: flex; flex-direction: column; align-items: flex-end; gap: 2px"><div style="display: flex; align-items: center; gap: 6px">{wicon("partly", 48)}{t("29°", 40)}</div>{t("Partly cloudy", 14, MUTED)}</div></div>')
+# ---- Forecast (double-press Knob 4 on Home; one press still locks) ----
+def forecast_view(view, offline=False):
+    dots = "".join(f'<span style="width: 8px; height: 8px; border-radius: 4px; background: {ACC if (k == 0) == (view == "hours") else LINE}; display: block"></span>' for k in range(2))
+    head = (f'<div style="position: absolute; left: 8px; top: 0; width: 464px; height: 32px; display: flex; align-items: center; gap: 8px">'
+            f'{t("Forecast", 20)}{t("Dhaka", 14, MUTED)}<div style="display: flex; gap: 4px; margin-left: 4px">{dots}</div><div style="flex: 1"></div>'
+            f'{t("2:32 PM", 14, MUTED)}{icon("wifi", 24, HIGH if offline else INK)}{battery(78, INK)}{t("78%", 14)}</div>')
+    now = (f'<div style="position: absolute; left: 16px; right: 16px; top: 38px; height: 72px; display: flex; align-items: center; gap: 12px">'
+           f'{wicon("partly", 64)}<div style="display: flex; flex-direction: column">{t("29°", 40)}{t("Partly cloudy", 14, MUTED)}</div><div style="flex: 1"></div>'
+           f'<div style="display: flex; flex-direction: column; align-items: flex-end; gap: 2px">{t("High 31°  Low 23°", 20)}{t("Feels like 33°  ·  Rain 40%", 14, MUTED)}</div></div>')
     if view == "hours":
-        cols = [("Now", "partly", "29°"), ("3 PM", "partly", "30°"), ("4 PM", "cloudy", "29°"), ("5 PM", "rain", "27°"), ("6 PM", "storm", "26°")]
+        cols = [("Now", "partly", "29°", "10%"), ("3 PM", "partly", "30°", "10%"), ("4 PM", "cloudy", "29°", "30%"), ("5 PM", "rain", "27°", "70%"), ("6 PM", "storm", "26°", "80%"), ("7 PM", "rain", "25°", "60%")]
         label = "Next hours"
     else:
-        cols = [("Today", "partly", "31° 23°"), ("Sat", "rain", "28° 22°"), ("Sun", "storm", "27° 22°"), ("Mon", "cloudy", "29° 23°"), ("Tue", "sunny", "31° 24°")]
+        cols = [("Today", "partly", "31° 23°", "40%"), ("Sat", "rain", "28° 22°", "80%"), ("Sun", "storm", "27° 22°", "90%"), ("Mon", "cloudy", "29° 23°", "30%"), ("Tue", "sunny", "31° 24°", "0%"), ("Wed", "sunny", "32° 24°", "0%")]
         label = "Next days"
-    cells = "".join(f'<div style="display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0">{t(a, 14, MUTED)}{wicon(i, 32)}{t(b, 20 if view == "hours" else 14)}</div>' for a, i, b in cols)
-    dots = "".join(f'<span style="width: 6px; height: 6px; border-radius: 3px; background: {ACC if (k == 0) == (view == "hours") else LINE}; display: block"></span>' for k in range(2))
-    strip = (f'<div style="position: absolute; left: 8px; right: 8px; top: 156px; height: 112px; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; background: #11151B; display: flex; flex-direction: column; gap: 4px">'
-             f'<div style="display: flex; justify-content: space-between; align-items: center">{t(label, 14, MUTED)}<div style="display: flex; gap: 4px">{dots}</div></div>'
-             f'<div style="flex: 1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: center">{cells}</div></div>')
-    air = (f'<div style="position: absolute; left: 0; right: 0; bottom: 14px; display: flex; justify-content: center; align-items: center; gap: 16px">'
-           f'<div style="display: flex; align-items: center; gap: 6px">{icon("sunrise", 20, MUTED)}{t("6:12 AM", 14, MUTED)}</div>'
-           f'<div style="display: flex; align-items: center; gap: 6px">{icon("sunset", 20, MUTED)}{t("5:16 PM", 14, MUTED)}</div>'
-           f'<div style="display: flex; align-items: center; gap: 6px">{icon("leaf", 20, MUTED)}<span style="width: 10px; height: 10px; border-radius: 5px; background: {HIGH}; display: block"></span>{t("Air 152, unhealthy", 14, MUTED)}</div></div>')
-    return top + strip + air
+    cells = "".join(f'<div style="display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0">{t(a, 14, MUTED)}{wicon(i, 32)}{t(b, 20 if view == "hours" else 14)}{t(r, 14, WATER_C if r != "0%" else MUTED)}</div>' for a, i, b, r in cols)
+    note = t("Updated 9:05 AM, no Wi-Fi", 14, HIGH) if offline else t("Turn Knob 4 for " + ("days" if view == "hours" else "hours"), 14, MUTED)
+    strip = card(8, 116, 464, 140, f'<div style="height: 100%; box-sizing: border-box; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px">'
+                 f'<div style="display: flex; justify-content: space-between; align-items: center">{t(label, 14, MUTED)}{note}</div>'
+                 f'<div style="flex: 1; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); align-items: center">{cells}</div></div>')
+    chip = lambda inner: f'<div style="flex: 1; height: 48px; box-sizing: border-box; padding: 0 10px; border-radius: 8px; background: {SURF}; display: flex; align-items: center; gap: 8px">{inner}</div>'
+    foot = (f'<div style="position: absolute; left: 8px; right: 8px; top: 264px; display: flex; gap: 8px">'
+            + chip(icon("sunrise", 24, MUTED) + f'<div style="display: flex; flex-direction: column">{t("Sunrise", 14, MUTED)}{t("6:12 AM", 14)}</div>')
+            + chip(icon("sunset", 24, MUTED) + f'<div style="display: flex; flex-direction: column">{t("Sunset", 14, MUTED)}{t("5:16 PM", 14)}</div>')
+            + chip(icon("leaf", 24, MUTED) + f'<div style="display: flex; flex-direction: column"><div style="display: flex; align-items: center; gap: 6px">{t("Air 152", 14)}<span style="width: 8px; height: 8px; border-radius: 4px; background: {HIGH}; display: block"></span></div>{t("Unhealthy", 14, MUTED)}</div>')
+            + '</div>')
+    return head + now + strip + foot
 
-lock_hours = lock_forecast("hours")
-lock_days = lock_forecast("days")
+fc_hours = forecast_view("hours")
+fc_days = forecast_view("days")
+fc_offline = forecast_view("hours", offline=True)
+# Home, just after the second press: the weather block lights up before the forecast opens
+fc_open = (status("Home", 0, clock=False).replace('<div style="flex: 1"></div>', '<div style="flex: 1"></div>' + status_pill("Opening forecast", ACC), 1)
+           + bigclock() + bigstat(8,"CPU","38%",OK,38,"62°C") + bigstat(165,"GPU","72%",WARN,72,"81°C") + bigstat(323,"RAM","58%",OK,58,"18.6 GB")
+           + f'<div style="position: absolute; left: 296px; top: 38px; width: 178px; height: 136px; box-sizing: border-box; border: 3px solid {ACC}; border-radius: 8px"></div>')
 
 # ---- Robot reactions ----
 react_battery = low_home + card(48, 52, 384, 216, f'<div style="height: 100%; padding: 8px 16px 16px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 4px">'
@@ -744,8 +755,10 @@ files = {
  "SleepWake.dc.html": ("Night: waking up (Knob 4)", 480, 320, sleep_wake),
  "SettingsSleep.dc.html": ("Settings: night sleep row", 480, 320, settings_sleep),
  "SleepPick.dc.html": ("Settings: night hours", 480, 320, sleep_pick),
- "LockHours.dc.html": ("Lock screen: forecast, next hours", 480, 320, lock_hours),
- "LockDays.dc.html": ("Lock screen: forecast, next days", 480, 320, lock_days),
+ "ForecastOpen.dc.html": ("Home: Knob 4 pressed twice", 480, 320, fc_open),
+ "ForecastHours.dc.html": ("Forecast: next hours", 480, 320, fc_hours),
+ "ForecastDays.dc.html": ("Forecast: next days (Knob 4 turned)", 480, 320, fc_days),
+ "ForecastOffline.dc.html": ("Forecast: no Wi-Fi, last saved", 480, 320, fc_offline),
  "ReactBattery.dc.html": ("Reaction: worried at low battery", 480, 320, react_battery),
  "ReactBluetooth.dc.html": ("Reaction: surprised, Bluetooth connected", 480, 320, react_bt),
  "ReactKnob.dc.html": ("Reaction: glancing at the knob", 480, 320, react_knob),
@@ -773,7 +786,7 @@ files = {
 os.makedirs(OUT, exist_ok=True)
 for fn, (ti, w, h, body) in files.items():
     with open(os.path.join(OUT, fn), "w", encoding="utf-8", newline="\n") as fh:
-        black = fn in ("Lock.dc.html", "LockTimer.dc.html", "RobotHappy.dc.html", "RobotSleepy.dc.html", "RobotFaces.dc.html", "SleepDoze.dc.html", "SleepAsleep.dc.html", "SleepStir.dc.html", "SleepWake.dc.html", "LockHours.dc.html", "LockDays.dc.html")
+        black = fn in ("Lock.dc.html", "LockTimer.dc.html", "RobotHappy.dc.html", "RobotSleepy.dc.html", "RobotFaces.dc.html", "SleepDoze.dc.html", "SleepAsleep.dc.html", "SleepStir.dc.html", "SleepWake.dc.html")
         fh.write(page(ti, w, h, body, bg=("#000000" if black else BG), fonts=(THEME_FONTS if fn == "ThemePicker.dc.html" else FONTS_DEFAULT)))
 for fn, (ti, body, b0, f0, fonts0, ink0) in theme_files.items():
     with open(os.path.join(OUT, fn), "w", encoding="utf-8", newline="\n") as fh:
@@ -801,7 +814,7 @@ for i, fn in enumerate(["RobotHappy", "RobotSleepy", "RobotFaces", "RobotPick"])
     boards[fn + ".dc.html"] = dict(x=i * 560, y=6180, w=480, h=320, title=files[fn + ".dc.html"][0])
 for i, fn in enumerate(["SleepDoze", "SleepAsleep", "SleepStir", "SleepWake", "SettingsSleep", "SleepPick"]):
     boards[fn + ".dc.html"] = dict(x=i * 560, y=6880, w=480, h=320, title=files[fn + ".dc.html"][0])
-rows_new = [("forecast", 7580, ["LockHours", "LockDays"]),
+rows_new = [("forecast", 7580, ["ForecastOpen", "ForecastHours", "ForecastDays", "ForecastOffline"]),
             ("reactions", 8280, ["ReactBattery", "ReactBluetooth", "ReactKnob", "ReactTimer"]),
             ("timers", 8980, ["TimerTabsPomodoro", "TimerTabsStopwatch", "TimerTabsCountdown", "TimerTabsWorld", "TimerTabsHighlight", "WorldPick"]),
             ("calendar", 9680, ["HomeCalendar", "HomeCalendarSoon", "HomeCalendarNone", "SettingsCalendar"])]
@@ -810,7 +823,7 @@ for _, y, names in rows_new:
         boards[fn + ".dc.html"] = dict(x=i * 560, y=y, w=480, h=320, title=files[fn + ".dc.html"][0])
 boards["PhoneCalendar.dc.html"] = dict(x=4 * 560, y=9680, w=390, h=844, title=files["PhoneCalendar.dc.html"][0])
 canvas = {"v": 3, "createdOnFiles": {"v": 1, "at": "2026-11-06T00:00:00Z"}, "title": "StreamdeckV2 UI Design", "launch": {"view": "canvas"}, "pages": [], "boards": boards, "order": list(boards),
- "notes": {"pages": {"x": 0, "y": 800, "text": "Lock screen and pages", "kind": "title1", "maxW": 2720}, "states": {"x": 0, "y": 1500, "text": "Shown only when needed", "kind": "title1", "maxW": 3280}, "highlight": {"x": 0, "y": 2200, "text": "Knob 4 highlighter and focus", "kind": "title1", "maxW": 3280}, "themes": {"x": 0, "y": 2900, "text": "Themes", "kind": "title1", "maxW": 3280}, "weather": {"x": 0, "y": 4040, "text": "Weather, region and Wi-Fi", "kind": "title1", "maxW": 4870}, "timer": {"x": 0, "y": 5240, "text": "Timer (Pomodoro)", "kind": "title1", "maxW": 3840}, "robot": {"x": 0, "y": 5940, "text": "Robot face", "kind": "title1", "maxW": 2160}, "sleep": {"x": 0, "y": 6640, "text": "Night sleep", "kind": "title1", "maxW": 3280}, "forecast": {"x": 0, "y": 7340, "text": "Forecast (lock screen only)", "kind": "title1", "maxW": 2160}, "reactions": {"x": 0, "y": 8040, "text": "Robot reactions", "kind": "title1", "maxW": 2160}, "timers": {"x": 0, "y": 8740, "text": "More timers", "kind": "title1", "maxW": 3280}, "calendar": {"x": 0, "y": 9440, "text": "Calendar", "kind": "title1", "maxW": 2630}}, "designSystems": []}
+ "notes": {"pages": {"x": 0, "y": 800, "text": "Lock screen and pages", "kind": "title1", "maxW": 2720}, "states": {"x": 0, "y": 1500, "text": "Shown only when needed", "kind": "title1", "maxW": 3280}, "highlight": {"x": 0, "y": 2200, "text": "Knob 4 highlighter and focus", "kind": "title1", "maxW": 3280}, "themes": {"x": 0, "y": 2900, "text": "Themes", "kind": "title1", "maxW": 3280}, "weather": {"x": 0, "y": 4040, "text": "Weather, region and Wi-Fi", "kind": "title1", "maxW": 4870}, "timer": {"x": 0, "y": 5240, "text": "Timer (Pomodoro)", "kind": "title1", "maxW": 3840}, "robot": {"x": 0, "y": 5940, "text": "Robot face", "kind": "title1", "maxW": 2160}, "sleep": {"x": 0, "y": 6640, "text": "Night sleep", "kind": "title1", "maxW": 3280}, "forecast": {"x": 0, "y": 7340, "text": "Forecast (Home, press Knob 4 twice; press once or hold to go back)", "kind": "title1", "maxW": 2160}, "reactions": {"x": 0, "y": 8040, "text": "Robot reactions", "kind": "title1", "maxW": 2160}, "timers": {"x": 0, "y": 8740, "text": "More timers", "kind": "title1", "maxW": 3280}, "calendar": {"x": 0, "y": 9440, "text": "Calendar", "kind": "title1", "maxW": 2630}}, "designSystems": []}
 with open(os.path.join(OUT, "canvas.json"), "w", encoding="utf-8", newline="\n") as fh:
     json.dump(canvas, fh, indent=1)
 print("wrote", len(files) + 1, "files")

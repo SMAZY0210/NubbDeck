@@ -409,19 +409,33 @@
    "h": 320,
    "title": "Settings: night hours"
   },
-  "LockHours.dc.html": {
+  "ForecastOpen.dc.html": {
    "x": 0,
    "y": 7580,
    "w": 480,
    "h": 320,
-   "title": "Lock screen: forecast, next hours"
+   "title": "Home: Knob 4 pressed twice"
   },
-  "LockDays.dc.html": {
+  "ForecastHours.dc.html": {
    "x": 560,
    "y": 7580,
    "w": 480,
    "h": 320,
-   "title": "Lock screen: forecast, next days"
+   "title": "Forecast: next hours"
+  },
+  "ForecastDays.dc.html": {
+   "x": 1120,
+   "y": 7580,
+   "w": 480,
+   "h": 320,
+   "title": "Forecast: next days (Knob 4 turned)"
+  },
+  "ForecastOffline.dc.html": {
+   "x": 1680,
+   "y": 7580,
+   "w": 480,
+   "h": 320,
+   "title": "Forecast: no Wi-Fi, last saved"
   },
   "ReactBattery.dc.html": {
    "x": 0,
@@ -587,8 +601,10 @@
   "SleepWake.dc.html",
   "SettingsSleep.dc.html",
   "SleepPick.dc.html",
-  "LockHours.dc.html",
-  "LockDays.dc.html",
+  "ForecastOpen.dc.html",
+  "ForecastHours.dc.html",
+  "ForecastDays.dc.html",
+  "ForecastOffline.dc.html",
   "ReactBattery.dc.html",
   "ReactBluetooth.dc.html",
   "ReactKnob.dc.html",
@@ -665,7 +681,7 @@
   "forecast": {
    "x": 0,
    "y": 7340,
-   "text": "Forecast (lock screen only)",
+   "text": "Forecast (Home, press Knob 4 twice; press once or hold to go back)",
    "kind": "title1",
    "maxW": 2160
   },
