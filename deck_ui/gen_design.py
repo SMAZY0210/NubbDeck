@@ -257,11 +257,19 @@ def lock_view(weather=True):
 
 lock = lock_view()
 
+# Home's usage cards: label and temperature, then the chip's name, then the percentage
+CHIP_NAMES = {"CPU": "Ryzen 7 7700", "GPU": "RTX 3060"}
+
 def bigstat(x, label, val, c, pct, sub, extra=None):
-    if extra is None and label == "GPU":
-        extra = "VRAM 1.9 / 12 GB"
-    ex = t(extra, 14, MUTED) if extra else ""
-    return card(x, 184, 149, 128, f'<div style="height: 100%; box-sizing: border-box; padding: 10px; display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between">{t(label, 14, MUTED)}{t(sub, 14, MUTED)}</div>{t(val, 40, c)}{ex}<div style="flex: 1"></div>{bar(pct, c, 6)}</div>')
+    if label == "RAM":   # no temperature: the amount in use takes the name's line
+        top_right, name = "", f"{sub.split()[0]} / 32 GB"
+    else:
+        top_right, name = sub, CHIP_NAMES.get(label, "")
+    vram = t("VRAM 1.9 / 12 GB", 14, MUTED) if label == "GPU" else ""
+    return card(x, 184, 149, 128, f'<div style="height: 100%; box-sizing: border-box; padding: 8px 10px; display: flex; flex-direction: column; gap: 0">'
+                f'<div style="display: flex; justify-content: space-between">{t(label, 14, MUTED)}{t(top_right, 14, MUTED)}</div>'
+                f'{t(name, 14, INK, "overflow: hidden; text-overflow: ellipsis")}{t(val, 40, c)}{vram}'
+                f'<div style="flex: 1"></div>{bar(pct, c, 6)}</div>')
 
 def weather_block(online=True):
     if not online:
