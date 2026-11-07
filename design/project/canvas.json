@@ -1,560 +1,765 @@
 {
  "v": 3,
- "createdOnFiles": {
-  "v": 1,
-  "at": "2026-11-06T00:00:00Z"
+ "attachments": {},
+ "boards": {
+  "CityPick.dc.html": {
+   "h": 320,
+   "title": "Region: choose city",
+   "w": 480,
+   "x": 2800,
+   "y": 4280
+  },
+  "Controls.dc.html": {
+   "h": 320,
+   "title": "Hold Knob 4: Home controls",
+   "w": 480,
+   "x": 0,
+   "y": 1740
+  },
+  "ControlsSounds.dc.html": {
+   "h": 320,
+   "title": "Hold Knob 4: Sounds controls",
+   "w": 480,
+   "x": 560,
+   "y": 1740
+  },
+  "CountdownPick.dc.html": {
+   "h": 320,
+   "title": "Countdown length",
+   "w": 480,
+   "x": 2240,
+   "y": 8980
+  },
+  "CountryPick.dc.html": {
+   "h": 320,
+   "title": "Region: choose country",
+   "w": 480,
+   "x": 2240,
+   "y": 4280
+  },
+  "ForecastDays.dc.html": {
+   "h": 320,
+   "title": "Forecast: next days (Knob 4 turned)",
+   "w": 480,
+   "x": 1120,
+   "y": 7580
+  },
+  "ForecastHours.dc.html": {
+   "h": 320,
+   "title": "Forecast: next hours",
+   "w": 480,
+   "x": 560,
+   "y": 7580
+  },
+  "ForecastOffline.dc.html": {
+   "h": 320,
+   "title": "Forecast: no Wi-Fi, last saved",
+   "w": 480,
+   "x": 1680,
+   "y": 7580
+  },
+  "ForecastOpen.dc.html": {
+   "h": 320,
+   "title": "Home: Knob 4 pressed twice",
+   "w": 480,
+   "x": 0,
+   "y": 7580
+  },
+  "Home.dc.html": {
+   "h": 320,
+   "title": "Home",
+   "w": 480,
+   "x": 560,
+   "y": 1040
+  },
+  "HomeCalendar.dc.html": {
+   "h": 320,
+   "title": "Home: next event",
+   "w": 480,
+   "x": 0,
+   "y": 9680
+  },
+  "HomeCalendarNone.dc.html": {
+   "h": 320,
+   "title": "Home: no more events today",
+   "w": 480,
+   "x": 1120,
+   "y": 9680
+  },
+  "HomeCalendarSoon.dc.html": {
+   "h": 320,
+   "title": "Home: event starting soon",
+   "w": 480,
+   "x": 560,
+   "y": 9680
+  },
+  "HomeCalendarUnlinked.dc.html": {
+   "h": 320,
+   "title": "Home: no calendar linked, usage cards stay",
+   "w": 480,
+   "x": 1680,
+   "y": 9680
+  },
+  "HomeNoWifi.dc.html": {
+   "h": 320,
+   "title": "Home: no Wi-Fi",
+   "w": 480,
+   "x": 560,
+   "y": 4280
+  },
+  "HomeTimer.dc.html": {
+   "h": 320,
+   "title": "Home: timer running",
+   "w": 480,
+   "x": 2800,
+   "y": 5480
+  },
+  "KnobTurn.dc.html": {
+   "h": 320,
+   "title": "Knob being turned",
+   "w": 480,
+   "x": 1120,
+   "y": 1740
+  },
+  "Lock.dc.html": {
+   "h": 320,
+   "title": "Lock screen",
+   "w": 480,
+   "x": 0,
+   "y": 1040
+  },
+  "LockNoWifi.dc.html": {
+   "h": 320,
+   "title": "Lock screen: no Wi-Fi",
+   "w": 480,
+   "x": 1120,
+   "y": 4280
+  },
+  "LockTimer.dc.html": {
+   "h": 320,
+   "title": "Lock screen: timer running",
+   "w": 480,
+   "x": 3360,
+   "y": 5480
+  },
+  "LowBattery.dc.html": {
+   "h": 320,
+   "title": "Low battery",
+   "w": 480,
+   "x": 2800,
+   "y": 1740
+  },
+  "Main.dc.html": {
+   "h": 693,
+   "title": "Device layout (true scale)",
+   "w": 1046,
+   "x": 0,
+   "y": 0
+  },
+  "Monitor.dc.html": {
+   "h": 320,
+   "title": "Monitor",
+   "w": 480,
+   "x": 1120,
+   "y": 1040
+  },
+  "MonitorFocus.dc.html": {
+   "h": 320,
+   "title": "Monitor: GPU focused",
+   "w": 480,
+   "x": 1680,
+   "y": 2440
+  },
+  "MonitorHighlight.dc.html": {
+   "h": 320,
+   "title": "Monitor: highlighter on",
+   "w": 480,
+   "x": 1120,
+   "y": 2440
+  },
+  "PageSwitch.dc.html": {
+   "h": 320,
+   "title": "Switching page",
+   "w": 480,
+   "x": 1680,
+   "y": 1740
+  },
+  "PcOffline.dc.html": {
+   "h": 320,
+   "title": "PC not connected",
+   "w": 480,
+   "x": 2240,
+   "y": 1740
+  },
+  "PhoneCalendar.dc.html": {
+   "h": 844,
+   "title": "Phone page: calendar link",
+   "w": 390,
+   "x": 2800,
+   "y": 9680
+  },
+  "PhoneSetup.dc.html": {
+   "h": 844,
+   "title": "Wi-Fi setup page on a phone",
+   "w": 390,
+   "x": 4480,
+   "y": 4280
+  },
+  "ReactBattery.dc.html": {
+   "h": 320,
+   "title": "Reaction: worried at low battery",
+   "w": 480,
+   "x": 0,
+   "y": 8280
+  },
+  "ReactBluetooth.dc.html": {
+   "h": 320,
+   "title": "Reaction: surprised, Bluetooth connected",
+   "w": 480,
+   "x": 560,
+   "y": 8280
+  },
+  "ReactKnob.dc.html": {
+   "h": 320,
+   "title": "Reaction: glancing at the knob",
+   "w": 480,
+   "x": 1120,
+   "y": 8280
+  },
+  "ReactTimer.dc.html": {
+   "h": 320,
+   "title": "Reaction: happy, session done",
+   "w": 480,
+   "x": 1680,
+   "y": 8280
+  },
+  "RobotFaces.dc.html": {
+   "h": 320,
+   "title": "Robot expressions",
+   "w": 480,
+   "x": 1120,
+   "y": 6180
+  },
+  "RobotHappy.dc.html": {
+   "h": 320,
+   "title": "Lock screen: robot face",
+   "w": 480,
+   "x": 0,
+   "y": 6180
+  },
+  "RobotPick.dc.html": {
+   "h": 320,
+   "title": "Settings: robot face",
+   "w": 480,
+   "x": 1680,
+   "y": 6180
+  },
+  "RobotSleepy.dc.html": {
+   "h": 320,
+   "title": "Lock screen: robot at night",
+   "w": 480,
+   "x": 560,
+   "y": 6180
+  },
+  "Settings.dc.html": {
+   "h": 320,
+   "title": "Settings",
+   "w": 480,
+   "x": 2240,
+   "y": 1040
+  },
+  "SettingsCalendar.dc.html": {
+   "h": 320,
+   "title": "Settings: calendar and world clocks",
+   "w": 480,
+   "x": 2240,
+   "y": 9680
+  },
+  "SettingsHighlight.dc.html": {
+   "h": 320,
+   "title": "Settings: highlighter on",
+   "w": 480,
+   "x": 0,
+   "y": 2440
+  },
+  "SettingsRegion.dc.html": {
+   "h": 320,
+   "title": "Settings: Region row",
+   "w": 480,
+   "x": 1680,
+   "y": 4280
+  },
+  "SettingsSleep.dc.html": {
+   "h": 320,
+   "title": "Settings: night sleep row",
+   "w": 480,
+   "x": 2240,
+   "y": 6880
+  },
+  "SleepAsleep.dc.html": {
+   "h": 320,
+   "title": "Night: asleep (dimmed)",
+   "w": 480,
+   "x": 560,
+   "y": 6880
+  },
+  "SleepDoze.dc.html": {
+   "h": 320,
+   "title": "Night: dozing off",
+   "w": 480,
+   "x": 0,
+   "y": 6880
+  },
+  "SleepPick.dc.html": {
+   "h": 320,
+   "title": "Settings: night hours",
+   "w": 480,
+   "x": 2800,
+   "y": 6880
+  },
+  "SleepStir.dc.html": {
+   "h": 320,
+   "title": "Night: stirs when a key is pressed",
+   "w": 480,
+   "x": 1120,
+   "y": 6880
+  },
+  "SleepWake.dc.html": {
+   "h": 320,
+   "title": "Night: waking up (Knob 4)",
+   "w": 480,
+   "x": 1680,
+   "y": 6880
+  },
+  "Sounds.dc.html": {
+   "h": 320,
+   "title": "Sounds",
+   "w": 480,
+   "x": 1680,
+   "y": 1040
+  },
+  "SoundsFocus.dc.html": {
+   "h": 320,
+   "title": "Sounds: item focused",
+   "w": 480,
+   "x": 2800,
+   "y": 2440
+  },
+  "SoundsHighlight.dc.html": {
+   "h": 320,
+   "title": "Sounds: highlighter on",
+   "w": 480,
+   "x": 2240,
+   "y": 2440
+  },
+  "Style.dc.html": {
+   "h": 480,
+   "title": "Style and layout",
+   "w": 1240,
+   "x": 1126,
+   "y": 0
+  },
+  "ThemeFlightHome.dc.html": {
+   "h": 320,
+   "title": "Flight deck: Home",
+   "w": 480,
+   "x": 0,
+   "y": 3140
+  },
+  "ThemeFlightMonitor.dc.html": {
+   "h": 320,
+   "title": "Flight deck: Monitor",
+   "w": 480,
+   "x": 0,
+   "y": 3580
+  },
+  "ThemeHudHome.dc.html": {
+   "h": 320,
+   "title": "Sci-fi HUD: Home",
+   "w": 480,
+   "x": 1120,
+   "y": 3140
+  },
+  "ThemeHudMonitor.dc.html": {
+   "h": 320,
+   "title": "Sci-fi HUD: Monitor",
+   "w": 480,
+   "x": 1120,
+   "y": 3580
+  },
+  "ThemeLedHome.dc.html": {
+   "h": 320,
+   "title": "Retro LED: Home",
+   "w": 480,
+   "x": 560,
+   "y": 3140
+  },
+  "ThemeLedMonitor.dc.html": {
+   "h": 320,
+   "title": "Retro LED: Monitor",
+   "w": 480,
+   "x": 560,
+   "y": 3580
+  },
+  "ThemePicker.dc.html": {
+   "h": 320,
+   "title": "Settings: choose theme",
+   "w": 480,
+   "x": 560,
+   "y": 2440
+  },
+  "ThemePixelHome.dc.html": {
+   "h": 320,
+   "title": "Pixel: Home",
+   "w": 480,
+   "x": 2800,
+   "y": 3140
+  },
+  "ThemePixelMonitor.dc.html": {
+   "h": 320,
+   "title": "Pixel: Monitor",
+   "w": 480,
+   "x": 2800,
+   "y": 3580
+  },
+  "ThemeRaceHome.dc.html": {
+   "h": 320,
+   "title": "Racing dash: Home",
+   "w": 480,
+   "x": 2240,
+   "y": 3140
+  },
+  "ThemeRaceMonitor.dc.html": {
+   "h": 320,
+   "title": "Racing dash: Monitor",
+   "w": 480,
+   "x": 2240,
+   "y": 3580
+  },
+  "ThemeTermHome.dc.html": {
+   "h": 320,
+   "title": "Terminal: Home",
+   "w": 480,
+   "x": 1680,
+   "y": 3140
+  },
+  "ThemeTermMonitor.dc.html": {
+   "h": 320,
+   "title": "Terminal: Monitor",
+   "w": 480,
+   "x": 1680,
+   "y": 3580
+  },
+  "Timer.dc.html": {
+   "h": 320,
+   "title": "Timer: ready",
+   "w": 480,
+   "x": 0,
+   "y": 5480
+  },
+  "TimerBreak.dc.html": {
+   "h": 320,
+   "title": "Timer: short break",
+   "w": 480,
+   "x": 1680,
+   "y": 5480
+  },
+  "TimerCountdown.dc.html": {
+   "h": 320,
+   "title": "Countdown",
+   "w": 480,
+   "x": 1680,
+   "y": 8980
+  },
+  "TimerDone.dc.html": {
+   "h": 320,
+   "title": "Timer: focus finished",
+   "w": 480,
+   "x": 2240,
+   "y": 5480
+  },
+  "TimerMenu.dc.html": {
+   "h": 320,
+   "title": "Timer menu (press the title)",
+   "w": 480,
+   "x": 560,
+   "y": 8980
+  },
+  "TimerRunning.dc.html": {
+   "h": 320,
+   "title": "Timer: focus running, highlighter on Pause",
+   "w": 480,
+   "x": 560,
+   "y": 5480
+  },
+  "TimerSettings.dc.html": {
+   "h": 320,
+   "title": "Timer: highlighter on Focus length",
+   "w": 480,
+   "x": 1120,
+   "y": 5480
+  },
+  "TimerStopwatch.dc.html": {
+   "h": 320,
+   "title": "Stopwatch, highlighter on Lap",
+   "w": 480,
+   "x": 1120,
+   "y": 8980
+  },
+  "TimerTitle.dc.html": {
+   "h": 320,
+   "title": "Timer: highlighter on the title",
+   "w": 480,
+   "x": 0,
+   "y": 8980
+  },
+  "TimerWorld.dc.html": {
+   "h": 320,
+   "title": "World clocks",
+   "w": 480,
+   "x": 2800,
+   "y": 8980
+  },
+  "UnitPick.dc.html": {
+   "h": 320,
+   "title": "Temperature unit",
+   "w": 480,
+   "x": 3360,
+   "y": 4280
+  },
+  "WeatherIcons.dc.html": {
+   "h": 320,
+   "title": "Weather icons",
+   "w": 480,
+   "x": 0,
+   "y": 4280
+  },
+  "WifiSetup.dc.html": {
+   "h": 320,
+   "title": "Wi-Fi setup on the deck",
+   "w": 480,
+   "x": 3920,
+   "y": 4280
+  },
+  "WorldPick.dc.html": {
+   "h": 320,
+   "title": "Settings: world clocks",
+   "w": 480,
+   "x": 3360,
+   "y": 8980
+  },
+  "LockTwo.dc.html": {
+   "x": 0,
+   "y": 10780,
+   "w": 480,
+   "h": 320,
+   "title": "Lock screen: two clocks, side by side"
+  },
+  "LockTwoStacked.dc.html": {
+   "x": 560,
+   "y": 10780,
+   "w": 480,
+   "h": 320,
+   "title": "Lock screen: two clocks, big and small"
+  },
+  "LockTwoNextDay.dc.html": {
+   "x": 1120,
+   "y": 10780,
+   "w": 480,
+   "h": 320,
+   "title": "Lock screen: second city is on the next day"
+  },
+  "LockTwoTimer.dc.html": {
+   "x": 1680,
+   "y": 10780,
+   "w": 480,
+   "h": 320,
+   "title": "Lock screen: two clocks, timer running"
+  },
+  "SettingsLockClocks.dc.html": {
+   "x": 2240,
+   "y": 10780,
+   "w": 480,
+   "h": 320,
+   "title": "Settings: Lock screen clocks row"
+  },
+  "LockClocksPick.dc.html": {
+   "x": 2800,
+   "y": 10780,
+   "w": 480,
+   "h": 320,
+   "title": "Lock screen clocks"
+  },
+  "LockClocksLayout.dc.html": {
+   "x": 3360,
+   "y": 10780,
+   "w": 480,
+   "h": 320,
+   "title": "Lock screen clocks: layout"
+  },
+  "WorldTop.dc.html": {
+   "x": 0,
+   "y": 11480,
+   "w": 480,
+   "h": 320,
+   "title": "World clocks: 6 clocks, top of the list"
+  },
+  "WorldScrolled.dc.html": {
+   "x": 560,
+   "y": 11480,
+   "w": 480,
+   "h": 320,
+   "title": "World clocks: scrolled with Knob 4"
+  },
+  "WorldSettings.dc.html": {
+   "x": 1120,
+   "y": 11480,
+   "w": 480,
+   "h": 320,
+   "title": "Settings: World clocks"
+  },
+  "WorldCountPick.dc.html": {
+   "x": 1680,
+   "y": 11480,
+   "w": 480,
+   "h": 320,
+   "title": "World clocks: how many"
+  }
  },
- "title": "StreamdeckV2 UI Design",
+ "createdOnFiles": {
+  "at": "2026-11-06T00:00:00Z",
+  "v": 1
+ },
+ "designSystems": [],
  "launch": {
   "view": "canvas"
  },
- "pages": [],
- "boards": {
-  "Main.dc.html": {
+ "noteOrder": [
+  "pages",
+  "states",
+  "highlight",
+  "themes",
+  "weather",
+  "timer",
+  "robot",
+  "sleep",
+  "forecast",
+  "reactions",
+  "timers",
+  "calendar",
+  "lockclocks",
+  "worldmany"
+ ],
+ "notes": {
+  "calendar": {
+   "kind": "title1",
+   "maxW": 3190,
+   "text": "Calendar (replaces the usage cards once linked)",
+   "w": 240,
    "x": 0,
-   "y": 0,
-   "w": 1046,
-   "h": 693,
-   "title": "Device layout (true scale)"
+   "y": 9440
   },
-  "Style.dc.html": {
-   "x": 1126,
-   "y": 0,
-   "w": 1240,
-   "h": 480,
-   "title": "Style and layout"
-  },
-  "Lock.dc.html": {
+  "forecast": {
+   "kind": "title1",
+   "maxW": 2160,
+   "text": "Forecast (Home, press Knob 4 twice; press once or hold to go back)",
+   "w": 240,
    "x": 0,
-   "y": 1040,
-   "w": 480,
-   "h": 320,
-   "title": "Lock screen"
+   "y": 7340
   },
-  "Home.dc.html": {
-   "x": 560,
-   "y": 1040,
-   "w": 480,
-   "h": 320,
-   "title": "Home"
-  },
-  "Monitor.dc.html": {
-   "x": 1120,
-   "y": 1040,
-   "w": 480,
-   "h": 320,
-   "title": "Monitor"
-  },
-  "Sounds.dc.html": {
-   "x": 1680,
-   "y": 1040,
-   "w": 480,
-   "h": 320,
-   "title": "Sounds"
-  },
-  "Settings.dc.html": {
-   "x": 2240,
-   "y": 1040,
-   "w": 480,
-   "h": 320,
-   "title": "Settings"
-  },
-  "Controls.dc.html": {
+  "highlight": {
+   "kind": "title1",
+   "maxW": 3280,
+   "text": "Knob 4 highlighter and focus",
+   "w": 240,
    "x": 0,
-   "y": 1740,
-   "w": 480,
-   "h": 320,
-   "title": "Hold Knob 4: Home controls"
+   "y": 2200
   },
-  "ControlsSounds.dc.html": {
-   "x": 560,
-   "y": 1740,
-   "w": 480,
-   "h": 320,
-   "title": "Hold Knob 4: Sounds controls"
-  },
-  "KnobTurn.dc.html": {
-   "x": 1120,
-   "y": 1740,
-   "w": 480,
-   "h": 320,
-   "title": "Knob being turned"
-  },
-  "PageSwitch.dc.html": {
-   "x": 1680,
-   "y": 1740,
-   "w": 480,
-   "h": 320,
-   "title": "Switching page"
-  },
-  "PcOffline.dc.html": {
-   "x": 2240,
-   "y": 1740,
-   "w": 480,
-   "h": 320,
-   "title": "PC not connected"
-  },
-  "LowBattery.dc.html": {
-   "x": 2800,
-   "y": 1740,
-   "w": 480,
-   "h": 320,
-   "title": "Low battery"
-  },
-  "SettingsHighlight.dc.html": {
+  "pages": {
+   "kind": "title1",
+   "maxW": 2720,
+   "text": "Lock screen and pages",
+   "w": 240,
    "x": 0,
-   "y": 2440,
-   "w": 480,
-   "h": 320,
-   "title": "Settings: highlighter on"
+   "y": 800
   },
-  "ThemePicker.dc.html": {
-   "x": 560,
-   "y": 2440,
-   "w": 480,
-   "h": 320,
-   "title": "Settings: choose theme"
-  },
-  "MonitorHighlight.dc.html": {
-   "x": 1120,
-   "y": 2440,
-   "w": 480,
-   "h": 320,
-   "title": "Monitor: highlighter on"
-  },
-  "MonitorFocus.dc.html": {
-   "x": 1680,
-   "y": 2440,
-   "w": 480,
-   "h": 320,
-   "title": "Monitor: GPU focused"
-  },
-  "SoundsHighlight.dc.html": {
-   "x": 2240,
-   "y": 2440,
-   "w": 480,
-   "h": 320,
-   "title": "Sounds: highlighter on"
-  },
-  "SoundsFocus.dc.html": {
-   "x": 2800,
-   "y": 2440,
-   "w": 480,
-   "h": 320,
-   "title": "Sounds: item focused"
-  },
-  "ThemeFlightHome.dc.html": {
+  "reactions": {
+   "kind": "title1",
+   "maxW": 2160,
+   "text": "Robot reactions",
+   "w": 240,
    "x": 0,
-   "y": 3140,
-   "w": 480,
-   "h": 320,
-   "title": "Flight deck: Home"
+   "y": 8040
   },
-  "ThemeFlightMonitor.dc.html": {
+  "robot": {
+   "kind": "title1",
+   "maxW": 2160,
+   "text": "Robot face",
+   "w": 240,
    "x": 0,
-   "y": 3580,
-   "w": 480,
-   "h": 320,
-   "title": "Flight deck: Monitor"
+   "y": 5940
   },
-  "ThemeLedHome.dc.html": {
-   "x": 560,
-   "y": 3140,
-   "w": 480,
-   "h": 320,
-   "title": "Retro LED: Home"
-  },
-  "ThemeLedMonitor.dc.html": {
-   "x": 560,
-   "y": 3580,
-   "w": 480,
-   "h": 320,
-   "title": "Retro LED: Monitor"
-  },
-  "ThemeHudHome.dc.html": {
-   "x": 1120,
-   "y": 3140,
-   "w": 480,
-   "h": 320,
-   "title": "Sci-fi HUD: Home"
-  },
-  "ThemeHudMonitor.dc.html": {
-   "x": 1120,
-   "y": 3580,
-   "w": 480,
-   "h": 320,
-   "title": "Sci-fi HUD: Monitor"
-  },
-  "ThemeTermHome.dc.html": {
-   "x": 1680,
-   "y": 3140,
-   "w": 480,
-   "h": 320,
-   "title": "Terminal: Home"
-  },
-  "ThemeTermMonitor.dc.html": {
-   "x": 1680,
-   "y": 3580,
-   "w": 480,
-   "h": 320,
-   "title": "Terminal: Monitor"
-  },
-  "ThemeRaceHome.dc.html": {
-   "x": 2240,
-   "y": 3140,
-   "w": 480,
-   "h": 320,
-   "title": "Racing dash: Home"
-  },
-  "ThemeRaceMonitor.dc.html": {
-   "x": 2240,
-   "y": 3580,
-   "w": 480,
-   "h": 320,
-   "title": "Racing dash: Monitor"
-  },
-  "ThemePixelHome.dc.html": {
-   "x": 2800,
-   "y": 3140,
-   "w": 480,
-   "h": 320,
-   "title": "Pixel: Home"
-  },
-  "ThemePixelMonitor.dc.html": {
-   "x": 2800,
-   "y": 3580,
-   "w": 480,
-   "h": 320,
-   "title": "Pixel: Monitor"
-  },
-  "WeatherIcons.dc.html": {
+  "sleep": {
+   "kind": "title1",
+   "maxW": 3280,
+   "text": "Night sleep",
+   "w": 240,
    "x": 0,
-   "y": 4280,
-   "w": 480,
-   "h": 320,
-   "title": "Weather icons"
+   "y": 6640
   },
-  "HomeNoWifi.dc.html": {
-   "x": 560,
-   "y": 4280,
-   "w": 480,
-   "h": 320,
-   "title": "Home: no Wi-Fi"
-  },
-  "LockNoWifi.dc.html": {
-   "x": 1120,
-   "y": 4280,
-   "w": 480,
-   "h": 320,
-   "title": "Lock screen: no Wi-Fi"
-  },
-  "SettingsRegion.dc.html": {
-   "x": 1680,
-   "y": 4280,
-   "w": 480,
-   "h": 320,
-   "title": "Settings: Region row"
-  },
-  "CountryPick.dc.html": {
-   "x": 2240,
-   "y": 4280,
-   "w": 480,
-   "h": 320,
-   "title": "Region: choose country"
-  },
-  "CityPick.dc.html": {
-   "x": 2800,
-   "y": 4280,
-   "w": 480,
-   "h": 320,
-   "title": "Region: choose city"
-  },
-  "UnitPick.dc.html": {
-   "x": 3360,
-   "y": 4280,
-   "w": 480,
-   "h": 320,
-   "title": "Temperature unit"
-  },
-  "WifiSetup.dc.html": {
-   "x": 3920,
-   "y": 4280,
-   "w": 480,
-   "h": 320,
-   "title": "Wi-Fi setup on the deck"
-  },
-  "PhoneSetup.dc.html": {
-   "x": 4480,
-   "y": 4280,
-   "w": 390,
-   "h": 844,
-   "title": "Wi-Fi setup page on a phone"
-  },
-  "Timer.dc.html": {
+  "states": {
+   "kind": "title1",
+   "maxW": 3280,
+   "text": "Shown only when needed",
+   "w": 240,
    "x": 0,
-   "y": 5480,
-   "w": 480,
-   "h": 320,
-   "title": "Timer: ready"
+   "y": 1500
   },
-  "TimerRunning.dc.html": {
-   "x": 560,
-   "y": 5480,
-   "w": 480,
-   "h": 320,
-   "title": "Timer: focus running, highlighter on Pause"
-  },
-  "TimerSettings.dc.html": {
-   "x": 1120,
-   "y": 5480,
-   "w": 480,
-   "h": 320,
-   "title": "Timer: highlighter on Focus length"
-  },
-  "TimerBreak.dc.html": {
-   "x": 1680,
-   "y": 5480,
-   "w": 480,
-   "h": 320,
-   "title": "Timer: short break"
-  },
-  "TimerDone.dc.html": {
-   "x": 2240,
-   "y": 5480,
-   "w": 480,
-   "h": 320,
-   "title": "Timer: focus finished"
-  },
-  "HomeTimer.dc.html": {
-   "x": 2800,
-   "y": 5480,
-   "w": 480,
-   "h": 320,
-   "title": "Home: timer running"
-  },
-  "LockTimer.dc.html": {
-   "x": 3360,
-   "y": 5480,
-   "w": 480,
-   "h": 320,
-   "title": "Lock screen: timer running"
-  },
-  "RobotHappy.dc.html": {
+  "themes": {
+   "kind": "title1",
+   "maxW": 3280,
+   "text": "Themes",
+   "w": 240,
    "x": 0,
-   "y": 6180,
-   "w": 480,
-   "h": 320,
-   "title": "Lock screen: robot face"
+   "y": 2900
   },
-  "RobotSleepy.dc.html": {
-   "x": 560,
-   "y": 6180,
-   "w": 480,
-   "h": 320,
-   "title": "Lock screen: robot at night"
-  },
-  "RobotFaces.dc.html": {
-   "x": 1120,
-   "y": 6180,
-   "w": 480,
-   "h": 320,
-   "title": "Robot expressions"
-  },
-  "RobotPick.dc.html": {
-   "x": 1680,
-   "y": 6180,
-   "w": 480,
-   "h": 320,
-   "title": "Settings: robot face"
-  },
-  "SleepDoze.dc.html": {
+  "timer": {
+   "kind": "title1",
+   "maxW": 3840,
+   "text": "Timer (Pomodoro)",
+   "w": 240,
    "x": 0,
-   "y": 6880,
-   "w": 480,
-   "h": 320,
-   "title": "Night: dozing off"
+   "y": 5240
   },
-  "SleepAsleep.dc.html": {
-   "x": 560,
-   "y": 6880,
-   "w": 480,
-   "h": 320,
-   "title": "Night: asleep (dimmed)"
-  },
-  "SleepStir.dc.html": {
-   "x": 1120,
-   "y": 6880,
-   "w": 480,
-   "h": 320,
-   "title": "Night: stirs when a key is pressed"
-  },
-  "SleepWake.dc.html": {
-   "x": 1680,
-   "y": 6880,
-   "w": 480,
-   "h": 320,
-   "title": "Night: waking up (Knob 4)"
-  },
-  "SettingsSleep.dc.html": {
-   "x": 2240,
-   "y": 6880,
-   "w": 480,
-   "h": 320,
-   "title": "Settings: night sleep row"
-  },
-  "SleepPick.dc.html": {
-   "x": 2800,
-   "y": 6880,
-   "w": 480,
-   "h": 320,
-   "title": "Settings: night hours"
-  },
-  "ForecastOpen.dc.html": {
+  "timers": {
+   "kind": "title1",
+   "maxW": 3840,
+   "text": "More timers (press the timer's title to pick one)",
+   "w": 240,
    "x": 0,
-   "y": 7580,
-   "w": 480,
-   "h": 320,
-   "title": "Home: Knob 4 pressed twice"
+   "y": 8740
   },
-  "ForecastHours.dc.html": {
-   "x": 560,
-   "y": 7580,
-   "w": 480,
-   "h": 320,
-   "title": "Forecast: next hours"
-  },
-  "ForecastDays.dc.html": {
-   "x": 1120,
-   "y": 7580,
-   "w": 480,
-   "h": 320,
-   "title": "Forecast: next days (Knob 4 turned)"
-  },
-  "ForecastOffline.dc.html": {
-   "x": 1680,
-   "y": 7580,
-   "w": 480,
-   "h": 320,
-   "title": "Forecast: no Wi-Fi, last saved"
-  },
-  "ReactBattery.dc.html": {
+  "weather": {
+   "kind": "title1",
+   "maxW": 4870,
+   "text": "Weather, region and Wi-Fi",
+   "w": 240,
    "x": 0,
-   "y": 8280,
-   "w": 480,
-   "h": 320,
-   "title": "Reaction: worried at low battery"
+   "y": 4040
   },
-  "ReactBluetooth.dc.html": {
-   "x": 560,
-   "y": 8280,
-   "w": 480,
-   "h": 320,
-   "title": "Reaction: surprised, Bluetooth connected"
-  },
-  "ReactKnob.dc.html": {
-   "x": 1120,
-   "y": 8280,
-   "w": 480,
-   "h": 320,
-   "title": "Reaction: glancing at the knob"
-  },
-  "ReactTimer.dc.html": {
-   "x": 1680,
-   "y": 8280,
-   "w": 480,
-   "h": 320,
-   "title": "Reaction: happy, session done"
-  },
-  "TimerTitle.dc.html": {
+  "lockclocks": {
    "x": 0,
-   "y": 8980,
-   "w": 480,
-   "h": 320,
-   "title": "Timer: highlighter on the title"
+   "y": 10540,
+   "text": "Two clocks on the lock screen (optional: Settings, Lock screen clocks)",
+   "kind": "title1",
+   "maxW": 3840
   },
-  "TimerMenu.dc.html": {
-   "x": 560,
-   "y": 8980,
-   "w": 480,
-   "h": 320,
-   "title": "Timer menu (press the title)"
-  },
-  "TimerStopwatch.dc.html": {
-   "x": 1120,
-   "y": 8980,
-   "w": 480,
-   "h": 320,
-   "title": "Stopwatch, highlighter on Lap"
-  },
-  "TimerCountdown.dc.html": {
-   "x": 1680,
-   "y": 8980,
-   "w": 480,
-   "h": 320,
-   "title": "Countdown"
-  },
-  "CountdownPick.dc.html": {
-   "x": 2240,
-   "y": 8980,
-   "w": 480,
-   "h": 320,
-   "title": "Countdown length"
-  },
-  "TimerWorld.dc.html": {
-   "x": 2800,
-   "y": 8980,
-   "w": 480,
-   "h": 320,
-   "title": "World clocks"
-  },
-  "WorldPick.dc.html": {
-   "x": 3360,
-   "y": 8980,
-   "w": 480,
-   "h": 320,
-   "title": "Settings: world clocks"
-  },
-  "HomeCalendar.dc.html": {
+  "worldmany": {
    "x": 0,
-   "y": 9680,
-   "w": 480,
-   "h": 320,
-   "title": "Home: next event"
-  },
-  "HomeCalendarSoon.dc.html": {
-   "x": 560,
-   "y": 9680,
-   "w": 480,
-   "h": 320,
-   "title": "Home: event starting soon"
-  },
-  "HomeCalendarNone.dc.html": {
-   "x": 1120,
-   "y": 9680,
-   "w": 480,
-   "h": 320,
-   "title": "Home: no more events today"
-  },
-  "HomeCalendarUnlinked.dc.html": {
-   "x": 1680,
-   "y": 9680,
-   "w": 480,
-   "h": 320,
-   "title": "Home: no calendar linked, usage cards stay"
-  },
-  "SettingsCalendar.dc.html": {
-   "x": 2240,
-   "y": 9680,
-   "w": 480,
-   "h": 320,
-   "title": "Settings: calendar and world clocks"
-  },
-  "PhoneCalendar.dc.html": {
-   "x": 2800,
-   "y": 9680,
-   "w": 390,
-   "h": 844,
-   "title": "Phone page: calendar link"
+   "y": 11240,
+   "text": "World clocks: choose how many, scroll with Knob 4",
+   "kind": "title1",
+   "maxW": 2160
   }
  },
  "order": [
@@ -635,93 +840,19 @@
   "HomeCalendarNone.dc.html",
   "HomeCalendarUnlinked.dc.html",
   "SettingsCalendar.dc.html",
-  "PhoneCalendar.dc.html"
+  "PhoneCalendar.dc.html",
+  "LockTwo.dc.html",
+  "LockTwoStacked.dc.html",
+  "LockTwoNextDay.dc.html",
+  "LockTwoTimer.dc.html",
+  "SettingsLockClocks.dc.html",
+  "LockClocksPick.dc.html",
+  "LockClocksLayout.dc.html",
+  "WorldTop.dc.html",
+  "WorldScrolled.dc.html",
+  "WorldSettings.dc.html",
+  "WorldCountPick.dc.html"
  ],
- "notes": {
-  "pages": {
-   "x": 0,
-   "y": 800,
-   "text": "Lock screen and pages",
-   "kind": "title1",
-   "maxW": 2720
-  },
-  "states": {
-   "x": 0,
-   "y": 1500,
-   "text": "Shown only when needed",
-   "kind": "title1",
-   "maxW": 3280
-  },
-  "highlight": {
-   "x": 0,
-   "y": 2200,
-   "text": "Knob 4 highlighter and focus",
-   "kind": "title1",
-   "maxW": 3280
-  },
-  "themes": {
-   "x": 0,
-   "y": 2900,
-   "text": "Themes",
-   "kind": "title1",
-   "maxW": 3280
-  },
-  "weather": {
-   "x": 0,
-   "y": 4040,
-   "text": "Weather, region and Wi-Fi",
-   "kind": "title1",
-   "maxW": 4870
-  },
-  "timer": {
-   "x": 0,
-   "y": 5240,
-   "text": "Timer (Pomodoro)",
-   "kind": "title1",
-   "maxW": 3840
-  },
-  "robot": {
-   "x": 0,
-   "y": 5940,
-   "text": "Robot face",
-   "kind": "title1",
-   "maxW": 2160
-  },
-  "sleep": {
-   "x": 0,
-   "y": 6640,
-   "text": "Night sleep",
-   "kind": "title1",
-   "maxW": 3280
-  },
-  "forecast": {
-   "x": 0,
-   "y": 7340,
-   "text": "Forecast (Home, press Knob 4 twice; press once or hold to go back)",
-   "kind": "title1",
-   "maxW": 2160
-  },
-  "reactions": {
-   "x": 0,
-   "y": 8040,
-   "text": "Robot reactions",
-   "kind": "title1",
-   "maxW": 2160
-  },
-  "timers": {
-   "x": 0,
-   "y": 8740,
-   "text": "More timers (press the timer's title to pick one)",
-   "kind": "title1",
-   "maxW": 3840
-  },
-  "calendar": {
-   "x": 0,
-   "y": 9440,
-   "text": "Calendar (replaces the usage cards once linked)",
-   "kind": "title1",
-   "maxW": 3190
-  }
- },
- "designSystems": []
+ "pages": [],
+ "title": "StreamdeckV2 UI Design"
 }

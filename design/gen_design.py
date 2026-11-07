@@ -733,6 +733,89 @@ def zone(x, y, w, h, txt):
 zones = f'<div style="position: relative; width: 480px; height: 320px; background: {BG}; outline: 1px solid {LINE}">' + zone(8,0,464,32,"Status bar 464 × 32 (hidden on Lock and Monitor)") + zone(8,36,464,276,"Page content 464 × 276\nHolding Knob 4 swaps this for the knob cards and key map") + '</div>'
 style = f'<div style="padding: 40px; display: grid; grid-template-columns: 300px 280px 480px; gap: 40px; box-sizing: border-box"><div style="display: flex; flex-direction: column; gap: 14px">{t("Colors",20)}{col1}</div><div style="display: flex; flex-direction: column; gap: 14px">{t("Load scale",20)}{col2}<div style="height: 12px"></div>{t("Montserrat",20)}{types}</div><div style="display: flex; flex-direction: column; gap: 14px">{t("Screen layout, 480 × 320",20)}{zones}</div></div>'
 
+
+# ---- Two clocks on the lock screen (optional, Settings > Lock screen clocks) ----
+def lock_weather_line():
+    return f'<div style="display: flex; align-items: center; gap: 12px">{wicon("partly", 40)}{t("29°", 28)}{t("Partly cloudy", 20, MUTED)}</div>'
+
+def clock_col(hm, ampm, city, country, day=None, big=72):
+    d = t(day, 14, ACC) if day else ""
+    return (f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px">'
+            f'<div style="display: flex; align-items: baseline; gap: 6px">{t(hm, big)}{t(ampm, 20, MUTED)}</div>'
+            f'<div style="display: flex; align-items: baseline; gap: 6px">{t(city, 20)}{t(country, 14, MUTED)}</div>{d}</div>')
+
+def lock_two_side(pill=False):
+    p = (f'<div style="display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 14px; border-radius: 15px; background: #1A1F27">'
+         f'<span style="width: 10px; height: 10px; border-radius: 5px; background: {TOMATO}; display: block"></span>{t("Focus 18:42 left", 20)}</div>') if pill else ""
+    return (f'<div style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px">'
+            f'<div style="width: 464px; display: flex; align-items: center">'
+            + clock_col("2:32", "PM", "Dhaka", "Bangladesh")
+            + f'<div style="width: 1px; height: 96px; background: {LINE}"></div>'
+            + clock_col("8:32", "AM", "London", "United Kingdom")
+            + f'</div>{t("Friday, 6 Nov 2026", 20)}{lock_weather_line()}{p}</div>')
+
+def lock_two_stack(second=("New York", "United States", "3:32", "AM", "Today")):
+    c, co, hm, ap, day = second
+    return (f'<div style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px">'
+            f'<div style="display: flex; align-items: baseline; gap: 12px">{t("2:32", 96)}{t("PM", 28, MUTED)}</div>'
+            f'<div style="display: flex; align-items: baseline; gap: 8px; margin-top: -6px">{t("Dhaka", 20)}{t("Bangladesh", 14, MUTED)}</div>'
+            f'<div style="margin-top: 4px; display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 16px; border-radius: 22px; background: #11151B">'
+            f'{t(hm, 28)}{t(ap, 14, MUTED)}<div style="width: 1px; height: 22px; background: {LINE}"></div>{t(c, 20)}{t(co + ", " + day, 14, MUTED)}</div>'
+            f'{t("Friday, 6 Nov 2026", 20)}{lock_weather_line()}</div>')
+
+lock_two = lock_two_side()
+lock_two_timer = lock_two_side(pill=True)
+lock_two_stacked = lock_two_stack()
+lock_two_tomorrow = (f'<div style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px">'
+                     f'<div style="width: 464px; display: flex; align-items: center">'
+                     + clock_col("2:32", "PM", "Dhaka", "Bangladesh")
+                     + f'<div style="width: 1px; height: 96px; background: {LINE}"></div>'
+                     + clock_col("5:32", "PM", "Tokyo", "Japan", "Same day, +3 h").replace("Same day, +3 h", "Today, +3 h")
+                     + f'</div>{t("Friday, 6 Nov 2026", 20)}{lock_weather_line()}</div>')
+lock_two_nextday = (f'<div style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px">'
+                    f'<div style="width: 464px; display: flex; align-items: center">'
+                    + clock_col("11:32", "PM", "Dhaka", "Bangladesh")
+                    + f'<div style="width: 1px; height: 96px; background: {LINE}"></div>'
+                    + clock_col("2:32", "AM", "Tokyo", "Japan", "Tomorrow")
+                    + f'</div>{t("Friday, 6 Nov 2026", 20)}{lock_weather_line()}</div>')
+
+LOCK_ROWS = [("Clock after", "5 min"), ("Robot face", "Sometimes"), ("Night sleep", "11 PM - 6 AM"), ("Lock screen clocks", "Two: Dhaka and London"),
+             ("Calendar", "Linked, 3 events today"), ("World clocks", "5 clocks")]
+settings_lockclocks = status("Settings", 4) + setrows(LOCK_ROWS, hl=3)
+lockclocks_pick = status("Lock screen clocks", 4) + pickrows([("One clock", "Dhaka"), ("Two clocks", ""), ("Second clock", "London, United Kingdom"), ("Layout", "Side by side")], 2, check=1)
+lockclocks_layout = status("Layout", 4) + pickrows([("Side by side", "two clocks the same size"), ("Big and small", "your city first")], 0, check=0)
+
+# ---- World clocks: as many as you like, scrolled with Knob 4 ----
+WORLD6 = [("Dhaka", "2:32 PM", "Today, Here", "sunny"), ("London", "8:32 AM", "Today, -6 h", "sunny"), ("New York", "3:32 AM", "Today, -11 h", "night"),
+          ("Tokyo", "5:32 PM", "Today, +3 h", "night"), ("Sydney", "7:32 PM", "Today, +5 h", "night"), ("Dubai", "12:32 PM", "Today, -2 h", "sunny")]
+
+def world_list(first, hl=None, total=6, shown=4):
+    rows = ""
+    for i in range(first, min(first + shown, total)):
+        c, tm, sub, w = WORLD6[i]
+        on = i == hl
+        rows += (f'<div style="height: 50px; box-sizing: border-box; padding: 0 14px; border-radius: 8px; background: {SURF}; display: flex; align-items: center; gap: 12px; {"border: 3px solid " + ACC if on else ""}">'
+                 f'{wicon(w, 32)}<div style="flex: 1; display: flex; flex-direction: column">{t(c, 20)}{t(sub, 14, MUTED)}</div>{t(tm, 28)}</div>')
+    # scroll bar on the right edge: where the shown rows sit in the whole list
+    track_h = 212
+    thumb_h = round(track_h * shown / total)
+    thumb_y = round(track_h * first / total)
+    bar_ = (f'<div style="position: absolute; left: 474px; top: 92px; width: 4px; height: {track_h}px; border-radius: 2px; background: {LINE}">'
+            f'<div style="position: absolute; left: 0; top: {thumb_y}px; width: 4px; height: {thumb_h}px; border-radius: 2px; background: {ACC}"></div></div>')
+    return (f'<div style="position: absolute; left: 8px; top: 92px; width: 462px; display: flex; flex-direction: column; gap: 4px">{rows}</div>' + bar_)
+
+def world_page(first, hl=None, chip_hl=False, count_txt="6 clocks: turn Knob 4 to scroll"):
+    head = card(8, 36, 464, 48, f'<div style="height: 100%; box-sizing: border-box; padding: 0 8px; display: flex; align-items: center; justify-content: space-between">'
+                                f'{timer_chip("World clocks", "globe", chip_hl)}{t(count_txt, 14, MUTED)}</div>')
+    return status("Timer", 3) + head + world_list(first, hl)
+
+world_top = world_page(0)
+world_scrolled = world_page(2, hl=5, count_txt="Clock 6 of 6")
+
+WORLD_SET_ROWS = [("How many clocks", "6"), ("Clock 1", "London"), ("Clock 2", "New York"), ("Clock 3", "Tokyo"), ("Clock 4", "Sydney"), ("Clock 5", "Dubai")]
+world_settings = status("World clocks", 4) + setrows(WORLD_SET_ROWS, hl=0)
+world_count_pick = status("How many clocks", 4) + pickrows([("1", ""), ("2", ""), ("3", ""), ("4", ""), ("5", ""), ("6", "")], 5, check=5)
+
 files = {
  "Main.dc.html": ("Device layout", 1046, 693, device),
  "Style.dc.html": ("Style and layout", 1240, 480, style),
@@ -792,6 +875,17 @@ files = {
  "HomeCalendarUnlinked.dc.html": ("Home: no calendar linked, usage cards stay", 480, 320, home_cal_unlinked),
  "SettingsCalendar.dc.html": ("Settings: calendar and world clocks", 480, 320, settings_cal),
  "PhoneCalendar.dc.html": ("Phone page: calendar link", 390, 844, phone_cal),
+ "LockTwo.dc.html": ("Lock screen: two clocks, side by side", 480, 320, lock_two),
+ "LockTwoStacked.dc.html": ("Lock screen: two clocks, big and small", 480, 320, lock_two_stacked),
+ "LockTwoNextDay.dc.html": ("Lock screen: second city is on the next day", 480, 320, lock_two_nextday),
+ "LockTwoTimer.dc.html": ("Lock screen: two clocks, timer running", 480, 320, lock_two_timer),
+ "SettingsLockClocks.dc.html": ("Settings: Lock screen clocks row", 480, 320, settings_lockclocks),
+ "LockClocksPick.dc.html": ("Lock screen clocks", 480, 320, lockclocks_pick),
+ "LockClocksLayout.dc.html": ("Lock screen clocks: layout", 480, 320, lockclocks_layout),
+ "WorldTop.dc.html": ("World clocks: 6 clocks, top of the list", 480, 320, world_top),
+ "WorldScrolled.dc.html": ("World clocks: scrolled with Knob 4", 480, 320, world_scrolled),
+ "WorldSettings.dc.html": ("Settings: World clocks", 480, 320, world_settings),
+ "WorldCountPick.dc.html": ("World clocks: how many", 480, 320, world_count_pick),
  "Home.dc.html": ("Home", 480, 320, home),
  "Monitor.dc.html": ("Monitor", 480, 320, monitor),
  "Sounds.dc.html": ("Sounds", 480, 320, sound),
@@ -804,7 +898,8 @@ files = {
 os.makedirs(OUT, exist_ok=True)
 for fn, (ti, w, h, body) in files.items():
     with open(os.path.join(OUT, fn), "w", encoding="utf-8", newline="\n") as fh:
-        black = fn in ("Lock.dc.html", "LockTimer.dc.html", "RobotHappy.dc.html", "RobotSleepy.dc.html", "RobotFaces.dc.html", "SleepDoze.dc.html", "SleepAsleep.dc.html", "SleepStir.dc.html", "SleepWake.dc.html")
+        black = fn in ("Lock.dc.html", "LockTimer.dc.html", "RobotHappy.dc.html", "RobotSleepy.dc.html", "RobotFaces.dc.html", "SleepDoze.dc.html", "SleepAsleep.dc.html", "SleepStir.dc.html", "SleepWake.dc.html",
+                      "LockTwo.dc.html", "LockTwoStacked.dc.html", "LockTwoNextDay.dc.html", "LockTwoTimer.dc.html")
         fh.write(page(ti, w, h, body, bg=("#000000" if black else BG), fonts=(THEME_FONTS if fn == "ThemePicker.dc.html" else FONTS_DEFAULT)))
 for fn, (ti, body, b0, f0, fonts0, ink0) in theme_files.items():
     with open(os.path.join(OUT, fn), "w", encoding="utf-8", newline="\n") as fh:
@@ -840,8 +935,12 @@ for _, y, names in rows_new:
     for i, fn in enumerate(names):
         boards[fn + ".dc.html"] = dict(x=i * 560, y=y, w=480, h=320, title=files[fn + ".dc.html"][0])
 boards["PhoneCalendar.dc.html"] = dict(x=5 * 560, y=9680, w=390, h=844, title=files["PhoneCalendar.dc.html"][0])
+for y, names in ((10780, ["LockTwo", "LockTwoStacked", "LockTwoNextDay", "LockTwoTimer", "SettingsLockClocks", "LockClocksPick", "LockClocksLayout"]),
+                 (11480, ["WorldTop", "WorldScrolled", "WorldSettings", "WorldCountPick"])):
+    for i, fn in enumerate(names):
+        boards[fn + ".dc.html"] = dict(x=i * 560, y=y, w=480, h=320, title=files[fn + ".dc.html"][0])
 canvas = {"v": 3, "createdOnFiles": {"v": 1, "at": "2026-11-06T00:00:00Z"}, "title": "StreamdeckV2 UI Design", "launch": {"view": "canvas"}, "pages": [], "boards": boards, "order": list(boards),
- "notes": {"pages": {"x": 0, "y": 800, "text": "Lock screen and pages", "kind": "title1", "maxW": 2720}, "states": {"x": 0, "y": 1500, "text": "Shown only when needed", "kind": "title1", "maxW": 3280}, "highlight": {"x": 0, "y": 2200, "text": "Knob 4 highlighter and focus", "kind": "title1", "maxW": 3280}, "themes": {"x": 0, "y": 2900, "text": "Themes", "kind": "title1", "maxW": 3280}, "weather": {"x": 0, "y": 4040, "text": "Weather, region and Wi-Fi", "kind": "title1", "maxW": 4870}, "timer": {"x": 0, "y": 5240, "text": "Timer (Pomodoro)", "kind": "title1", "maxW": 3840}, "robot": {"x": 0, "y": 5940, "text": "Robot face", "kind": "title1", "maxW": 2160}, "sleep": {"x": 0, "y": 6640, "text": "Night sleep", "kind": "title1", "maxW": 3280}, "forecast": {"x": 0, "y": 7340, "text": "Forecast (Home, press Knob 4 twice; press once or hold to go back)", "kind": "title1", "maxW": 2160}, "reactions": {"x": 0, "y": 8040, "text": "Robot reactions", "kind": "title1", "maxW": 2160}, "timers": {"x": 0, "y": 8740, "text": "More timers (press the timer's title to pick one)", "kind": "title1", "maxW": 3840}, "calendar": {"x": 0, "y": 9440, "text": "Calendar (replaces the usage cards once linked)", "kind": "title1", "maxW": 3190}}, "designSystems": []}
+ "notes": {"pages": {"x": 0, "y": 800, "text": "Lock screen and pages", "kind": "title1", "maxW": 2720}, "states": {"x": 0, "y": 1500, "text": "Shown only when needed", "kind": "title1", "maxW": 3280}, "highlight": {"x": 0, "y": 2200, "text": "Knob 4 highlighter and focus", "kind": "title1", "maxW": 3280}, "themes": {"x": 0, "y": 2900, "text": "Themes", "kind": "title1", "maxW": 3280}, "weather": {"x": 0, "y": 4040, "text": "Weather, region and Wi-Fi", "kind": "title1", "maxW": 4870}, "timer": {"x": 0, "y": 5240, "text": "Timer (Pomodoro)", "kind": "title1", "maxW": 3840}, "robot": {"x": 0, "y": 5940, "text": "Robot face", "kind": "title1", "maxW": 2160}, "sleep": {"x": 0, "y": 6640, "text": "Night sleep", "kind": "title1", "maxW": 3280}, "forecast": {"x": 0, "y": 7340, "text": "Forecast (Home, press Knob 4 twice; press once or hold to go back)", "kind": "title1", "maxW": 2160}, "reactions": {"x": 0, "y": 8040, "text": "Robot reactions", "kind": "title1", "maxW": 2160}, "timers": {"x": 0, "y": 8740, "text": "More timers (press the timer's title to pick one)", "kind": "title1", "maxW": 3840}, "calendar": {"x": 0, "y": 9440, "text": "Calendar (replaces the usage cards once linked)", "kind": "title1", "maxW": 3190}, "lockclocks": {"x": 0, "y": 10540, "text": "Two clocks on the lock screen (optional: Settings, Lock screen clocks)", "kind": "title1", "maxW": 3840}, "worldmany": {"x": 0, "y": 11240, "text": "World clocks: choose how many, scroll with Knob 4", "kind": "title1", "maxW": 2160}}, "designSystems": []}
 with open(os.path.join(OUT, "canvas.json"), "w", encoding="utf-8", newline="\n") as fh:
     json.dump(canvas, fh, indent=1)
 print("wrote", len(files) + 1, "files")
