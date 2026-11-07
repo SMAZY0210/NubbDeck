@@ -101,8 +101,6 @@ class WindowsGpuLoad:
                 pass
         self._counters = {}
         for path in pdh.ExpandCounterPath(self.PATH):
-            if "engtype_3D" not in path and "engtype_Compute" not in path:
-                continue
             try:
                 self._counters[path] = pdh.AddCounter(self._query, path)
             except Exception:
@@ -126,7 +124,7 @@ class WindowsGpuLoad:
             pdh.CollectQueryData(self._query)
         except Exception:
             return
-        totals, vram = {}, {}
+        engines, vram = {}, {}   # (adapter, engine) -> % summed over processes
         for path, c in self._counters.items():
             try:
                 _, v = pdh.GetFormattedCounterValue(c, pdh.PDH_FMT_DOUBLE)
@@ -137,7 +135,12 @@ class WindowsGpuLoad:
             if "Adapter Memory" in path:
                 vram[luid] = vram.get(luid, 0.0) + v / 1024 ** 3
             else:
-                totals[luid] = totals.get(luid, 0.0) + v
+                eng = path.split("_phys_")[1].split(")")[0] if "_phys_" in path else "?"   # "0_eng_0_engtype_3D"
+                engines[(luid, eng)] = engines.get((luid, eng), 0.0) + v
+        # Task Manager's GPU figure: the busiest engine (3D, copy, video decode...), not their sum
+        totals = {}
+        for (luid, _), v in engines.items():
+            totals[luid] = max(totals.get(luid, 0.0), v)
         self.load_by_adapter = {k: min(100.0, v) for k, v in totals.items()}
         self.vram_by_adapter = vram
 
@@ -231,8 +234,11 @@ class StatsReader:
             self.winload.update()
             for g in self.gpus:
                 luid = getattr(g, "luid", None)
-                if g.source == "windows" and luid:
+                if not luid:
+                    continue
+                if luid in self.winload.load_by_adapter or g.source == "windows":
                     g.load = self.winload.load_by_adapter.get(luid, 0.0)
+                if g.source == "windows":
                     g.vram_used = self.winload.vram_by_adapter.get(luid)
 
     def gpu(self):
@@ -255,23 +261,34 @@ class StatsReader:
             import win32pdh
             q = win32pdh.OpenQuery()
             c = win32pdh.AddCounter(q, r"\Processor Information(_Total)\% Processor Performance")
+            try:
+                u = win32pdh.AddCounter(q, r"\Processor Information(_Total)\% Processor Time")
+            except Exception:
+                u = None
             win32pdh.CollectQueryData(q)
-            return (win32pdh, q, c)
+            return (win32pdh, q, c, u)
         except Exception:
             return None
 
-    def _cpu_mhz(self):
+    def _cpu(self):
+        """(load %, MHz). Load is "% Processor Time", the figure Task Manager shows (averaged since the last
+        read), else psutil's time-based figure."""
+        load = psutil.cpu_percent(None)
         f = psutil.cpu_freq()
-        base = f.current if f else None
-        if base and self.cpu_freq_counter:
-            pdh, q, c = self.cpu_freq_counter
+        mhz = f.current if f else None
+        if self.cpu_freq_counter:
+            pdh, q, c, u = self.cpu_freq_counter
             try:
                 pdh.CollectQueryData(q)
-                _, pct = pdh.GetFormattedCounterValue(c, pdh.PDH_FMT_DOUBLE)
-                return base * pct / 100.0
+                if mhz:
+                    _, pct = pdh.GetFormattedCounterValue(c, pdh.PDH_FMT_DOUBLE)
+                    mhz = mhz * pct / 100.0
+                if u is not None:
+                    _, util = pdh.GetFormattedCounterValue(u, pdh.PDH_FMT_DOUBLE)
+                    load = min(100.0, max(0.0, util))
             except Exception:
                 pass
-        return base
+        return load, mhz
 
     def read(self):
         now = time.monotonic()
@@ -282,10 +299,11 @@ class StatsReader:
         self._net, self._net_t = net, now
         vm = psutil.virtual_memory()
         g = self.gpu()
+        cpu, mhz = self._cpu()
         return {
-            "cpu": psutil.cpu_percent(None),
+            "cpu": cpu,
             "cput": None,   # needs the admin helper
-            "cpumhz": self._cpu_mhz(),
+            "cpumhz": mhz,
             "gpu": g.load,
             "gput": g.temp,
             "gpumhz": g.mhz,
@@ -311,6 +329,10 @@ def stats_line(s):
              f"ram={f(s['ram'])}", f"ramu={f(s['ramu'], 1)}", f"ramt={f(s['ramt'], 0)}",
              f"down={f(s['down'], 1)}", f"up={f(s['up'], 1)}",
              f"vramu={f(s.get('vramu'), 1)}", f"vramt={f(s.get('vramt'), 0)}"]
+    hist = s.get("hist")
+    if hist:   # the graph's points: one per second since the last line, oldest first
+        parts.append("hc=" + ",".join(f(c) for c, _ in hist))
+        parts.append("hg=" + ",".join(f(g) for _, g in hist))
     return "s " + " ".join(parts)
 
 

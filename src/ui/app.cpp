@@ -2521,17 +2521,26 @@ static void refreshValues() {
     }
 }
 
-// Once a second: the history charts move on (with the PC's numbers, or zero without the app)
-static void simulateStats() {
-    bool pc = pcConnected();
+// One point on the history charts
+static void pushHistory(float cpu, float gpu) {
     memmove(cpuHistory, cpuHistory + 1, HISTORY - 1);
     memmove(gpuHistory, gpuHistory + 1, HISTORY - 1);
-    cpuHistory[HISTORY - 1] = pc ? (uint8_t)constrain(stats.cpu, 0, 100) : 0;
-    gpuHistory[HISTORY - 1] = pc ? (uint8_t)constrain(stats.gpu, 0, 100) : 0;
+    cpuHistory[HISTORY - 1] = cpu >= 0 ? (uint8_t)constrain(lroundf(cpu), 0, 100) : 0;
+    gpuHistory[HISTORY - 1] = gpu >= 0 ? (uint8_t)constrain(lroundf(gpu), 0, 100) : 0;
     if (wChart) {
         if (wCpuSeries) lv_chart_set_next_value(wChart, wCpuSeries, cpuHistory[HISTORY - 1]);
         if (wGpuSeries) lv_chart_set_next_value(wChart, wGpuSeries, gpuHistory[HISTORY - 1]);
     }
+}
+
+// The PC app sends each second's sample ("hc=", "hg=" in its stats line), and those are the
+// points. This once-a-second tick only moves the charts on when no samples come: no app (zeros),
+// or an older app that doesn't send them.
+static uint32_t pcHistoryAt = 0;
+static void simulateStats() {
+    if (pcHistoryAt && millis() - pcHistoryAt < 12000 && pcConnected()) return;
+    bool pc = pcConnected();
+    pushHistory(pc ? stats.cpu : 0, pc ? stats.gpu : 0);
 }
 
 // ---- Overlays ----
@@ -3652,11 +3661,26 @@ static void handlePcLine(char *line) {
     if (!strcmp(cmd, "hi")) {
         Serial.printf("!deck 1 fw=%s batt=%d\n", buildId(), batteryVolts < 2.5f ? -1 : batteryPercent());
     } else if (!strcmp(cmd, "s")) {
+        float hc[10], hg[10];
+        int nc = 0, ng = 0;
         for (char *kv = strtok_r(nullptr, " ", &save); kv; kv = strtok_r(nullptr, " ", &save)) {
             char *eq = strchr(kv, '=');
             if (!eq) continue;
             *eq = 0;
             const char *k = kv;
+            if (!strcmp(k, "hc") || !strcmp(k, "hg")) {   // "12,15,9": the graph's samples, oldest first
+                bool isCpu = k[1] == 'c';
+                float *dst = isCpu ? hc : hg;
+                int &n = isCpu ? nc : ng;
+                for (char *p = eq + 1; *p && n < 10; ) {
+                    char *comma = strchr(p, ',');
+                    if (comma) *comma = 0;
+                    dst[n++] = pcValue(p);
+                    if (!comma) break;
+                    p = comma + 1;
+                }
+                continue;
+            }
             float v = pcValue(eq + 1);
             if (!strcmp(k, "cpu")) stats.cpu = v;
             else if (!strcmp(k, "cput")) stats.cpuTemp = v;
@@ -3673,6 +3697,11 @@ static void handlePcLine(char *line) {
             else if (!strcmp(k, "up")) stats.up = v;
             else if (!strcmp(k, "vramu")) stats.vramUsed = v;
             else if (!strcmp(k, "vramt")) stats.vramTotal = v;
+        }
+        if (nc > 0) {   // each second's sample becomes one point, so none is missed or doubled
+            for (int i = 0; i < nc; i++) pushHistory(hc[i], i < ng ? hg[i] : stats.gpu);
+            pcHistoryAt = millis();
+            if (!pcHistoryAt) pcHistoryAt = 1;
         }
     } else if (!strcmp(cmd, "m")) {
         // "m state=play pos=102 dur=238 cover=<id> | app | title | artist | album"

@@ -66,6 +66,7 @@ class Companion:
         self._mopt_sent = False
         self.audio = AudioControl()
         self._knobs_sent = False
+        self._hist = []           # (cpu, gpu) each second since the last stats line
         self.profiles = ProfileWatcher(self.settings)
         self._profile_sent = None        # ProfileWatcher.version the deck has
         self._sounds_sent = None         # SoundBoard.version the deck has
@@ -260,7 +261,12 @@ class Companion:
                 s["cpuw"] = self.cputemp.power()
                 self.last = s
                 if self.link.connected and not self.paused:
+                    # Read every second; the graph gets each second even when lines go out less often
+                    self._hist.append((s["cpu"], s["gpu"]))
+                    del self._hist[:-10]
                     if self._names_tick % every == 0:
+                        s["hist"] = list(self._hist)
+                        self._hist.clear()
                         self.link.send(stats_line(s))
                     if self._names_tick % 10 == 0:   # on connect, then every 10 s
                         self.link.send(names_line(self.cpu, s.get("gpuname")))
@@ -276,6 +282,7 @@ class Companion:
                         self.link.send(self.sounds.names_line())
                 else:
                     self._names_tick = 0
+                    self._hist = []
                     self._cover_sent = None
                     self._sounds_sent = None
                     self._knobs_sent = False
