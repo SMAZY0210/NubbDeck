@@ -3825,6 +3825,13 @@ void appUpdate() {
             Serial.printf("pc: app %s\n", pcNow ? "connected" : "gone");
             if (!controlsUp && !timerAlert) rebuild();
         }
+        // Our sending to the PC stuck while it still talks to us: unstick it (see safe_serial.h)
+        static int shownRecoveries = 0;
+        Serial.healthTick(pcNow);
+        if (Serial.recoveries() != shownRecoveries) {
+            shownRecoveries = Serial.recoveries();
+            Serial.printf("usb: sending was stuck, reconnected (%d so far)\n", shownRecoveries);
+        }
         static int battTick = 0;
         if (pcNow && ++battTick >= 10) {
             battTick = 0;

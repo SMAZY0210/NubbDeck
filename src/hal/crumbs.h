@@ -7,6 +7,7 @@
 void crumb(uint8_t id);
 void crumbsBegin();     // after Serial: reads the last run's crumbs, then starts afresh
 void crumbsPrint();
+void crumbsUsb(uint32_t a, uint32_t b, uint32_t c, uint32_t d);   // USB send state, kept across a restart
 
 // Where the crumbs are dropped
 enum : uint8_t {

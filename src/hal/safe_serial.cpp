@@ -1,5 +1,7 @@
 #define SAFE_SERIAL_IMPL
 #include "safe_serial.h"
+#include "tusb.h"
+#include "crumbs.h"
 
 SafeSerialClass SafeSerial;
 
@@ -37,6 +39,34 @@ size_t SafeSerialClass::write(const uint8_t *buf, size_t n) {
         vTaskDelay(1);
     }
     return n;   // report it all as written, so callers never retry
+}
+
+void SafeSerialClass::healthTick(bool pcTalking) {
+    // A working link empties the send buffer within a millisecond or two of a write. Stuck:
+    // data waiting in it that doesn't move, second after second.
+    static uint32_t room = 0;   // the most free space ever seen = the buffer's size
+    bool connected = tud_cdc_n_connected(0);
+    uint32_t avail = tud_cdc_n_write_available(0);
+    if (avail > room) room = avail;
+    crumbsUsb(connected, avail, tud_mounted(), stuckSecs);
+    if (!pcTalking || !connected || avail >= room) {
+        stuckSecs = 0;
+        return;
+    }
+    vTaskDelay(pdMS_TO_TICKS(20));   // a second look: on a working link it has emptied by now
+    if (tud_cdc_n_write_available(0) > avail) {
+        stuckSecs = 0;
+        return;
+    }
+    if (++stuckSecs >= 5) {
+        // Still stuck: drop off the bus and come back. The PC sees the deck (keyboard and serial
+        // port) leave and return within a second; the companion app reconnects by itself.
+        tud_disconnect();
+        delay(300);
+        tud_connect();
+        stuckSecs = 0;
+        recovered++;
+    }
 }
 
 int SafeSerialClass::available() { return Serial.available(); }

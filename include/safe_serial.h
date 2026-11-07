@@ -19,6 +19,15 @@ class SafeSerialClass : public Stream {
     int read() override;
     int peek() override;
     void flush() override {}   // never wait for the PC
+
+    // Once a second. If the PC app is talking to us but our sending has been stuck for a few
+    // seconds (the USB send buffer full and never emptied, which can happen after the PC stopped
+    // reading mid-send), clear the buffer, and if that doesn't free it, reconnect USB.
+    void healthTick(bool pcTalking);
+    int recoveries() const { return recovered; }
+
+  private:
+    int stuckSecs = 0, recovered = 0;
 };
 
 extern SafeSerialClass SafeSerial;

@@ -18,7 +18,12 @@ RTC_NOINIT_ATTR static uint32_t wdtFired;
 // Weak hook in ESP-IDF, called from the task watchdog's interrupt just before it resets the chip
 extern "C" void IRAM_ATTR esp_task_wdt_isr_user_handler(void) { wdtFired = WDT_MAGIC; }
 
-static char report[400];
+static char report[480];
+RTC_NOINIT_ATTR static uint32_t usbState[5];   // [4] = magic
+
+void crumbsUsb(uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
+    usbState[0] = a; usbState[1] = b; usbState[2] = c; usbState[3] = d; usbState[4] = 0x05BD1A61;
+}
 
 static const char *NAMES[] = {"?", "loop", "serial", "wifi", "keysweb", "ble", "input", "timers", "robot tick", "refresh",
                               "stats", "lvgl", "lvgl done", "rebuild", "rebuild done", "overlay", "toast", "alert", "calendar",
@@ -61,6 +66,10 @@ void crumbsBegin() {
             n += snprintf(report + n, sizeof(report) - n, " %s@%u", id < sizeof(NAMES) / sizeof(NAMES[0]) ? NAMES[id] : "?", (unsigned)at[i % N]);
         }
     }
+    if (usbState[4] == 0x05BD1A61)
+        n += snprintf(report + n, sizeof(report) - n, "; usb before: connected=%u room=%u mounted=%u stuck=%u",
+                      (unsigned)usbState[0], (unsigned)usbState[1], (unsigned)usbState[2], (unsigned)usbState[3]);
+    usbState[4] = 0;
     magic = MAGIC;
     pos = 0;
     crumbsPrint();
