@@ -17,6 +17,7 @@
 #include "../hal/ble_hid.h"
 #include "../hal/display.h"
 #include "../hal/crumbs.h"
+#include <mbedtls/base64.h>
 #include "../net/regions.h"
 #include "../net/weather.h"
 #include "../net/wifi_setup.h"
@@ -273,6 +274,25 @@ struct Stats {
 };
 static Stats stats;
 static uint32_t pcLastMs = 0;   // when the last line from the PC app arrived (0 = never)
+
+// Now playing on the PC (companion/PROTOCOL.md, phase 2)
+struct Music {
+    bool known = false, playing = false;
+    int pos = 0, dur = 0;            // seconds, pos as of `at`
+    uint32_t at = 0;                 // millis() when the last 'm' line arrived
+    char coverId[12] = "0";          // the cover the PC says goes with this track ("0": none)
+    char app[24] = "", title[64] = "", artist[48] = "", album[48] = "";
+};
+static Music music;
+static bool musicDirty = false;      // the shown track changed: redraw what shows it
+static const int COVER_PX = 120;
+static uint8_t *coverPixels = nullptr, *coverIncoming = nullptr;   // RGB565, in PSRAM
+static lv_image_dsc_t coverDsc;
+static char coverShown[12] = "";     // id of the cover in coverPixels ("" = none)
+static char coverInId[12] = "";
+static int coverInChunks = 0;
+static uint64_t coverInGot = 0;      // one bit per chunk received
+static uint32_t coverAskedAt = 0;
 static bool pcConnected() { return pcLastMs && millis() - pcLastMs < 4000; }
 static const int HISTORY = 60;
 static uint8_t cpuHistory[HISTORY], gpuHistory[HISTORY];
@@ -288,6 +308,7 @@ static lv_obj_t *wChart;
 static lv_chart_series_t *wCpuSeries, *wGpuSeries;
 static lv_obj_t *wPlayName, *wPlayBar, *wPlayTime;
 static lv_obj_t *wWifiStatus, *wKeysStatus, *wPairStatus, *wStatusBt, *wStatusPc;
+static lv_obj_t *wMusicBar, *wMusicPos;
 static lv_obj_t *wCpuName, *wGpuName, *wGpuVram, *wCpuExtra, *wGpuExtra, *wLegendCpu, *wLegendGpu, *wLegendCpuBox, *wLegendGpuBox, *wFocusName;
 static lv_obj_t *wTimerPill, *wTimerPillText, *wTimerTime, *wTimerBar, *wTimerTenth, *wTimerSide;
 static int lockPillY = 0;
@@ -516,6 +537,7 @@ static void clearRefs() {
     wPlayName = wPlayBar = wPlayTime = nullptr;
     wWifiStatus = nullptr;
     wKeysStatus = wPairStatus = wStatusBt = wStatusPc = nullptr;
+    wMusicBar = wMusicPos = nullptr;
     wCpuName = wGpuName = wGpuVram = wCpuExtra = wGpuExtra = wLegendCpu = wLegendGpu = wLegendCpuBox = wLegendGpuBox = wFocusName = nullptr;
     wSleepLine = nullptr;
     wLock1Time = wLock1AmPm = wLock2Time = wLock2AmPm = wLock2Day = nullptr;
@@ -1000,9 +1022,118 @@ static void buildMonitorFocus() {
     }
 }
 
+// ---- Now playing (from the PC app) ----
+
+static bool musicActive() { return pcConnected() && music.known && millis() - music.at < 5000; }
+static bool coverReady() { return coverPixels && coverShown[0] && !strcmp(coverShown, music.coverId); }
+
+static int musicPosNow() {
+    int p = music.pos + (music.playing ? (int)((millis() - music.at) / 1000) : 0);
+    return music.dur > 0 ? LV_MIN(p, music.dur) : p;
+}
+
+static void mmss(char *b, size_t n, int s) {
+    if (s >= 3600) snprintf(b, n, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60);
+    else snprintf(b, n, "%d:%02d", s / 60, s % 60);
+}
+
+// The cover, or a note on a dark square when there's none. size: drawn size in px.
+static lv_obj_t *coverImage(lv_obj_t *parent, int x, int y, int size) {
+    const ThemeColors &th = theme();
+    if (coverReady()) {
+        lv_obj_t *img = lv_image_create(parent);
+        lv_image_set_src(img, &coverDsc);
+        lv_obj_set_pos(img, x, y);
+        if (size != COVER_PX) {
+            lv_obj_set_size(img, size, size);
+            lv_image_set_inner_align(img, LV_IMAGE_ALIGN_STRETCH);
+        }
+        lv_obj_set_style_radius(img, size >= 60 ? 10 : 4, 0);
+        lv_obj_set_style_clip_corner(img, true, 0);
+        return img;
+    }
+    lv_obj_t *b = box(parent, x, y, size, size, 0x2A313B, size >= 60 ? 10 : 4);
+    text(b, size >= 60 ? F40 : F14, th.muted, LV_ALIGN_CENTER, 0, 0, LV_SYMBOL_AUDIO);
+    return b;
+}
+
+static void musicCard() {
+    const ThemeColors &th = theme();
+    lv_obj_t *c = card(scr, 8, 36, 464, 150);
+    coverImage(c, 15, 15, COVER_PX);
+    text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 150, 12, music.playing ? LV_SYMBOL_AUDIO "  Now playing" : LV_SYMBOL_PAUSE "  Paused");
+    text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -14, 12, music.app);
+    lv_obj_t *t = text(c, F28, th.ink, LV_ALIGN_TOP_LEFT, 150, 34, music.title);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(t, 300);
+    lv_obj_t *a = text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, 150, 70, music.artist[0] ? music.artist : music.album);
+    lv_label_set_long_mode(a, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(a, 300);
+    wMusicPos = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 150, 112, "");
+    char d[12];
+    mmss(d, sizeof(d), music.dur);
+    text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -14, 112, music.dur > 0 ? d : "");
+    wMusicBar = bar(c, 200, 118, 196, 6, 0, col(th.accent));
+}
+
+// Sounds while music plays on the PC: the music on top, the deck's sounds below
+static void buildSoundsWithMusic() {
+    const ThemeColors &th = theme();
+    musicCard();
+    lv_obj_t *c = card(scr, 8, 194, 464, 118);
+    char line[48];
+    if (playing >= 0) snprintf(line, sizeof(line), LV_SYMBOL_AUDIO "  Playing sound: %s", SOUND_NAMES[playing]);
+    else snprintf(line, sizeof(line), LV_SYMBOL_AUDIO "  Sounds: press Knob 4 to pick one");
+    text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 12, line);
+    text(c, F20, th.ink, LV_ALIGN_TOP_LEFT, 16, 42, LV_SYMBOL_VOLUME_MAX "  Knob 1 sets the PC's volume");
+    text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 82, "Pause or skip from the PC; knob controls come next");
+}
+
+// The song line on the lock screen: a small cover, the title and the artist
+static lv_obj_t *musicPill(lv_obj_t *parent) {
+    const ThemeColors &th = theme();
+    lv_obj_t *p = lv_obj_create(parent);
+    lv_obj_remove_style_all(p);
+    lv_obj_remove_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(p, LV_SIZE_CONTENT, 30);
+    lv_obj_set_flex_flow(p, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(p, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_gap(p, 8, 0);
+    lv_obj_set_style_pad_left(p, 4, 0);
+    lv_obj_set_style_pad_right(p, 14, 0);
+    lv_obj_set_style_radius(p, 15, 0);
+    lv_obj_set_style_bg_color(p, col(0x11151B), 0);
+    lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
+    lv_obj_t *cv = coverImage(p, 0, 0, 22);
+    lv_obj_set_style_radius(cv, 11, 0);
+    lv_obj_t *t = lv_label_create(p);
+    lv_obj_set_style_text_font(t, F14, 0);
+    lv_obj_set_style_text_color(t, col(th.ink), 0);
+    lv_label_set_text(t, music.title);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_obj_update_layout(t);
+    if (lv_obj_get_width(t) > 250) lv_obj_set_width(t, 250);
+    if (music.artist[0]) {
+        lv_obj_t *a = lv_label_create(p);
+        lv_obj_set_style_text_font(a, F14, 0);
+        lv_obj_set_style_text_color(a, col(th.muted), 0);
+        lv_label_set_text(a, music.artist);
+        lv_label_set_long_mode(a, LV_LABEL_LONG_DOT);
+        lv_obj_update_layout(a);
+        if (lv_obj_get_width(a) > 140) lv_obj_set_width(a, 140);
+    }
+    return p;
+}
+
+static bool musicOnLock() { return musicActive() && music.playing; }
+
 static void buildSounds() {
     const ThemeColors &th = theme();
     statusBar("Sounds", true);
+    if (mode == MODE_NONE && musicActive()) {
+        buildSoundsWithMusic();
+        return;
+    }
     if (mode == MODE_FOCUS) {
         lv_obj_t *c = card(scr, 8, 36, 464, 276, true);
         static char head[24], dur[12];
@@ -1696,7 +1827,7 @@ static const int LOCK_DATE_GAP = 4, LOCK_WEATHER_GAP = 14, LOCK_WEATHER_H = 40, 
 
 static int lockBelowClock() {
     return LOCK_DATE_GAP + lv_font_get_line_height(F20) + LOCK_WEATHER_GAP + LOCK_WEATHER_H +
-           (pillKind() != PILL_NONE ? LOCK_PILL_GAP + LOCK_PILL_H : 0);
+           (musicOnLock() ? LOCK_PILL_GAP + LOCK_PILL_H : 0) + (pillKind() != PILL_NONE ? LOCK_PILL_GAP + LOCK_PILL_H : 0);
 }
 
 static int lockTop() {
@@ -1894,6 +2025,7 @@ static void buildLockTwo() {
     }
     wDate = flexText(root, F20, th.ink, "");
     lockWeatherRow(root);
+    if (musicOnLock()) musicPill(root);
     if (pillKind() != PILL_NONE) {
         timerPill(root, F20, LOCK_PILL_H);
         lockPillY = -1;   // laid out by the column, not placed by refreshClock
@@ -1959,8 +2091,14 @@ static void buildLock() {
         lv_label_set_text(n, wifiConnected() ? "Updating weather" : LV_SYMBOL_WIFI "  No weather");
     }
     lv_obj_align(row, LV_ALIGN_TOP_MID, 0, y);
+    y += LOCK_WEATHER_H;
+    if (musicOnLock()) {
+        lv_obj_t *mp = musicPill(scr);
+        lv_obj_align(mp, LV_ALIGN_TOP_MID, 0, y + LOCK_PILL_GAP);
+        y += LOCK_PILL_GAP + LOCK_PILL_H;
+    }
     if (pillKind() != PILL_NONE) {
-        lockPillY = y + LOCK_WEATHER_H + LOCK_PILL_GAP;
+        lockPillY = y + LOCK_PILL_GAP;
         timerPill(scr, F20, LOCK_PILL_H);
     }
 }
@@ -2133,6 +2271,13 @@ static void refreshValues() {
         }
     }
     if (wRamBar) { lv_bar_set_value(wRamBar, pc ? stats.ram : 0, LV_ANIM_OFF); lv_obj_set_style_bg_color(wRamBar, cRam, LV_PART_INDICATOR); }
+    if (wMusicBar) {
+        int p = musicPosNow();
+        char b[12];
+        mmss(b, sizeof(b), p);
+        lv_label_set_text(wMusicPos, b);
+        lv_bar_set_value(wMusicBar, music.dur > 0 ? p * 100 / music.dur : 0, LV_ANIM_OFF);
+    }
     // Names, clock and VRAM lines
     auto setName = [&](lv_obj_t *l, const char *v) {
         if (l) lv_label_set_text(l, pc && v[0] ? v : "--");
@@ -3042,6 +3187,109 @@ static void handlePcLine(char *line) {
             else if (!strcmp(k, "vramu")) stats.vramUsed = v;
             else if (!strcmp(k, "vramt")) stats.vramTotal = v;
         }
+    } else if (!strcmp(cmd, "m")) {
+        // "m state=play pos=102 dur=238 cover=<id> | app | title | artist | album"
+        bool wasKnown = music.known, wasPlaying = music.playing;
+        char oldTitle[64], oldCover[12];
+        strlcpy(oldTitle, music.title, sizeof(oldTitle));
+        strlcpy(oldCover, music.coverId, sizeof(oldCover));
+        bool none = false;
+        for (char *kv = strtok_r(nullptr, " ", &save); kv; kv = strtok_r(nullptr, " ", &save)) {
+            char *eq = strchr(kv, '=');
+            if (!eq) continue;
+            *eq = 0;
+            const char *v = eq + 1;
+            if (!strcmp(kv, "state")) {
+                none = !strcmp(v, "none");
+                music.playing = !strcmp(v, "play");
+            } else if (!strcmp(kv, "pos")) music.pos = atoi(v);
+            else if (!strcmp(kv, "dur")) music.dur = atoi(v);
+            else if (!strcmp(kv, "cover")) strlcpy(music.coverId, v, sizeof(music.coverId));
+        }
+        music.known = !none;
+        music.at = millis();
+        if (!none && text) {
+            char *fields[4] = {};
+            char *rest = text;
+            for (int i = 0; i < 4 && rest; i++) {
+                char *bar = strchr(rest, '|');
+                if (bar) *bar = 0;
+                char *f = rest;
+                while (*f == ' ') f++;
+                for (char *e = f + strlen(f); e > f && e[-1] == ' '; ) *--e = 0;
+                fields[i] = f;
+                rest = bar ? bar + 1 : nullptr;
+            }
+            strlcpy(music.app, fields[0] ? fields[0] : "", sizeof(music.app));
+            strlcpy(music.title, fields[1] ? fields[1] : "", sizeof(music.title));
+            strlcpy(music.artist, fields[2] ? fields[2] : "", sizeof(music.artist));
+            strlcpy(music.album, fields[3] ? fields[3] : "", sizeof(music.album));
+        }
+        if (music.known != wasKnown || music.playing != wasPlaying || strcmp(oldTitle, music.title) || strcmp(oldCover, music.coverId)) {
+            musicDirty = true;
+        }
+        // A cover we don't have (missed while the deck restarted): ask for it, now and then
+        if (music.known && strcmp(music.coverId, "0") && strcmp(music.coverId, coverShown) && strcmp(music.coverId, coverInId) &&
+            millis() - coverAskedAt > 5000) {
+            coverAskedAt = millis();
+            Serial.printf("!coverneed %s\n", music.coverId);
+        }
+    } else if (!strcmp(cmd, "cv")) {
+        // "cv id=<id> w=120 h=120 n=<chunks>": a cover follows in n 'cd' lines
+        int w = 0, h = 0, n = 0;
+        char id[12] = "";
+        for (char *kv = strtok_r(nullptr, " ", &save); kv; kv = strtok_r(nullptr, " ", &save)) {
+            if (!strncmp(kv, "id=", 3)) strlcpy(id, kv + 3, sizeof(id));
+            else if (!strncmp(kv, "w=", 2)) w = atoi(kv + 2);
+            else if (!strncmp(kv, "h=", 2)) h = atoi(kv + 2);
+            else if (!strncmp(kv, "n=", 2)) n = atoi(kv + 2);
+        }
+        if (!coverPixels) coverPixels = (uint8_t *)heap_caps_malloc(COVER_PX * COVER_PX * 2, MALLOC_CAP_SPIRAM);
+        if (!coverIncoming) coverIncoming = (uint8_t *)heap_caps_malloc(COVER_PX * COVER_PX * 2, MALLOC_CAP_SPIRAM);
+        if (w == COVER_PX && h == COVER_PX && n > 0 && n <= 64 && coverIncoming) {
+            strlcpy(coverInId, id, sizeof(coverInId));
+            coverInChunks = n;
+            coverInGot = 0;
+        } else {
+            coverInId[0] = 0;
+        }
+    } else if (!strcmp(cmd, "cd")) {
+        // "cd <i> <base64>": chunk i, 900 base64 characters = 675 bytes each (the last is shorter)
+        char *idx = strtok_r(nullptr, " ", &save), *b64 = strtok_r(nullptr, " ", &save);
+        if (!coverInId[0] || !idx || !b64) return;
+        int i = atoi(idx);
+        if (i < 0 || i >= coverInChunks) return;
+        size_t off = (size_t)i * 675, cap = COVER_PX * COVER_PX * 2, outLen = 0;
+        if (off >= cap) return;
+        if (mbedtls_base64_decode(coverIncoming + off, cap - off, &outLen, (const unsigned char *)b64, strlen(b64)) == 0) {
+            coverInGot |= 1ULL << i;
+        }
+    } else if (!strcmp(cmd, "ce")) {
+        // "ce id=<id>": the cover is complete if every chunk arrived; otherwise ask again
+        char *kv = strtok_r(nullptr, " ", &save);
+        const char *id = (kv && !strncmp(kv, "id=", 3)) ? kv + 3 : "";
+        uint64_t all = coverInChunks >= 64 ? ~0ULL : ((1ULL << coverInChunks) - 1);
+        if (coverInId[0] && !strcmp(id, coverInId) && coverInGot == all && coverPixels) {
+            uint8_t *t = coverPixels;
+            coverPixels = coverIncoming;
+            coverIncoming = t;
+            strlcpy(coverShown, coverInId, sizeof(coverShown));
+            coverDsc = {};
+            coverDsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+            coverDsc.header.cf = LV_COLOR_FORMAT_RGB565;
+            coverDsc.header.w = COVER_PX;
+            coverDsc.header.h = COVER_PX;
+            coverDsc.header.stride = COVER_PX * 2;
+            coverDsc.data_size = COVER_PX * COVER_PX * 2;
+            coverDsc.data = coverPixels;
+            lv_image_cache_drop(&coverDsc);   // same pointer as an older cover: forget the cached copy
+            musicDirty = true;
+            Serial.printf("pc: cover %s\n", coverShown);
+        } else if (id[0]) {
+            Serial.printf("!coverneed %s\n", id);
+            coverAskedAt = millis();
+        }
+        coverInId[0] = 0;
     } else if (!strcmp(cmd, "n") && text) {
         // "<cpu> | <gpu> | <cpu short> | <gpu short>"
         char *fields[4] = {};
@@ -3264,6 +3512,19 @@ void appUpdate() {
         if (changed == 1) lastSavedKey = which;
         else if (changed > 1) lastSavedKey = -2;   // a reset
         refreshKeysStatus();
+    }
+
+    // The PC's track changed (or a cover arrived, or the music stopped): redraw what shows it
+    static bool wasMusic = false;
+    if (musicActive() != wasMusic) {
+        wasMusic = musicActive();
+        musicDirty = true;
+    }
+    if (musicDirty && !controlsUp && !timerAlert) {
+        musicDirty = false;
+        bool onSounds = !locked && page == PAGE_SOUNDS && mode == MODE_NONE;
+        bool onLock = locked && !sleepShown && !robotShowing;
+        if (onSounds || onLock) rebuild();
     }
 
     crumb(CR_CAL);

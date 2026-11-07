@@ -22,3 +22,13 @@ app sends stats every second, which keeps the link up.
 | `!deck 1 fw=<build> batt=<0-100, or -1 on USB only>` | deck to PC | Answer to `@hi`. |
 | `@s cpu=38 cput=62 cpumhz=4200 gpu=72 gput=81 gpumhz=1890 gpuw=168 ram=58 ramu=18.6 ramt=32 down=12.0 up=1.0 \| NVIDIA GeForce RTX 3060` | PC to deck | Stats. Percentages are 0-100, temperatures in Celsius, network in MB/s, RAM in GB. A value the PC can't read is `-`. The GPU's name follows the `\|`. |
 | `!batt 78` | deck to PC | Battery, every 10 s while connected. |
+
+## Phase 2: now playing
+
+| Line | Direction | Meaning |
+|---|---|---|
+| `@m state=play pos=102 dur=238 cover=<id> \| <app> \| <title> \| <artist> \| <album>` | PC to deck | The track, every second. `state` is `play` or `pause`; `@m state=none` when nothing is playing. `cover=0`: no cover. |
+| `@cv id=<id> w=120 h=120 n=<chunks>` | PC to deck | A cover follows: 120 x 120 RGB565, little-endian, row by row. |
+| `@cd <i> <base64>` | PC to deck | Chunk `i` (from 0): 900 base64 characters (675 bytes), the last one shorter. The PC sends one every 15 ms. |
+| `@ce id=<id>` | PC to deck | The cover is complete. The deck shows it only if every chunk arrived. |
+| `!coverneed <id>` | deck to PC | A cover went missing or broke: send it again. |

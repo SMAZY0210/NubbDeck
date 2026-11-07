@@ -13,6 +13,7 @@ import time
 from logging.handlers import RotatingFileHandler
 
 from .deck_link import DeckLink
+from .media import MediaWatcher, cover_id, cover_lines, track_line
 from .stats import StatsReader, cpu_name, names_line, stats_line
 
 APP_NAME = "StreamdeckV2"
@@ -43,7 +44,10 @@ def setup_logging(verbose):
 
 class Companion:
     def __init__(self, log_deck=False):
-        self.link = DeckLink(log_deck=log_deck)
+        self.link = DeckLink(on_line=self._on_deck_line, log_deck=log_deck)
+        self.media = MediaWatcher()
+        self._cover_sent = None          # id of the cover the deck has (reset on reconnect)
+        self._cover_busy = threading.Lock()
         self.stats = StatsReader()
         self.paused = False
         self.cpu = cpu_name()
@@ -53,10 +57,12 @@ class Companion:
 
     def start(self):
         self.link.start()
+        self.media.start()
         threading.Thread(target=self._stats_loop, name="stats", daemon=True).start()
 
     def stop(self):
         self._stop.set()
+        self.media.stop()
         self.link.stop()
 
     def status_text(self):
@@ -64,6 +70,40 @@ class Companion:
             return "Looking for the deck..."
         b = self.link.battery
         return f"Connected over USB ({self.link.port_name})" + (f", battery {b}%" if b is not None else "")
+
+    def _send_music(self):
+        t = self.media.track
+        self.link.send(track_line(t))
+        if t is not None and t.cover and cover_id(t.cover) != self._cover_sent:
+            self._send_cover(t.cover)
+
+    def _send_cover(self, rgb565):
+        """Sends a cover in its own thread, a line every 15 ms, so the deck's buffer keeps up."""
+        if not self._cover_busy.acquire(blocking=False):
+            return
+        cid = cover_id(rgb565)
+        self._cover_sent = cid
+
+        def run():
+            try:
+                for line in cover_lines(rgb565):
+                    if not self.link.send(line):
+                        self._cover_sent = None
+                        return
+                    time.sleep(0.015)
+                log.info("cover %s sent", cid)
+            finally:
+                self._cover_busy.release()
+        threading.Thread(target=run, name="cover", daemon=True).start()
+
+    def _on_deck_line(self, body):
+        parts = body.split()
+        if parts and parts[0] == "coverneed":
+            t = self.media.track
+            if t is not None and t.cover and len(parts) > 1 and cover_id(t.cover) == parts[1]:
+                log.info("deck asks for cover %s again", parts[1])
+                self._cover_sent = None
+                self._send_cover(t.cover)
 
     def _stats_loop(self):
         next_t = time.monotonic()
@@ -77,8 +117,10 @@ class Companion:
                     if self._names_tick % 10 == 0:   # on connect, then every 10 s
                         self.link.send(names_line(self.cpu, s.get("gpuname")))
                     self._names_tick += 1
+                    self._send_music()
                 else:
                     self._names_tick = 0
+                    self._cover_sent = None
             except Exception:
                 log.exception("stats failed")
             self._stop.wait(max(0.05, next_t - time.monotonic()))

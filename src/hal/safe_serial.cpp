@@ -10,6 +10,8 @@ static const uint32_t STALL_MS = 30;
 static bool stalled = false;
 
 void SafeSerialClass::begin(unsigned long baud) {
+    // Room for an album cover arriving while the screen is busy drawing (the PC paces it too)
+    Serial.setRxBufferSize(8192);
     Serial.begin(baud);
     Serial.setTxTimeoutMs(0);   // don't wait for the write lock either
 }
