@@ -268,8 +268,8 @@ static uint32_t playStart = 0;
 // PC stats, from the companion app (companion/PROTOCOL.md). -1 = the PC can't read it.
 struct Stats {
     float cpu = 0, gpu = 0, ram = 0, cpuTemp = -1, gpuTemp = -1, down = 0, up = 0;
-    float ramUsed = -1, ramTotal = -1, cpuMhz = -1, gpuMhz = -1, gpuW = -1;
-    char gpuName[48] = "";
+    float ramUsed = -1, ramTotal = -1, cpuMhz = -1, gpuMhz = -1, gpuW = -1, vramUsed = -1, vramTotal = -1;
+    char cpuName[48] = "", gpuName[48] = "", cpuShort[24] = "", gpuShort[24] = "";
 };
 static Stats stats;
 static uint32_t pcLastMs = 0;   // when the last line from the PC app arrived (0 = never)
@@ -288,6 +288,7 @@ static lv_obj_t *wChart;
 static lv_chart_series_t *wCpuSeries, *wGpuSeries;
 static lv_obj_t *wPlayName, *wPlayBar, *wPlayTime;
 static lv_obj_t *wWifiStatus, *wKeysStatus, *wPairStatus, *wStatusBt, *wStatusPc;
+static lv_obj_t *wCpuName, *wGpuName, *wGpuVram, *wCpuExtra, *wGpuExtra, *wLegendCpu, *wLegendGpu, *wLegendCpuBox, *wLegendGpuBox, *wFocusName;
 static lv_obj_t *wTimerPill, *wTimerPillText, *wTimerTime, *wTimerBar, *wTimerTenth, *wTimerSide;
 static int lockPillY = 0;
 static lv_obj_t *alertLayer;
@@ -515,6 +516,7 @@ static void clearRefs() {
     wPlayName = wPlayBar = wPlayTime = nullptr;
     wWifiStatus = nullptr;
     wKeysStatus = wPairStatus = wStatusBt = wStatusPc = nullptr;
+    wCpuName = wGpuName = wGpuVram = wCpuExtra = wGpuExtra = wLegendCpu = wLegendGpu = wLegendCpuBox = wLegendGpuBox = wFocusName = nullptr;
     wSleepLine = nullptr;
     wLock1Time = wLock1AmPm = wLock2Time = wLock2AmPm = wLock2Day = nullptr;
     wTimerPill = wTimerPillText = wTimerTime = wTimerBar = wTimerTenth = wTimerSide = nullptr;
@@ -566,13 +568,19 @@ static void statusBar(const char *title, bool showClock, const char *sub = nullp
     if (page != PAGE_TIMER) timerPill(scr, F14, 22);
 }
 
-static void statCard(int x, const char *name, lv_obj_t *&val, lv_obj_t *&sub, lv_obj_t *&b) {
+// Home's usage card: label and temperature, then the chip's name (RAM: the amount in use), then
+// the percentage, and for the GPU a VRAM line
+static void statCard(int x, const char *name, lv_obj_t *&val, lv_obj_t *&sub, lv_obj_t *&b, lv_obj_t *&chip, lv_obj_t **extra) {
     const ThemeColors &th = theme();
     lv_obj_t *c = card(scr, x, 184, 149, 128);
-    text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 10, name);
-    sub = text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -10, 10, "");
-    val = text(c, F40, th.ink, LV_ALIGN_TOP_LEFT, 10, 34, "");
-    b = bar(c, 10, 108, 129, 6, 0, col(th.ok));
+    text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 8, name);
+    sub = text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -10, 8, "");
+    chip = text(c, F14, th.ink, LV_ALIGN_TOP_LEFT, 10, 25, "");
+    lv_label_set_long_mode(chip, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(chip, 129);
+    val = text(c, F40, th.ink, LV_ALIGN_TOP_LEFT, 10, 40, "");
+    if (extra) *extra = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 90, "");
+    b = bar(c, 10, 114, 129, 6, 0, col(th.ok));
 }
 
 // The right-hand weather block on Home
@@ -726,11 +734,10 @@ static void buildHome() {
         calCard();
         return;
     }
-    lv_obj_t *dummy;
-    statCard(8, "CPU", wCpuVal, wCpuSub, wCpuBar);
-    statCard(165, "GPU", wGpuVal, wGpuSub, wGpuBar);
-    statCard(323, "RAM", wRamVal, dummy, wRamBar);
-    wRamText = dummy;
+    lv_obj_t *noTemp;
+    statCard(8, "CPU", wCpuVal, wCpuSub, wCpuBar, wCpuName, nullptr);
+    statCard(165, "GPU", wGpuVal, wGpuSub, wGpuBar, wGpuName, &wGpuVram);
+    statCard(323, "RAM", wRamVal, noTemp, wRamBar, wRamText, nullptr);
 }
 
 // ---- Forecast (Home, two quick Knob 4 presses) ----
@@ -856,13 +863,16 @@ static void buildForecast() {
     lv_obj_set_width(an, 100);
 }
 
-static void gaugeCard(int x, const char *name, bool hl, lv_obj_t *&a, lv_obj_t *&val, lv_obj_t *&sub) {
+static void gaugeCard(int x, const char *name, bool hl, lv_obj_t *&a, lv_obj_t *&val, lv_obj_t *&sub, lv_obj_t *&extra) {
     const ThemeColors &th = theme();
     lv_obj_t *c = card(scr, x, 8, 150, 152, hl);
-    a = arc(c, 19, 8, 112, 9, 0, col(th.ok));
-    val = text(c, F28, th.ink, LV_ALIGN_TOP_MID, 0, 50, "");
-    text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 12, -8, name);
-    sub = text(c, F14, th.muted, LV_ALIGN_BOTTOM_RIGHT, -12, -8, "");
+    a = arc(c, 23, 4, 104, 9, 0, col(th.ok));
+    val = text(c, F28, th.ink, LV_ALIGN_TOP_MID, 0, 42, "");
+    text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 12, 104, name);
+    sub = text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -12, 104, "");
+    extra = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 12, 124, "");   // CPU clock, GPU VRAM
+    lv_label_set_long_mode(extra, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(extra, 126);
 }
 
 static void makeChart(lv_obj_t *parent, int x, int y, int w, int h, bool cpu, bool gpu) {
@@ -896,8 +906,8 @@ enum { MON_CPU, MON_GPU, MON_RAM, MON_NET, MON_CHART, MON_COUNT };
 static void buildMonitor() {
     const ThemeColors &th = theme();
     bool hl = mode == MODE_HIGHLIGHT;
-    gaugeCard(8, "CPU", hl && sel == MON_CPU, wCpuArc, wCpuVal, wCpuSub);
-    gaugeCard(166, "GPU", hl && sel == MON_GPU, wGpuArc, wGpuVal, wGpuSub);
+    gaugeCard(8, "CPU", hl && sel == MON_CPU, wCpuArc, wCpuVal, wCpuSub, wCpuExtra);
+    gaugeCard(166, "GPU", hl && sel == MON_GPU, wGpuArc, wGpuVal, wGpuSub, wGpuExtra);
 
     lv_obj_t *r = card(scr, 324, 8, 148, 72, hl && sel == MON_RAM);
     text(r, F14, th.muted, LV_ALIGN_TOP_LEFT, 8, 6, "RAM");
@@ -913,10 +923,11 @@ static void buildMonitor() {
 
     lv_obj_t *c = card(scr, 8, 168, 464, 144, hl && sel == MON_CHART);
     text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 8, 8, "Last 60 s");
-    box(c, 352, 15, 12, 3, th.accent, 0);
-    text(c, F14, th.ink, LV_ALIGN_TOP_LEFT, 368, 8, "CPU");
-    box(c, 406, 15, 12, 3, th.muted, 0);
-    text(c, F14, th.ink, LV_ALIGN_TOP_LEFT, 422, 8, "GPU");
+    // Legend: the chips' short names, packed from the right in refreshValues
+    wLegendCpuBox = box(c, 0, 15, 12, 3, th.accent, 0);
+    wLegendCpu = text(c, F14, th.ink, LV_ALIGN_TOP_LEFT, 0, 8, "CPU");
+    wLegendGpuBox = box(c, 0, 15, 12, 3, th.muted, 0);
+    wLegendGpu = text(c, F14, th.ink, LV_ALIGN_TOP_RIGHT, -8, 8, "GPU");
     makeChart(c, 8, 32, 448, 104, true, true);
 }
 
@@ -936,24 +947,38 @@ static void buildMonitorFocus() {
         lv_obj_t *&sub = isCpu ? wCpuSub : wGpuSub;
         a = arc(c, 12, 12, 192, 14, 0, col(th.ok));
         val = text(c, F40, th.ink, LV_ALIGN_TOP_LEFT, 66, 88, "");
-        text(c, F20, th.ink, LV_ALIGN_TOP_LEFT, 90, 176, isCpu ? "CPU" : "GPU");
+        const char *shortName = isCpu ? stats.cpuShort : stats.gpuShort;
+        lv_obj_t *nm = text(c, F20, th.ink, LV_ALIGN_TOP_LEFT, 12, 176, pcConnected() && shortName[0] ? shortName : (isCpu ? "CPU" : "GPU"));
+        lv_obj_set_width(nm, 192);
+        lv_obj_set_style_text_align(nm, LV_TEXT_ALIGN_CENTER, 0);
+        lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
         text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 12, -10, "Hold Knob 4 to go back");
-        statLine(c, 14, "Temp", sub);
+        const char *fullName = isCpu ? stats.cpuName : stats.gpuName;
+        wFocusName = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 228, 4, pcConnected() ? fullName : "");
+        lv_label_set_long_mode(wFocusName, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(wFocusName, 220);
+        statLine(c, 24, "Temp", sub);
         lv_obj_t *tmp;
-        statLine(c, 44, "Clock", tmp);
+        statLine(c, 50, "Clock", tmp);
         float mhz = isCpu ? stats.cpuMhz : stats.gpuMhz;
         if (pcConnected() && mhz >= 0) lv_label_set_text_fmt(tmp, "%d MHz", (int)lroundf(mhz));
         else lv_label_set_text(tmp, "--");
-        statLine(c, 74, isCpu ? "Power" : "Power", tmp);
+        statLine(c, 76, "Power", tmp);
         float w = isCpu ? -1 : stats.gpuW;   // CPU power needs the admin helper (later)
         if (pcConnected() && w >= 0) lv_label_set_text_fmt(tmp, "%d W", (int)lroundf(w));
         else lv_label_set_text(tmp, "--");
-        if (!isCpu && pcConnected() && stats.gpuName[0]) {
-            lv_obj_t *gn = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 12, 214, stats.gpuName);
-            lv_label_set_long_mode(gn, LV_LABEL_LONG_DOT);
-            lv_obj_set_width(gn, 200);
+        if (!isCpu) {
+            statLine(c, 102, "VRAM", tmp);
+            if (pcConnected() && stats.vramUsed >= 0) {
+                char vb[24];
+                if (stats.vramTotal > 0) snprintf(vb, sizeof(vb), "%.1f / %.0f GB", stats.vramUsed, stats.vramTotal);
+                else snprintf(vb, sizeof(vb), "%.1f GB", stats.vramUsed);
+                lv_label_set_text(tmp, vb);
+            } else {
+                lv_label_set_text(tmp, "--");
+            }
         }
-        makeChart(c, 228, 120, 220, 110, isCpu, !isCpu);
+        makeChart(c, 228, 136, 220, 100, isCpu, !isCpu);
     } else if (sel == MON_RAM) {
         text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, 16, 14, "RAM");
         wRamVal = text(c, D96, th.ink, LV_ALIGN_TOP_LEFT, 16, 56, "");
@@ -2108,6 +2133,37 @@ static void refreshValues() {
         }
     }
     if (wRamBar) { lv_bar_set_value(wRamBar, pc ? stats.ram : 0, LV_ANIM_OFF); lv_obj_set_style_bg_color(wRamBar, cRam, LV_PART_INDICATOR); }
+    // Names, clock and VRAM lines
+    auto setName = [&](lv_obj_t *l, const char *v) {
+        if (l) lv_label_set_text(l, pc && v[0] ? v : "--");
+    };
+    setName(wCpuName, stats.cpuShort);
+    setName(wGpuName, stats.gpuShort);
+    char vb[32];
+    if (pc && stats.vramUsed >= 0) {
+        if (stats.vramTotal > 0) snprintf(vb, sizeof(vb), "VRAM %.1f / %.0f GB", stats.vramUsed, stats.vramTotal);
+        else snprintf(vb, sizeof(vb), "VRAM %.1f GB", stats.vramUsed);
+    } else {
+        snprintf(vb, sizeof(vb), "VRAM --");
+    }
+    if (wGpuVram) lv_label_set_text(wGpuVram, vb);
+    if (wGpuExtra) lv_label_set_text(wGpuExtra, vb);
+    if (wCpuExtra) {
+        if (pc && stats.cpuMhz > 0) lv_label_set_text_fmt(wCpuExtra, "%d.%d GHz", (int)(stats.cpuMhz / 1000), (int)(stats.cpuMhz / 100) % 10);
+        else lv_label_set_text(wCpuExtra, "--");
+    }
+    if (wLegendCpu && wLegendGpu) {   // pack from the right: [box] cpu  [box] gpu
+        lv_label_set_text(wLegendGpu, pc && stats.gpuShort[0] ? stats.gpuShort : "GPU");
+        lv_label_set_text(wLegendCpu, pc && stats.cpuShort[0] ? stats.cpuShort : "CPU");
+        lv_obj_update_layout(wLegendGpu);
+        lv_obj_align_to(wLegendGpuBox, wLegendGpu, LV_ALIGN_OUT_LEFT_MID, -4, 0);
+        lv_obj_align_to(wLegendCpu, wLegendGpuBox, LV_ALIGN_OUT_LEFT_MID, -12, 0);
+        lv_obj_update_layout(wLegendCpu);
+        lv_obj_align_to(wLegendCpuBox, wLegendCpu, LV_ALIGN_OUT_LEFT_MID, -4, 0);
+    }
+    if (wRamText && !(page == PAGE_MONITOR)) {   // Home: "12.8 / 16 GB" on the name line
+        if (pc && stats.ramUsed >= 0 && stats.ramTotal > 0) lv_label_set_text_fmt(wRamText, "%d.%d / %d GB", (int)stats.ramUsed, (int)(stats.ramUsed * 10) % 10, (int)lroundf(stats.ramTotal));
+    }
     auto net = [&](lv_obj_t *l, float v) {
         if (!l) return;
         if (!pc || v < 0) lv_label_set_text(l, "--");
@@ -2983,8 +3039,26 @@ static void handlePcLine(char *line) {
             else if (!strcmp(k, "ramt")) stats.ramTotal = v;
             else if (!strcmp(k, "down")) stats.down = v;
             else if (!strcmp(k, "up")) stats.up = v;
+            else if (!strcmp(k, "vramu")) stats.vramUsed = v;
+            else if (!strcmp(k, "vramt")) stats.vramTotal = v;
         }
-        if (text) strlcpy(stats.gpuName, text, sizeof(stats.gpuName));
+    } else if (!strcmp(cmd, "n") && text) {
+        // "<cpu> | <gpu> | <cpu short> | <gpu short>"
+        char *fields[4] = {};
+        char *rest = text;
+        for (int i = 0; i < 4 && rest; i++) {
+            char *bar = strchr(rest, '|');
+            if (bar) *bar = 0;
+            char *f = rest;
+            while (*f == ' ') f++;
+            for (char *e = f + strlen(f); e > f && e[-1] == ' '; ) *--e = 0;
+            fields[i] = f;
+            rest = bar ? bar + 1 : nullptr;
+        }
+        if (fields[0]) strlcpy(stats.cpuName, fields[0], sizeof(stats.cpuName));
+        if (fields[1]) strlcpy(stats.gpuName, fields[1], sizeof(stats.gpuName));
+        if (fields[2]) strlcpy(stats.cpuShort, fields[2], sizeof(stats.cpuShort));
+        if (fields[3]) strlcpy(stats.gpuShort, fields[3], sizeof(stats.gpuShort));
     }
 }
 
