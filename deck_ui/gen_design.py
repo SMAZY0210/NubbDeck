@@ -257,8 +257,11 @@ def lock_view(weather=True):
 
 lock = lock_view()
 
-def bigstat(x, label, val, c, pct, sub):
-    return card(x, 184, 149, 128, f'<div style="height: 100%; box-sizing: border-box; padding: 10px; display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between">{t(label, 14, MUTED)}{t(sub, 14, MUTED)}</div>{t(val, 40, c)}<div style="flex: 1"></div>{bar(pct, c, 6)}</div>')
+def bigstat(x, label, val, c, pct, sub, extra=None):
+    if extra is None and label == "GPU":
+        extra = "VRAM 1.9 / 12 GB"
+    ex = t(extra, 14, MUTED) if extra else ""
+    return card(x, 184, 149, 128, f'<div style="height: 100%; box-sizing: border-box; padding: 10px; display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between">{t(label, 14, MUTED)}{t(sub, 14, MUTED)}</div>{t(val, 40, c)}{ex}<div style="flex: 1"></div>{bar(pct, c, 6)}</div>')
 
 def weather_block(online=True):
     if not online:
@@ -334,20 +337,20 @@ themepick = status("Theme", 4) + f'<div style="position: absolute; left: 8px; to
 def monitor_board(hl=None):
     def border(k):
         return f"border: 3px solid {ACC}; " if hl == k else ""
-    def g(x, label, v, c, temp, tc, key):
-        return card(x, 8, 150, 152, f'<div style="display: flex; flex-direction: column; align-items: center; padding-top: 8px">{arc(v, 112, 9, c, t(f"{v}%", 28, c))}<div style="display: flex; justify-content: space-between; width: 126px; margin-top: -6px">{t(label, 14, MUTED)}{t(temp, 14, tc)}</div></div>', border(key))
+    def g(x, label, v, c, temp, tc, key, extra):
+        return card(x, 8, 150, 152, f'<div style="display: flex; flex-direction: column; align-items: center; padding-top: 4px">{arc(v, 104, 9, c, t(f"{v}%", 28, c))}<div style="display: flex; justify-content: space-between; width: 126px; margin-top: -8px">{t(label, 14, MUTED)}{t(temp, 14, tc)}</div><div style="width: 126px">{t(extra, 14, MUTED)}</div></div>', border(key))
     chart = f'<svg width="448" height="100" viewBox="0 0 448 100" role="img" aria-label="CPU and GPU load, last 60 seconds" style="display:block"><path d="M0 25H448M0 50H448M0 75H448" stroke="{LINE}" stroke-width="1"/><path d="{path(pts,448,100)}" fill="none" stroke="{ACC}" stroke-width="2"/><path d="{path(pg,448,100)}" fill="none" stroke="{MUTED}" stroke-width="2"/><circle cx="446" cy="{100-pts[-1]:.1f}" r="3" fill="{ACC}"/></svg>'
-    cc = card(8, 168, 464, 144, f'<div style="padding: 8px 8px 0; display: flex; flex-direction: column; gap: 8px"><div style="display: flex; gap: 8px; align-items: center">{t("Last 60 s", 14, MUTED)}<div style="flex:1"></div><span style="width: 12px; height: 3px; background: {ACC}; display:block"></span>{t("CPU",14)}<span style="width: 12px; height: 3px; background: {MUTED}; display:block"></span>{t("GPU",14)}</div>{chart}</div>', border("chart"))
+    cc = card(8, 168, 464, 144, f'<div style="padding: 8px 8px 0; display: flex; flex-direction: column; gap: 8px"><div style="display: flex; gap: 8px; align-items: center">{t("Last 60 s", 14, MUTED)}<div style="flex:1"></div><span style="width: 12px; height: 3px; background: {ACC}; display:block"></span>{t("Ryzen 7 7700",14)}<span style="width: 12px; height: 3px; background: {MUTED}; display:block"></span>{t("RTX 3060",14)}</div>{chart}</div>', border("chart"))
     r = card(324, 8, 148, 72, f'<div style="height: 100%; box-sizing: border-box; padding: 8px; display: flex; flex-direction: column; justify-content: space-between"><div style="display:flex; justify-content: space-between">{t("RAM",14,MUTED)}{t("58%",14,OK)}</div>{t("18.6 GB",20)}{bar(58,OK,6)}</div>', border("ram"))
     n = card(324, 88, 148, 72, f'<div style="height: 100%; box-sizing: border-box; padding: 8px; display: flex; flex-direction: column; justify-content: center; gap: 6px"><div style="display:flex; justify-content: space-between">{t("Down",14,MUTED)}{t("42 MB/s",14)}</div><div style="display:flex; justify-content: space-between">{t("Up",14,MUTED)}{t("3 MB/s",14)}</div></div>', border("net"))
-    return g(8,"CPU",38,OK,"62°C",OK,"cpu") + g(166,"GPU",72,WARN,"81°C",HIGH,"gpu") + r + n + cc
+    return g(8,"CPU",38,OK,"62°C",OK,"cpu","4.8 GHz") + g(166,"GPU",72,WARN,"81°C",HIGH,"gpu","VRAM 1.9 / 12 GB") + r + n + cc
 
 monitor = monitor_board()
 monitor_hl = monitor_board("gpu")
 small_chart = f'<svg width="240" height="84" viewBox="0 0 240 84" role="img" aria-label="GPU load, last 60 seconds" style="display:block"><path d="M0 21H240M0 42H240M0 63H240" stroke="{LINE}" stroke-width="1"/><path d="{path(pg,240,84)}" fill="none" stroke="{WARN}" stroke-width="2"/></svg>'
 def statline(a, b, c=None):
     return f'<div style="display: flex; justify-content: space-between; align-items: baseline">{t(a,14,MUTED)}{t(b,20,c)}</div>'
-monitor_focus = card(8, 8, 464, 304, f'<div style="height: 100%; box-sizing: border-box; padding: 12px; display: flex; gap: 16px"><div style="display: flex; flex-direction: column; align-items: center; flex: none">{arc(72, 192, 14, WARN, t("72%", 40, WARN))}{t("GPU",20,INK,"margin-top: -8px")}<div style="flex: 1"></div>{t(HINT,14,MUTED,"white-space: normal; text-align: center; width: 192px")}</div><div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px">{statline("Temp","81°C",HIGH)}{statline("Memory","6.2 GB")}{statline("Clock","1890 MHz")}{statline("Power","168 W")}<div style="flex: 1"></div>{t("Last 60 s",14,MUTED)}{small_chart}</div></div>', f"border: 3px solid {ACC}")
+monitor_focus = card(8, 8, 464, 304, f'<div style="height: 100%; box-sizing: border-box; padding: 12px; display: flex; gap: 16px"><div style="display: flex; flex-direction: column; align-items: center; flex: none">{arc(72, 192, 14, WARN, t("72%", 40, WARN))}{t("RTX 3060",20,INK,"margin-top: -8px")}<div style="flex: 1"></div>{t(HINT,14,MUTED,"white-space: normal; text-align: center; width: 192px")}</div><div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px">{t("NVIDIA GeForce RTX 3060",14,MUTED)}{statline("Temp","81°C",HIGH)}{statline("VRAM","1.9 / 12 GB")}{statline("Clock","1890 MHz")}{statline("Power","168 W")}<div style="flex: 1"></div>{t("Last 60 s",14,MUTED)}{small_chart}</div></div>', f"border: 3px solid {ACC}")
 
 def soundtile(i, name, hl=False, playing=False):
     bg, c = (ACC, BG) if playing else (SURF, INK)

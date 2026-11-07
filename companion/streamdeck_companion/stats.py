@@ -27,6 +27,8 @@ class Gpu:
         self.temp = None
         self.mhz = None
         self.watts = None
+        self.vram_used = None    # GB
+        self.vram_total = None   # GB
 
 
 class NvidiaGpus:
@@ -63,16 +65,21 @@ class NvidiaGpus:
             g.mhz = read(lambda: nv.nvmlDeviceGetClockInfo(h, nv.NVML_CLOCK_GRAPHICS))
             mw = read(lambda: nv.nvmlDeviceGetPowerUsage(h))
             g.watts = mw / 1000.0 if mw is not None else None
+            m = read(lambda: nv.nvmlDeviceGetMemoryInfo(h))
+            if m is not None:
+                g.vram_used, g.vram_total = m.used / 1024 ** 3, m.total / 1024 ** 3
 
 
 class WindowsGpuLoad:
     """GPU load for every adapter from Windows' GPU Engine counters (any maker)."""
 
     PATH = r"\GPU Engine(*)\Utilization Percentage"
+    MEM_PATH = r"\GPU Adapter Memory(*)\Dedicated Usage"
 
     def __init__(self):
         self.ok = False
         self.load_by_adapter = {}
+        self.vram_by_adapter = {}   # GB in use
         try:
             import win32pdh
             self._pdh = win32pdh
@@ -100,6 +107,11 @@ class WindowsGpuLoad:
                 self._counters[path] = pdh.AddCounter(self._query, path)
             except Exception:
                 pass
+        try:
+            for path in pdh.ExpandCounterPath(self.MEM_PATH):
+                self._counters[path] = pdh.AddCounter(self._query, path)
+        except Exception:
+            pass
         self._listed_at = time.monotonic()
 
     def update(self):
@@ -114,7 +126,7 @@ class WindowsGpuLoad:
             pdh.CollectQueryData(self._query)
         except Exception:
             return
-        totals = {}
+        totals, vram = {}, {}
         for path, c in self._counters.items():
             try:
                 _, v = pdh.GetFormattedCounterValue(c, pdh.PDH_FMT_DOUBLE)
@@ -122,8 +134,41 @@ class WindowsGpuLoad:
                 continue
             # "...luid_0x00000000_0x0000D1A3_phys_0_eng_0_engtype_3D)..." -> adapter "0x0000D1A3"
             luid = path.split("luid_")[1].split("_phys")[0] if "luid_" in path else "?"
-            totals[luid] = totals.get(luid, 0.0) + v
+            if "Adapter Memory" in path:
+                vram[luid] = vram.get(luid, 0.0) + v / 1024 ** 3
+            else:
+                totals[luid] = totals.get(luid, 0.0) + v
         self.load_by_adapter = {k: min(100.0, v) for k, v in totals.items()}
+        self.vram_by_adapter = vram
+
+
+def cpu_name():
+    try:
+        if IS_WINDOWS:
+            import winreg
+            k = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0")
+            return winreg.QueryValueEx(k, "ProcessorNameString")[0].strip()
+        import subprocess
+        return subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True).stdout.strip()
+    except Exception:
+        return platform.processor() or "CPU"
+
+
+def short_name(name):
+    """'AMD Ryzen 7 7700 8-Core Processor' -> 'Ryzen 7 7700'; 'NVIDIA GeForce RTX 3060' -> 'RTX 3060'."""
+    import re
+    n = re.sub(r"\((R|TM|tm|r)\)", "", name or "")
+    n = n.split(" - ")[0]                                  # Snapdragon: "Snapdragon X Elite - X1E78100 - ..."
+    n = re.sub(r"\bCPU\b.*$", "", n)                       # Intel: "... CPU @ 3.60GHz"
+    n = re.sub(r"\bGPU\b.*$", "", n)
+    n = re.sub(r"\s+\d+-Core Processor\s*$", "", n)        # AMD: "... 8-Core Processor"
+    n = re.sub(r"\s+Processor\s*$", "", n)
+    n = re.sub(r"^\d+th Gen\s+", "", n)                     # "12th Gen Intel Core i5-12400F"
+    for prefix in ("NVIDIA GeForce ", "NVIDIA ", "AMD Radeon ", "AMD ", "Intel ", "Qualcomm ", "Apple "):
+        if n.startswith(prefix):
+            n = n[len(prefix):]
+            break
+    return " ".join(n.split())[:22] or (name or "")[:22]
 
 
 def windows_adapter_names():
@@ -181,7 +226,9 @@ class StatsReader:
         if self.winload:
             self.winload.update()
             if self.winload.load_by_adapter:
-                g.load = max(self.winload.load_by_adapter.values())
+                busiest = max(self.winload.load_by_adapter, key=self.winload.load_by_adapter.get)
+                g.load = self.winload.load_by_adapter[busiest]
+                g.vram_used = self.winload.vram_by_adapter.get(busiest)
         return g
 
     def read(self):
@@ -206,6 +253,8 @@ class StatsReader:
             "ramt": vm.total / 1024 ** 3,
             "down": max(0.0, down),
             "up": max(0.0, up),
+            "vramu": g.vram_used,
+            "vramt": g.vram_total,
             "gpuname": g.name,
         }
 
@@ -218,6 +267,13 @@ def stats_line(s):
     parts = [f"cpu={f(s['cpu'])}", f"cput={f(s['cput'])}", f"cpumhz={f(s['cpumhz'])}",
              f"gpu={f(s['gpu'])}", f"gput={f(s['gput'])}", f"gpumhz={f(s['gpumhz'])}", f"gpuw={f(s['gpuw'])}",
              f"ram={f(s['ram'])}", f"ramu={f(s['ramu'], 1)}", f"ramt={f(s['ramt'], 0)}",
-             f"down={f(s['down'], 1)}", f"up={f(s['up'], 1)}"]
-    name = (s.get("gpuname") or "").replace("\n", " ")[:46]
-    return "s " + " ".join(parts) + (f" | {name}" if name else "")
+             f"down={f(s['down'], 1)}", f"up={f(s['up'], 1)}",
+             f"vramu={f(s.get('vramu'), 1)}", f"vramt={f(s.get('vramt'), 0)}"]
+    return "s " + " ".join(parts)
+
+
+def names_line(cpu, gpu):
+    """'n | <cpu> | <gpu> | <cpu short> | <gpu short>': the names for the Monitor page."""
+    def clean(x):
+        return (x or "").replace("|", "/").replace("\n", " ")[:46]
+    return f"n | {clean(cpu)} | {clean(gpu)} | {clean(short_name(cpu))} | {clean(short_name(gpu))}"

@@ -13,7 +13,7 @@ import time
 from logging.handlers import RotatingFileHandler
 
 from .deck_link import DeckLink
-from .stats import StatsReader, stats_line
+from .stats import StatsReader, cpu_name, names_line, stats_line
 
 APP_NAME = "StreamdeckV2"
 log = logging.getLogger("app")
@@ -46,6 +46,8 @@ class Companion:
         self.link = DeckLink(log_deck=log_deck)
         self.stats = StatsReader()
         self.paused = False
+        self.cpu = cpu_name()
+        self._names_tick = 0
         self.last = None
         self._stop = threading.Event()
 
@@ -72,6 +74,11 @@ class Companion:
                 self.last = s
                 if self.link.connected and not self.paused:
                     self.link.send(stats_line(s))
+                    if self._names_tick % 10 == 0:   # on connect, then every 10 s
+                        self.link.send(names_line(self.cpu, s.get("gpuname")))
+                    self._names_tick += 1
+                else:
+                    self._names_tick = 0
             except Exception:
                 log.exception("stats failed")
             self._stop.wait(max(0.05, next_t - time.monotonic()))
