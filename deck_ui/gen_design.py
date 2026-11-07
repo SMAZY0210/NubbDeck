@@ -818,11 +818,16 @@ world_count_pick = status("How many clocks", 4) + pickrows([("1", ""), ("2", "")
 
 
 # ---- PC companion app: what the deck shows ----
+def cover(size, label="[Cover]"):
+    return (f'<div role="img" aria-label="Album cover" style="width: {size}px; height: {size}px; flex: none; border-radius: {max(4, size // 10)}px; background: #3A3550; '
+            f'display: flex; align-items: center; justify-content: center">{t(label, 14 if size >= 60 else 9, "#C5CCD6") if label else ""}</div>')
+
 def music_card(y=36, h=150, hl=False):
-    return card(8, y, 464, h, f'<div style="height: 100%; box-sizing: border-box; padding: 12px 16px; display: flex; flex-direction: column; gap: 6px">'
+    return card(8, y, 464, h, f'<div style="height: 100%; box-sizing: border-box; padding: 12px; display: flex; gap: 14px">'
+                f'{cover(126)}<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px">'
                 f'<div style="display: flex; justify-content: space-between; align-items: center"><div style="display: flex; align-items: center; gap: 8px">{icon("music", 20, ACC)}{t("Now playing", 14, MUTED)}</div>{t("Spotify", 14, MUTED)}</div>'
                 f'{t("[Song title]", 28)}{t("[Artist]", 20, MUTED)}<div style="flex: 1"></div>'
-                f'<div style="display: flex; align-items: center; gap: 10px">{t("1:42", 14, MUTED)}<div style="flex: 1">{bar(43, ACC, 6)}</div>{t("3:58", 14, MUTED)}</div></div>',
+                f'<div style="display: flex; align-items: center; gap: 10px">{t("1:42", 14, MUTED)}<div style="flex: 1">{bar(43, ACC, 6)}</div>{t("3:58", 14, MUTED)}</div></div></div>',
                 f"border: 3px solid {ACC}" if hl else "")
 
 snd_low = card(8, 194, 464, 118, f'<div style="height: 100%; box-sizing: border-box; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px">'
@@ -835,7 +840,7 @@ lock_music = (f'<div style="position: absolute; inset: 0; display: flex; flex-di
               f'<div style="display: flex; align-items: baseline; gap: 12px">{t("2:32", 120)}{t("PM", 28, MUTED)}</div>'
               f'<div style="margin-top: -8px">{t("Friday, 6 Nov 2026", 20)}</div>'
               f'<div style="display: flex; align-items: center; gap: 12px">{wicon("partly", 40)}{t("29°", 28)}{t("Partly cloudy", 20, MUTED)}</div>'
-              f'<div style="display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 14px; border-radius: 15px; background: #11151B">{icon("music", 18, ACC)}{t("[Song title]", 14)}{t("[Artist]", 14, MUTED)}</div></div>')
+              f'<div style="display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 14px; border-radius: 15px; background: #11151B">{cover(22, "")}{t("[Song title]", 14)}{t("[Artist]", 14, MUTED)}</div></div>')
 
 def keys_pill(name):
     return (f'<div style="display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 11px; background: {SURF}">'
@@ -853,6 +858,11 @@ def fs_gauge_note(x, label, v, c, temp, tc, note=None):
     return card(x, 8, 150, 152, f'<div style="display: flex; flex-direction: column; align-items: center; padding-top: 8px">{arc(v, 112, 9, c, t(f"{v}%", 28, c))}'
                 f'<div style="display: flex; justify-content: space-between; width: 126px; margin-top: -6px">{t(label, 14, MUTED)}{t(temp, 14, tc)}</div>'
                 + (f'<div style="margin-top: 2px">{t(note, 14, MUTED)}</div>' if note else "") + '</div>')
+
+react_knob_app = home + card(92, 104, 296, 112, f'<div style="height: 100%; padding: 8px 16px; box-sizing: border-box; display: flex; align-items: center; gap: 12px">'
+                            f'{robot_svg("glance", 120, 60)}<div style="flex: 1; display: flex; flex-direction: column; gap: 4px">{t("Knob 2: Discord", 14, MUTED)}'
+                            f'<div style="display: flex; align-items: baseline; gap: 8px">{t("60%", 28)}{t("volume", 14, MUTED)}</div>{bar(60, ACC, 6)}</div></div>', f"border: 3px solid {ACC}")
+knob_controls_app = None
 
 monitor_notemp = (fs_gauge_note(8, "CPU", 38, OK, "--", MUTED) + fsgauge(166, "GPU", 72, WARN, "81°C", HIGH) + fs_ram + fs_net
                   + card(8, 168, 464, 144, f'<div style="height: 100%; box-sizing: border-box; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">'
@@ -935,6 +945,7 @@ files = {
  "HomeProfile.dc.html": ("Home: keys for the app in front", 480, 320, home_profile),
  "ProfileToast.dc.html": ("Keys switched to another app", 480, 320, profile_toast),
  "MonitorNoTemp.dc.html": ("Monitor: real stats, CPU temperature not allowed yet", 480, 320, monitor_notemp),
+ "ReactKnobApp.dc.html": ("Knob 2 set to Discord's volume (from the PC app)", 480, 320, react_knob_app),
  "Home.dc.html": ("Home", 480, 320, home),
  "Monitor.dc.html": ("Monitor", 480, 320, monitor),
  "Sounds.dc.html": ("Sounds", 480, 320, sound),
@@ -986,7 +997,7 @@ for _, y, names in rows_new:
 boards["PhoneCalendar.dc.html"] = dict(x=5 * 560, y=9680, w=390, h=844, title=files["PhoneCalendar.dc.html"][0])
 for y, names in ((10780, ["LockTwo", "LockTwoStacked", "LockTwoNextDay", "LockTwoTimer", "SettingsLockClocks", "LockClocksPick", "LockClocksLayout"]),
                  (11480, ["WorldTop", "WorldScrolled", "WorldSettings", "WorldCountPick"]),
-                 (12180, ["SoundsMusic", "LockMusic", "HomeMusicPill", "HomeProfile", "ProfileToast", "MonitorNoTemp"])):
+                 (12180, ["SoundsMusic", "LockMusic", "HomeMusicPill", "HomeProfile", "ProfileToast", "MonitorNoTemp", "ReactKnobApp"])):
     for i, fn in enumerate(names):
         boards[fn + ".dc.html"] = dict(x=i * 560, y=y, w=480, h=320, title=files[fn + ".dc.html"][0])
 canvas = {"v": 3, "createdOnFiles": {"v": 1, "at": "2026-11-06T00:00:00Z"}, "title": "StreamdeckV2 UI Design", "launch": {"view": "canvas"}, "pages": [], "boards": boards, "order": list(boards),

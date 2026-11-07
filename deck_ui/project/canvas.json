@@ -666,6 +666,13 @@
    "w": 480,
    "h": 320,
    "title": "Monitor: real stats, CPU temperature not allowed yet"
+  },
+  "ReactKnobApp.dc.html": {
+   "x": 3360,
+   "y": 12180,
+   "w": 480,
+   "h": 320,
+   "title": "Knob 2 set to Discord's volume (from the PC app)"
   }
  },
  "createdOnFiles": {
@@ -907,7 +914,8 @@
   "HomeMusicPill.dc.html",
   "HomeProfile.dc.html",
   "ProfileToast.dc.html",
-  "MonitorNoTemp.dc.html"
+  "MonitorNoTemp.dc.html",
+  "ReactKnobApp.dc.html"
  ],
  "pages": [],
  "title": "StreamdeckV2 UI Design"

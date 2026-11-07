@@ -1,25 +1,120 @@
 {
  "v": 3,
- "createdOnFiles": {"v": 1, "at": "2026-11-07T10:30:00Z"},
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-11-07T10:30:00Z"
+ },
  "title": "StreamdeckV2 Companion App",
- "launch": {"view": "canvas"},
+ "launch": {
+  "view": "canvas"
+ },
  "pages": [],
  "boards": {
-  "Main.dc.html": {"x": 0, "y": 260, "w": 960, "h": 640, "title": "Settings window: Deck"},
-  "Stats.dc.html": {"x": 1040, "y": 260, "w": 960, "h": 640, "title": "Stats: every GPU found"},
-  "Sounds.dc.html": {"x": 2080, "y": 260, "w": 960, "h": 640, "title": "Sounds"},
-  "NowPlaying.dc.html": {"x": 0, "y": 1280, "w": 960, "h": 640, "title": "Now playing"},
-  "KeysPerApp.dc.html": {"x": 1040, "y": 1280, "w": 960, "h": 640, "title": "Keys per app"},
-  "NoDeck.dc.html": {"x": 2080, "y": 1280, "w": 960, "h": 640, "title": "First start: looking for the deck"},
-  "TrayMenu.dc.html": {"x": 0, "y": 2300, "w": 320, "h": 440, "title": "Windows: tray menu"},
-  "MacMenu.dc.html": {"x": 400, "y": 2300, "w": 320, "h": 440, "title": "macOS: menu bar menu"},
-  "Options.dc.html": {"x": 800, "y": 2300, "w": 960, "h": 640, "title": "Options"}
+  "Main.dc.html": {
+   "x": 0,
+   "y": 260,
+   "w": 960,
+   "h": 640,
+   "title": "Settings window: Deck"
+  },
+  "Stats.dc.html": {
+   "x": 1040,
+   "y": 260,
+   "w": 960,
+   "h": 640,
+   "title": "Stats: every GPU found"
+  },
+  "Sounds.dc.html": {
+   "x": 2080,
+   "y": 260,
+   "w": 960,
+   "h": 640,
+   "title": "Sounds"
+  },
+  "NowPlaying.dc.html": {
+   "x": 0,
+   "y": 1280,
+   "w": 960,
+   "h": 640,
+   "title": "Now playing"
+  },
+  "KeysPerApp.dc.html": {
+   "x": 1040,
+   "y": 1280,
+   "w": 960,
+   "h": 640,
+   "title": "Keys per app"
+  },
+  "NoDeck.dc.html": {
+   "x": 2080,
+   "y": 1280,
+   "w": 960,
+   "h": 640,
+   "title": "First start: looking for the deck"
+  },
+  "TrayMenu.dc.html": {
+   "x": 0,
+   "y": 2300,
+   "w": 320,
+   "h": 440,
+   "title": "Windows: tray menu"
+  },
+  "MacMenu.dc.html": {
+   "x": 400,
+   "y": 2300,
+   "w": 320,
+   "h": 440,
+   "title": "macOS: menu bar menu"
+  },
+  "Options.dc.html": {
+   "x": 800,
+   "y": 2300,
+   "w": 960,
+   "h": 640,
+   "title": "Options"
+  },
+  "Knobs.dc.html": {
+   "x": 1840,
+   "y": 2300,
+   "w": 960,
+   "h": 640,
+   "title": "Knobs: pick what each one does"
+  }
  },
- "order": ["Main.dc.html", "Stats.dc.html", "Sounds.dc.html", "NowPlaying.dc.html", "KeysPerApp.dc.html", "NoDeck.dc.html", "TrayMenu.dc.html", "MacMenu.dc.html", "Options.dc.html"],
+ "order": [
+  "Main.dc.html",
+  "Stats.dc.html",
+  "Sounds.dc.html",
+  "NowPlaying.dc.html",
+  "KeysPerApp.dc.html",
+  "NoDeck.dc.html",
+  "TrayMenu.dc.html",
+  "MacMenu.dc.html",
+  "Options.dc.html",
+  "Knobs.dc.html"
+ ],
  "notes": {
-  "window": {"x": 0, "y": 0, "text": "Settings window (Windows and macOS)", "kind": "title1", "maxW": 3040},
-  "more": {"x": 0, "y": 1020, "text": "Now playing, keys per app, first start", "kind": "title1", "maxW": 3040},
-  "menus": {"x": 0, "y": 2040, "text": "Tray and menu bar, options", "kind": "title1", "maxW": 1760}
+  "window": {
+   "x": 0,
+   "y": 0,
+   "text": "Settings window (Windows and macOS)",
+   "kind": "title1",
+   "maxW": 3040
+  },
+  "more": {
+   "x": 0,
+   "y": 1020,
+   "text": "Now playing, keys per app, first start",
+   "kind": "title1",
+   "maxW": 3040
+  },
+  "menus": {
+   "x": 0,
+   "y": 2040,
+   "text": "Tray and menu bar, options, knobs",
+   "kind": "title1",
+   "maxW": 2800
+  }
  },
  "designSystems": []
 }
