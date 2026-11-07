@@ -4007,6 +4007,7 @@ static void pollSerial() {
             case 't': Serial.printf("ui: date label = \"%s\"\n", wDate ? lv_label_get_text(wDate) : "(not on Home)"); break;
             case 'c': disableLoopWDT(); touchCalibrate(); enableLoopWDT(); rebuild(); break;
             case 'R': crumbsPrint(); break;
+            case 'M': appPrintLoad(); break;
             case '!': Serial.println("test: restarting"); Serial.flush(); delay(100); ESP.restart(); break;
             case 'f':   // fast-forward: the running phase ends in 3 s
                 if (!timerRunning) timerStartPause();
@@ -4064,6 +4065,31 @@ static void pollSerial() {
 }
 
 // ---- Public ----
+
+// ---- Load: how busy the main loop is, and how much memory is left (serial 'M') ----
+static uint64_t loadBusyUs = 0, loadTotalUs = 0;   // since the last report
+static uint32_t loadWorstUs = 0;                    // the longest single pass
+
+void appLoopTime(uint32_t busyUs, uint32_t totalUs) {
+    loadBusyUs += busyUs;
+    loadTotalUs += totalUs;
+    if (busyUs > loadWorstUs) loadWorstUs = busyUs;
+}
+
+void appPrintLoad() {
+    uint32_t inFree = heap_caps_get_free_size(MALLOC_CAP_INTERNAL), inTotal = heap_caps_get_total_size(MALLOC_CAP_INTERNAL);
+    uint32_t inMin = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), inBig = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+    uint32_t psFree = heap_caps_get_free_size(MALLOC_CAP_SPIRAM), psTotal = heap_caps_get_total_size(MALLOC_CAP_SPIRAM);
+    uint32_t psMin = heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM);
+    float busy = loadTotalUs ? 100.0f * loadBusyUs / loadTotalUs : 0;
+    Serial.printf("load: internal RAM %u of %u KB free (lowest %u, biggest block %u) | PSRAM %u of %u KB free (lowest %u) | "
+                  "main loop busy %.1f%% over %.1f s, longest pass %u ms | page=%s\n",
+                  (unsigned)(inFree / 1024), (unsigned)(inTotal / 1024), (unsigned)(inMin / 1024), (unsigned)(inBig / 1024),
+                  (unsigned)(psFree / 1024), (unsigned)(psTotal / 1024), (unsigned)(psMin / 1024),
+                  busy, loadTotalUs / 1e6, (unsigned)(loadWorstUs / 1000), PAGE_NAMES[page]);
+    loadBusyUs = loadTotalUs = 0;
+    loadWorstUs = 0;
+}
 
 void appBegin() {
     loadPrefs();

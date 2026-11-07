@@ -34,6 +34,8 @@ void setup() {
 }
 
 void loop() {
+    static uint32_t passStart = micros();
+    uint32_t workStart = micros();
 #if TOUCH_ENABLED && TOUCH_TEST_MODE
     if (Serial.available() && Serial.read() == 'c') touchCalibrate();
     touchTestUpdate();
@@ -44,5 +46,11 @@ void loop() {
     crumb(CR_LVGL);
     lv_timer_handler();
     crumb(CR_LVGL_DONE);
+    uint32_t workEnd = micros();
     delay(5);
+#if !(TOUCH_ENABLED && TOUCH_TEST_MODE)
+    uint32_t end = micros();
+    appLoopTime(workEnd - workStart, end - passStart);   // the 5 ms rest counts as idle
+    passStart = end;
+#endif
 }
