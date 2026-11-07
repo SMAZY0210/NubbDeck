@@ -182,6 +182,7 @@ class Companion:
             return
 
         def reply(pct, muted, name):
+            log.info("knob %d %+d (%s): %s%% %s", k + 1, delta, target.kind, pct, name)
             self.link.send(f"lvl {k} {pct if pct is not None else -1} mute={1 if muted else 0} | {name}")
         self.audio.request(target, delta=delta, toggle_mute=toggle, reply=reply)
 
@@ -256,6 +257,7 @@ class Companion:
             try:
                 s = self.stats.read()
                 s["cput"] = self.cputemp.value()
+                s["cpuw"] = self.cputemp.power()
                 self.last = s
                 if self.link.connected and not self.paused:
                     if self._names_tick % every == 0:

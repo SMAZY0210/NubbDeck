@@ -306,7 +306,7 @@ def stats_line(s):
         if v is None:
             return "-"
         return f"{v:.{digits}f}"
-    parts = [f"cpu={f(s['cpu'])}", f"cput={f(s['cput'])}", f"cpumhz={f(s['cpumhz'])}",
+    parts = [f"cpu={f(s['cpu'])}", f"cput={f(s['cput'])}", f"cpumhz={f(s['cpumhz'])}", f"cpuw={f(s.get('cpuw'))}",
              f"gpu={f(s['gpu'])}", f"gput={f(s['gput'])}", f"gpumhz={f(s['gpumhz'])}", f"gpuw={f(s['gpuw'])}",
              f"ram={f(s['ram'])}", f"ramu={f(s['ramu'], 1)}", f"ramt={f(s['ramt'], 0)}",
              f"down={f(s['down'], 1)}", f"up={f(s['up'], 1)}",
@@ -314,8 +314,19 @@ def stats_line(s):
     return "s " + " ".join(parts)
 
 
+def full_name(name):
+    """'AMD Ryzen 7 7700 8-Core Processor' -> 'AMD Ryzen 7 7700, 8 cores'; drops (R), (TM) and
+    Intel's ' CPU @ 3.60GHz', so the name fits the deck's Monitor page."""
+    import re
+    n = re.sub(r"\((R|TM|tm|r)\)", "", name or "")
+    n = re.sub(r"\s+CPU\s*@.*$", "", n)
+    n = re.sub(r"\s+(\d+)-Core Processor\s*$", r", \1 cores", n)
+    n = re.sub(r"\s+Processor\s*$", "", n)
+    return " ".join(n.split()) or (name or "")
+
+
 def names_line(cpu, gpu):
     """'n | <cpu> | <gpu> | <cpu short> | <gpu short>': the names for the Monitor page."""
     def clean(x):
         return (x or "").replace("|", "/").replace("\n", " ")[:46]
-    return f"n | {clean(cpu)} | {clean(gpu)} | {clean(short_name(cpu))} | {clean(short_name(gpu))}"
+    return f"n | {clean(full_name(cpu))} | {clean(full_name(gpu))} | {clean(short_name(cpu))} | {clean(short_name(gpu))}"

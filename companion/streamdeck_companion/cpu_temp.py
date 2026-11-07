@@ -103,6 +103,7 @@ class CpuTemp:
         self.state = "off"        # off, no_driver, asking, starting, reading, no_value, declined, stopped, unsupported
         self.reason = ""
         self.temp = None
+        self.watts = None
         self.sensor = None
         self.cpu = None
         self._at = 0.0
@@ -116,6 +117,10 @@ class CpuTemp:
         if self.state == "reading" and time.monotonic() - self._at < 5:
             return self.temp
         return None
+
+    def power(self):
+        """Package watts, or None (same freshness as value())."""
+        return self.watts if self.value() is not None else None
 
     def info(self):
         return {"state": self.state, "reason": self.reason, "temp": self.value(), "sensor": self.sensor, "cpu": self.cpu,
@@ -296,6 +301,7 @@ class CpuTemp:
             self.reason = "The helper runs, but the sensor reads nothing. Is the PawnIO driver installed?"
             return
         self.temp = msg["temp"]
+        self.watts = msg.get("watts")
         self._at = time.monotonic()
         if self.state != "reading":
             log.info("reading %s: %.1f°C (%s)", self.cpu, self.temp, self.sensor)

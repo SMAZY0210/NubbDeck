@@ -17,6 +17,7 @@ log = logging.getLogger("cpu-helper")
 PIPE = r"\\.\pipe\StreamdeckV2.cputemp"
 # Best first: Intel's package sensor, AMD's control temperature, then single-die names
 PREFERRED = ("CPU Package", "Core (Tctl/Tdie)", "Tdie", "Tctl", "Package")
+POWER = ("Package", "CPU Package")      # the whole chip's power, in watts
 
 
 def open_sensors():
@@ -32,6 +33,17 @@ def open_sensors():
     c.Open()
     cpus = [h for h in c.Hardware if h.HardwareType == HardwareType.Cpu]
     return c, cpus, SensorType
+
+
+def power(cpus, SensorType):
+    """The CPU's package power in watts, or None (read after read() has updated the sensors)."""
+    for hw in cpus:
+        watts = [s for s in hw.Sensors if s.SensorType == SensorType.Power and s.Value is not None and float(s.Value) > 0]
+        for name in POWER:
+            hit = next((s for s in watts if s.Name == name), None)
+            if hit:
+                return float(hit.Value)
+    return None
 
 
 def read(cpus, SensorType):
@@ -85,7 +97,9 @@ def main():
     try:
         while True:
             temp, sensor, cpu = read(cpus, SensorType)
-            send({"temp": None if temp is None else round(temp, 1), "sensor": sensor, "cpu": cpu})
+            w = power(cpus, SensorType)
+            send({"temp": None if temp is None else round(temp, 1), "sensor": sensor, "cpu": cpu,
+                  "watts": None if w is None else round(w, 1)})
             time.sleep(1.0)
     except OSError:
         log.info("the app closed the link; quitting")

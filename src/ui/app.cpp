@@ -1,5 +1,6 @@
 #include "app.h"
 #include <Arduino.h>
+#include <initializer_list>
 #include <lvgl.h>
 #include <Preferences.h>
 #include <WiFi.h>
@@ -273,7 +274,7 @@ static uint32_t playStart = 0;
 // PC stats, from the companion app (companion/PROTOCOL.md). -1 = the PC can't read it.
 struct Stats {
     float cpu = 0, gpu = 0, ram = 0, cpuTemp = -1, gpuTemp = -1, down = 0, up = 0;
-    float ramUsed = -1, ramTotal = -1, cpuMhz = -1, gpuMhz = -1, gpuW = -1, vramUsed = -1, vramTotal = -1;
+    float ramUsed = -1, ramTotal = -1, cpuMhz = -1, gpuMhz = -1, cpuW = -1, gpuW = -1, vramUsed = -1, vramTotal = -1;
     char cpuName[48] = "", gpuName[48] = "", cpuShort[24] = "", gpuShort[24] = "";
 };
 static Stats stats;
@@ -378,6 +379,26 @@ static lv_obj_t *text(lv_obj_t *parent, const lv_font_t *font, uint32_t color, l
     lv_label_set_text(l, s);
     lv_obj_align(l, align, x, y);
     return l;
+}
+
+// One line, cut with "..." when too long. LVGL only cuts a label whose height is fixed: with
+// its height left to the text, a long line wraps onto a second one over whatever is below.
+static void oneLine(lv_obj_t *l) {
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_set_height(l, lv_font_get_line_height(lv_obj_get_style_text_font(l, LV_PART_MAIN)));
+}
+
+static int textWidth(const lv_font_t *f, const char *s) { return lv_text_get_width(s, strlen(s), f, 0); }
+
+// The first of the texts that fits in w on one line (the last one, cut, when none does)
+static void setFitted(lv_obj_t *l, int w, std::initializer_list<const char *> texts) {
+    const lv_font_t *f = lv_obj_get_style_text_font(l, LV_PART_MAIN);
+    const char *pick = nullptr;
+    for (const char *t : texts) {
+        pick = t;
+        if (textWidth(f, t) <= w) break;
+    }
+    lv_label_set_text(l, pick ? pick : "");
 }
 
 static lv_obj_t *bar(lv_obj_t *parent, int x, int y, int w, int h, int value, lv_color_t color) {
@@ -606,7 +627,7 @@ static void statusBar(const char *title, bool showClock, const char *sub = nullp
         char kb[40];
         snprintf(kb, sizeof(kb), LV_SYMBOL_KEYBOARD " %s", keysProfile);
         wStatusKeys = text(scr, F14, th.accent, LV_ALIGN_TOP_RIGHT, -160, 9, kb);
-        lv_label_set_long_mode(wStatusKeys, LV_LABEL_LONG_DOT);
+        oneLine(wStatusKeys);
         lv_obj_update_layout(wStatusKeys);
         if (lv_obj_get_width(wStatusKeys) > 120) lv_obj_set_width(wStatusKeys, 120);
     }
@@ -622,10 +643,14 @@ static void statCard(int x, const char *name, lv_obj_t *&val, lv_obj_t *&sub, lv
     text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 8, name);
     sub = text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -10, 8, "");
     chip = text(c, F14, th.ink, LV_ALIGN_TOP_LEFT, 10, 25, "");
-    lv_label_set_long_mode(chip, LV_LABEL_LONG_DOT);
+    oneLine(chip);
     lv_obj_set_width(chip, 129);
     val = text(c, F40, th.ink, LV_ALIGN_TOP_LEFT, 10, 40, "");
-    if (extra) *extra = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 90, "");
+    if (extra) {
+        *extra = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 90, "");
+        oneLine(*extra);
+        lv_obj_set_width(*extra, 129);
+    }
     b = bar(c, 10, 114, 129, 6, 0, col(th.ok));
 }
 
@@ -647,7 +672,7 @@ static void homeWeather() {
     text(scr, F14, th.ink, LV_ALIGN_TOP_RIGHT, -16, 112, weatherName(w.code, w.day));
     snprintf(buf, sizeof(buf), "H %d" DEG "  L %d" DEG "  %s", (int)lroundf(w.hi), (int)lroundf(w.lo), city().name);
     lv_obj_t *hl = text(scr, F14, th.muted, LV_ALIGN_TOP_RIGHT, -16, 132, buf);
-    lv_label_set_long_mode(hl, LV_LABEL_LONG_DOT);
+    oneLine(hl);
     lv_obj_set_width(hl, 170);
     lv_obj_set_style_text_align(hl, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_align(hl, LV_ALIGN_TOP_RIGHT, -16, 132);
@@ -714,7 +739,7 @@ static void calCard() {
         if (cd.state == CAL_ERROR) {
             text(k, F20, th.ink, LV_ALIGN_TOP_LEFT, 14, 38, "Couldn't load the calendar");
             lv_obj_t *e = text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 14, 70, cd.error);
-            lv_label_set_long_mode(e, LV_LABEL_LONG_DOT);
+            oneLine(e);
             lv_obj_set_width(e, 436);
             text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 14, 92, "Check the link: Settings, Calendar");
         } else {
@@ -735,7 +760,7 @@ static void calCard() {
             snprintf(buf, sizeof(buf), "Nothing tomorrow either");
         }
         lv_obj_t *m = text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 14, 80, buf);
-        lv_label_set_long_mode(m, LV_LABEL_LONG_DOT);
+        oneLine(m);
         lv_obj_set_width(m, 436);
         return;
     }
@@ -746,7 +771,7 @@ static void calCard() {
     snprintf(buf, sizeof(buf), ongoing ? "ends in %s" : "in %s", left);
     text(k, F20, c, LV_ALIGN_TOP_RIGHT, -14, 7, buf);
     lv_obj_t *ti = text(k, F28, th.ink, LV_ALIGN_TOP_LEFT, 14, 34, e.title);
-    lv_label_set_long_mode(ti, LV_LABEL_LONG_DOT);
+    oneLine(ti);
     lv_obj_set_width(ti, 436);
     rangeText(when, sizeof(when), e.start, e.end);
     lv_obj_t *wl = text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 14, 76, when);
@@ -757,7 +782,7 @@ static void calCard() {
             timeText(at, sizeof(at), cd.ev[j].start);
             snprintf(buf, sizeof(buf), "Then: %s at %s", cd.ev[j].title, at);
             lv_obj_t *th2 = text(k, F14, th.muted, LV_ALIGN_TOP_RIGHT, -14, 76, buf);
-            lv_label_set_long_mode(th2, LV_LABEL_LONG_DOT);
+            oneLine(th2);
             lv_obj_set_width(th2, LV_MIN(lv_obj_get_width(th2), 436 - lv_obj_get_width(wl) - 16));
             lv_obj_set_style_text_align(th2, LV_TEXT_ALIGN_RIGHT, 0);
             lv_obj_align(th2, LV_ALIGN_TOP_RIGHT, -14, 76);
@@ -905,7 +930,7 @@ static void buildForecast() {
         box(air, 42 + lv_obj_get_width(v) + 6, 11, 8, 8, aqiColor(w.aqi), 4);
     }
     lv_obj_t *an = text(air, F14, th.muted, LV_ALIGN_TOP_LEFT, 42, 25, aqiName(w.aqi));
-    lv_label_set_long_mode(an, LV_LABEL_LONG_DOT);
+    oneLine(an);
     lv_obj_set_width(an, 100);
 }
 
@@ -917,7 +942,7 @@ static void gaugeCard(int x, const char *name, bool hl, lv_obj_t *&a, lv_obj_t *
     text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 12, 104, name);
     sub = text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -12, 104, "");
     extra = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 12, 124, "");   // CPU clock, GPU VRAM
-    lv_label_set_long_mode(extra, LV_LABEL_LONG_DOT);
+    oneLine(extra);
     lv_obj_set_width(extra, 126);
 }
 
@@ -997,12 +1022,20 @@ static void buildMonitorFocus() {
         lv_obj_t *nm = text(c, F20, th.ink, LV_ALIGN_TOP_LEFT, 12, 176, pcConnected() && shortName[0] ? shortName : (isCpu ? "CPU" : "GPU"));
         lv_obj_set_width(nm, 192);
         lv_obj_set_style_text_align(nm, LV_TEXT_ALIGN_CENTER, 0);
-        lv_label_set_long_mode(nm, LV_LABEL_LONG_DOT);
+        oneLine(nm);
         text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 12, -10, "Hold Knob 4 to go back");
         const char *fullName = isCpu ? stats.cpuName : stats.gpuName;
-        wFocusName = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 228, 4, pcConnected() ? fullName : "");
-        lv_label_set_long_mode(wFocusName, LV_LABEL_LONG_DOT);
-        lv_obj_set_width(wFocusName, 220);
+        // The full name, else shorter forms of it: "AMD Ryzen 7 7700, 8 cores", "AMD Ryzen 7 7700",
+        // "Ryzen 7 7700"
+        wFocusName = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 228, 4, "");
+        oneLine(wFocusName);
+        lv_obj_set_width(wFocusName, 224);
+        if (pcConnected()) {
+            char beforeComma[48];
+            strlcpy(beforeComma, fullName, sizeof(beforeComma));
+            if (char *cm = strchr(beforeComma, ',')) *cm = 0;
+            setFitted(wFocusName, 224, {fullName, beforeComma, shortName[0] ? shortName : beforeComma});
+        }
         statLine(c, 24, "Temp", sub);
         lv_obj_t *tmp;
         statLine(c, 50, "Clock", tmp);
@@ -1010,16 +1043,21 @@ static void buildMonitorFocus() {
         if (pcConnected() && mhz >= 0) lv_label_set_text_fmt(tmp, "%d MHz", (int)lroundf(mhz));
         else lv_label_set_text(tmp, "--");
         statLine(c, 76, "Power", tmp);
-        float w = isCpu ? -1 : stats.gpuW;   // CPU power needs the admin helper (later)
+        float w = isCpu ? stats.cpuW : stats.gpuW;   // the CPU's comes from the PC app's admin helper
         if (pcConnected() && w >= 0) lv_label_set_text_fmt(tmp, "%d W", (int)lroundf(w));
         else lv_label_set_text(tmp, "--");
         if (!isCpu) {
             statLine(c, 102, "VRAM", tmp);
             if (pcConnected() && stats.vramUsed >= 0) {
-                char vb[24];
-                if (stats.vramTotal > 0) snprintf(vb, sizeof(vb), "%.1f / %.0f GB", stats.vramUsed, stats.vramTotal);
-                else snprintf(vb, sizeof(vb), "%.1f GB", stats.vramUsed);
-                lv_label_set_text(tmp, vb);
+                char vb[24], vs[24];
+                if (stats.vramTotal > 0) {
+                    snprintf(vb, sizeof(vb), "%.1f / %.0f GB", stats.vramUsed, stats.vramTotal);
+                    snprintf(vs, sizeof(vs), "%.1f/%.0f GB", stats.vramUsed, stats.vramTotal);
+                } else {
+                    snprintf(vb, sizeof(vb), "%.1f GB", stats.vramUsed);
+                    strlcpy(vs, vb, sizeof(vs));
+                }
+                setFitted(tmp, 150, {vb, vs});
             } else {
                 lv_label_set_text(tmp, "--");
             }
@@ -1041,6 +1079,11 @@ static void buildMonitorFocus() {
         text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 16, -10, "Hold Knob 4 to go back");
     } else {
         text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, 12, 10, "Last 60 s");
+        // Legend: which line is which, packed from the right in refreshValues
+        wLegendCpuBox = box(c, 0, 21, 14, 4, th.accent, 0);
+        wLegendCpu = text(c, F14, th.ink, LV_ALIGN_TOP_LEFT, 0, 14, "CPU");
+        wLegendGpuBox = box(c, 0, 21, 14, 4, th.muted, 0);
+        wLegendGpu = text(c, F14, th.ink, LV_ALIGN_TOP_RIGHT, -14, 14, "GPU");
         makeChart(c, 12, 44, 434, 216, true, true);
         text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 12, -10, "Hold Knob 4 to go back");
     }
@@ -1085,19 +1128,32 @@ static void musicCard() {
     const ThemeColors &th = theme();
     lv_obj_t *c = card(scr, 8, 36, 464, 150);
     coverImage(c, 15, 15, COVER_PX);
-    text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 150, 12, music.playing ? LV_SYMBOL_AUDIO "  Now playing" : LV_SYMBOL_PAUSE "  Paused");
-    text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -14, 12, music.app);
-    lv_obj_t *t = text(c, F28, th.ink, LV_ALIGN_TOP_LEFT, 150, 34, music.title);
-    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(t, 300);
-    lv_obj_t *a = text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, 150, 70, music.artist[0] ? music.artist : music.album);
-    lv_label_set_long_mode(a, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(a, 300);
-    wMusicPos = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 150, 112, "");
+    // Text runs from x 150 to 450; every line stays on one line, cut with "..." when too long
+    const int left = 150, right = 450, w = right - left;
+    lv_obj_t *st = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, left, 12, music.playing ? LV_SYMBOL_AUDIO "  Now playing" : LV_SYMBOL_PAUSE "  Paused");
+    lv_obj_update_layout(st);
+    if (music.app[0]) {   // the app on the right, in whatever room the status leaves
+        lv_obj_t *ap = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 0, 12, music.app);
+        oneLine(ap);
+        int room = w - lv_obj_get_width(st) - 16;
+        lv_obj_set_width(ap, LV_MIN(textWidth(F14, music.app) + 1, LV_MAX(room, 0)));
+        lv_obj_set_style_text_align(ap, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_align(ap, LV_ALIGN_TOP_RIGHT, -(464 - right), 12);
+    }
+    lv_obj_t *t = text(c, F28, th.ink, LV_ALIGN_TOP_LEFT, left, 34, music.title);
+    oneLine(t);
+    lv_obj_set_width(t, w);
+    lv_obj_t *a = text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, left, 70, music.artist[0] ? music.artist : music.album);
+    oneLine(a);
+    lv_obj_set_width(a, w);
+    // Position, bar, length: the bar fills what the two times leave, sized for the longer one
     char d[12];
     mmss(d, sizeof(d), music.dur);
-    text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -14, 112, music.dur > 0 ? d : "");
-    wMusicBar = bar(c, 200, 118, 196, 6, 0, col(th.accent));
+    int timeW = textWidth(F14, music.dur >= 3600 ? "0:00:00" : music.dur >= 600 ? "00:00" : "0:00") + 2;
+    wMusicPos = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, left, 112, "");
+    text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -(464 - right), 112, music.dur > 0 ? d : "");
+    int lineH = lv_font_get_line_height(F14);
+    wMusicBar = bar(c, left + timeW + 10, 112 + lineH / 2 - 3, w - 2 * (timeW + 10), 6, 0, col(th.accent));
 }
 
 // Sounds while music plays on the PC: the music on top, the deck's sounds below
@@ -1112,7 +1168,9 @@ static void buildSoundsWithMusic() {
     else snprintf(line, sizeof(line), LV_SYMBOL_AUDIO "  Sounds: press Knob 4 to pick one");
     text(c, F14, note ? th.warn : th.muted, LV_ALIGN_TOP_LEFT, 16, 12, line);
     text(c, F20, th.ink, LV_ALIGN_TOP_LEFT, 16, 42, LV_SYMBOL_VOLUME_MAX "  Knob 1 sets the PC's volume");
-    text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 82, "Pause or skip from the PC; knob controls come next");
+    lv_obj_t *hint = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 82, "Pause or skip from the PC");
+    oneLine(hint);
+    lv_obj_set_width(hint, 432);
 }
 
 // The song line on the lock screen: a small cover, the title and the artist
@@ -1136,7 +1194,7 @@ static lv_obj_t *musicPill(lv_obj_t *parent) {
     lv_obj_set_style_text_font(t, F14, 0);
     lv_obj_set_style_text_color(t, col(th.ink), 0);
     lv_label_set_text(t, music.title);
-    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    oneLine(t);
     lv_obj_update_layout(t);
     if (lv_obj_get_width(t) > 250) lv_obj_set_width(t, 250);
     if (music.artist[0]) {
@@ -1144,7 +1202,7 @@ static lv_obj_t *musicPill(lv_obj_t *parent) {
         lv_obj_set_style_text_font(a, F14, 0);
         lv_obj_set_style_text_color(a, col(th.muted), 0);
         lv_label_set_text(a, music.artist);
-        lv_label_set_long_mode(a, LV_LABEL_LONG_DOT);
+        oneLine(a);
         lv_obj_update_layout(a);
         if (lv_obj_get_width(a) > 140) lv_obj_set_width(a, 140);
     }
@@ -1223,7 +1281,7 @@ static void settingRow(int y, const char *name, const char *value, bool hl) {
     lv_obj_t *v = text(r, F14, hl ? th.ink : th.muted, LV_ALIGN_RIGHT_MID, -12, 0, value);
     // Long values (city names, network names) shorten rather than run into the name
     lv_obj_update_layout(n);
-    lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
+    oneLine(v);
     lv_obj_set_width(v, LV_MIN(lv_obj_get_width(v), 440 - lv_obj_get_width(n) - 24));
     lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_align(v, LV_ALIGN_RIGHT_MID, -12, 0);
@@ -1457,7 +1515,7 @@ static void buildKeysScreen() {
         text(dot, F14, th.bg, LV_ALIGN_CENTER, 0, 0, n);
         text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 52, y, steps[i][0]);
         lv_obj_t *v = text(c, i == 2 ? F14 : F20, th.ink, LV_ALIGN_TOP_LEFT, 52, y + 20, steps[i][1]);
-        lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
+        oneLine(v);
         lv_obj_set_width(v, 230);
     }
     wKeysStatus = text(c, F14, th.ink, LV_ALIGN_BOTTOM_LEFT, 16, -34, "");
@@ -1701,7 +1759,7 @@ static void worldRow(int y, const City &c, bool here, bool hl = false) {
     int diffMin = dayDiff * 1440 + (ct.tm_hour * 60 + ct.tm_min) - (ht.tm_hour * 60 + ht.tm_min);
     lv_obj_t *r = card(scr, 8, y, 462, 50, hl);
     weatherIconAt(r, (ct.tm_hour >= 6 && ct.tm_hour < 18) ? WX_SUNNY : WX_NIGHT, 32, 12, 9);
-    text(r, F20, th.ink, LV_ALIGN_TOP_LEFT, 56, 3, c.name);
+    lv_obj_t *nm = text(r, F20, th.ink, LV_ALIGN_TOP_LEFT, 56, 3, c.name);
     char sub[40], off[16];
     if (here) snprintf(off, sizeof(off), "Here");
     else if (diffMin == 0) snprintf(off, sizeof(off), "same time");
@@ -1712,7 +1770,11 @@ static void worldRow(int y, const City &c, bool here, bool hl = false) {
     char hm[12];
     int h = ct.tm_hour % 12;
     snprintf(hm, sizeof(hm), "%d:%02d %s", h ? h : 12, ct.tm_min, ct.tm_hour >= 12 ? "PM" : "AM");
-    text(r, F28, th.ink, LV_ALIGN_RIGHT_MID, -14, 0, hm);
+    lv_obj_t *tm = text(r, F28, th.ink, LV_ALIGN_RIGHT_MID, -14, 0, hm);
+    lv_obj_update_layout(tm);
+    int room = 462 - 14 - lv_obj_get_width(tm) - 12 - 56;   // a long city name stops short of the time
+    oneLine(nm);
+    lv_obj_set_width(nm, LV_MIN(textWidth(F20, c.name) + 1, room));
 }
 
 // The deck's own city, then each world clock that has a city
@@ -1729,12 +1791,27 @@ static void buildWorld(bool hl) {
     int total = worldRows();
     int on = hl && sel > TM_TITLE ? sel - 1 : -1;   // the highlighted row, if any
     lv_obj_t *c = card(scr, 8, 36, 464, 48);
-    timerChip(c, 8, 8, hl && sel == TM_TITLE);
-    char head[48];
-    if (on >= 0) snprintf(head, sizeof(head), "Clock %d of %d", on + 1, total);
-    else if (total > WORLD_SHOWN) snprintf(head, sizeof(head), "%d clocks: press, then turn Knob 4", total);
-    else snprintf(head, sizeof(head), "Cities: Settings, World clocks");
-    text(c, F14, th.muted, LV_ALIGN_RIGHT_MID, -12, 0, head);
+    lv_obj_t *chip = timerChip(c, 8, 8, hl && sel == TM_TITLE);
+    lv_obj_update_layout(chip);
+    // The hint on the right, in the room the chip leaves: the longest form that fits
+    int room = 464 - 12 - (8 + lv_obj_get_width(chip) + 12);
+    lv_obj_t *hd = text(c, F14, th.muted, LV_ALIGN_RIGHT_MID, -12, 0, "");
+    oneLine(hd);
+    lv_obj_set_width(hd, room);
+    lv_obj_set_style_text_align(hd, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_align(hd, LV_ALIGN_RIGHT_MID, -12, 0);
+    char a[48], b[48], d[48];
+    if (on >= 0) {
+        snprintf(a, sizeof(a), "Clock %d of %d", on + 1, total);
+        setFitted(hd, room, {a});
+    } else if (total > WORLD_SHOWN) {
+        snprintf(a, sizeof(a), "%d clocks: press, then turn Knob 4", total);
+        snprintf(b, sizeof(b), "%d clocks: press Knob 4", total);
+        snprintf(d, sizeof(d), "%d clocks", total);
+        setFitted(hd, room, {a, b, d});
+    } else {
+        setFitted(hd, room, {"Cities: Settings, World clocks", "Set cities in Settings", "Cities in Settings"});
+    }
     // Keep the highlighted row in view, one row of context above it where there's room
     int first = on < 0 ? 0 : constrain(on - 1, 0, max(0, total - WORLD_SHOWN));
     int row = 0, shown = 0;
@@ -1816,7 +1893,7 @@ static void buildTimer() {
     // Pomodoro: the phase and session dots sit to the right of the title
     uint32_t pc = phaseColor(phase);
     for (int i = 0; i < SESSIONS_PER_ROUND; i++) {
-        lv_obj_t *d = box(c, 448 - 16 - (SESSIONS_PER_ROUND - i) * 18 + 6, 20, 12, 12, i < sessionsDone ? pc : th.line, 6);
+        lv_obj_t *d = box(c, 464 - 16 - (SESSIONS_PER_ROUND - i) * 18 + 6, 20, 12, 12, i < sessionsDone ? pc : th.line, 6);
         if (i == sessionsDone && phase == PH_FOCUS) {
             lv_obj_set_style_bg_color(d, col(th.surface), 0);
             lv_obj_set_style_border_color(d, col(pc), 0);
@@ -2004,7 +2081,7 @@ static lv_obj_t *clockColumn(lv_obj_t *parent, const City &c, const char *countr
     lv_obj_t *pr = flexBox(col_, LV_FLEX_FLOW_ROW, 6, LV_FLEX_ALIGN_END);
     flexText(pr, F20, th.ink, c.name);
     lv_obj_t *cn = flexText(pr, F14, th.muted, country);
-    lv_label_set_long_mode(cn, LV_LABEL_LONG_DOT);
+    oneLine(cn);
     lv_obj_update_layout(pr);
     if (lv_obj_get_width(pr) > 225) lv_obj_set_width(cn, LV_MAX(40, 225 - (lv_obj_get_width(pr) - lv_obj_get_width(cn))));
     if (day) *day = flexText(col_, F14, th.accent, "");
@@ -2316,15 +2393,23 @@ static void refreshValues() {
     };
     setName(wCpuName, stats.cpuShort);
     setName(wGpuName, stats.gpuShort);
-    char vb[32];
-    if (pc && stats.vramUsed >= 0) {
-        if (stats.vramTotal > 0) snprintf(vb, sizeof(vb), "VRAM %.1f / %.0f GB", stats.vramUsed, stats.vramTotal);
-        else snprintf(vb, sizeof(vb), "VRAM %.1f GB", stats.vramUsed);
+    // VRAM: "VRAM 5.2 / 12 GB", tighter forms where the theme's font is wide
+    char v1[32], v2[32], v3[32];
+    if (pc && stats.vramUsed >= 0 && stats.vramTotal > 0) {
+        snprintf(v1, sizeof(v1), "VRAM %.1f / %.0f GB", stats.vramUsed, stats.vramTotal);
+        snprintf(v2, sizeof(v2), "VRAM %.1f/%.0f GB", stats.vramUsed, stats.vramTotal);
+        snprintf(v3, sizeof(v3), "%.1f/%.0f GB", stats.vramUsed, stats.vramTotal);
+    } else if (pc && stats.vramUsed >= 0) {
+        snprintf(v1, sizeof(v1), "VRAM %.1f GB", stats.vramUsed);
+        snprintf(v2, sizeof(v2), "%.1f GB", stats.vramUsed);
+        strlcpy(v3, v2, sizeof(v3));
     } else {
-        snprintf(vb, sizeof(vb), "VRAM --");
+        strlcpy(v1, "VRAM --", sizeof(v1));
+        strlcpy(v2, v1, sizeof(v2));
+        strlcpy(v3, v1, sizeof(v3));
     }
-    if (wGpuVram) lv_label_set_text(wGpuVram, vb);
-    if (wGpuExtra) lv_label_set_text(wGpuExtra, vb);
+    if (wGpuVram) setFitted(wGpuVram, lv_obj_get_style_width(wGpuVram, LV_PART_MAIN), {v1, v2, v3});
+    if (wGpuExtra) setFitted(wGpuExtra, lv_obj_get_style_width(wGpuExtra, LV_PART_MAIN), {v1, v2, v3});
     if (wCpuExtra) {
         if (pc && stats.cpuMhz > 0) lv_label_set_text_fmt(wCpuExtra, "%d.%d GHz", (int)(stats.cpuMhz / 1000), (int)(stats.cpuMhz / 100) % 10);
         else lv_label_set_text(wCpuExtra, "--");
@@ -2404,7 +2489,7 @@ static void showKeysToast(const char *name) {
     text(toastLayer, F40, th.accent, LV_ALIGN_LEFT_MID, 16, 0, LV_SYMBOL_KEYBOARD);
     text(toastLayer, F14, th.accent, LV_ALIGN_TOP_LEFT, 80, 16, name[0] ? "Keys switched" : "Usual keys again");
     lv_obj_t *n = text(toastLayer, F20, th.ink, LV_ALIGN_TOP_LEFT, 80, 38, name[0] ? name : "Your saved keys");
-    lv_label_set_long_mode(n, LV_LABEL_LONG_DOT);
+    oneLine(n);
     lv_obj_set_width(n, 196);
     toastUntil = millis() + 1800;
 }
@@ -2470,6 +2555,8 @@ static void showKnobReadout(int k, int delta) {
     overlayRobot = robotCreate(overlay, RB_GLANCE, 6, 26, 0.25f, th.accent, th.surface, 0);
     overlayKnob = k;
     lv_obj_t *nm = text(overlay, F14, th.muted, LV_ALIGN_TOP_LEFT, 140, 24, knobLabel(k));
+    oneLine(nm);
+    lv_obj_set_width(nm, LV_MIN(textWidth(F14, knobLabel(k)) + 1, 120));
     lv_obj_update_layout(nm);
     text(overlay, F14, th.muted, LV_ALIGN_TOP_LEFT, 140 + lv_obj_get_width(nm) + 8, 24, knobIconFor(k));
     wKnobAction = text(overlay, F28, th.ink, LV_ALIGN_TOP_LEFT, 140, 46, act);
@@ -2488,7 +2575,7 @@ static void showKnobLevel(int k, int pct, bool muted, const char *name) {
         overlayRobot = robotCreate(overlay, RB_GLANCE, 6, 26, 0.25f, th.accent, th.surface, 0);
         overlayKnob = 100 + k;
         wKnobLevelName = text(overlay, F14, th.muted, LV_ALIGN_TOP_LEFT, 140, 18, "");
-        lv_label_set_long_mode(wKnobLevelName, LV_LABEL_LONG_DOT);
+        oneLine(wKnobLevelName);
         lv_obj_set_width(wKnobLevelName, 146);
         wKnobLevel = text(overlay, F28, th.ink, LV_ALIGN_TOP_LEFT, 140, 38, "");
         wKnobLevelBar = bar(overlay, 140, 84, 140, 6, 0, col(th.accent));
@@ -2502,7 +2589,7 @@ static void showKnobLevel(int k, int pct, bool muted, const char *name) {
         lv_obj_add_flag(wKnobLevelBar, LV_OBJ_FLAG_HIDDEN);
         wKnobLevel = nullptr;   // build afresh next time
     } else {
-        lv_label_set_text(wKnobLevelName, head);
+        setFitted(wKnobLevelName, 146, {head, name});   // "Knob 2: Opera GX", else just "Opera GX"
         if (muted) lv_label_set_text_fmt(wKnobLevel, "%d%%  muted", pct);
         else lv_label_set_text_fmt(wKnobLevel, "%d%%", pct);
         lv_obj_set_style_text_color(wKnobLevel, col(muted ? th.muted : th.ink), 0);
@@ -2520,7 +2607,7 @@ static void knobCard(lv_obj_t *parent, int k, bool held) {
     if (k < 3) {
         text(c, F20, th.ink, LV_ALIGN_TOP_MID, 0, 12, knobIconFor(k));
         lv_obj_t *kl = text(c, F14, th.muted, LV_ALIGN_BOTTOM_MID, 0, -10, knobLabel(k));
-        lv_label_set_long_mode(kl, LV_LABEL_LONG_DOT);
+        oneLine(kl);
         lv_obj_set_width(kl, 66);
         lv_obj_set_style_text_align(kl, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_align(kl, LV_ALIGN_BOTTOM_MID, 0, -10);
@@ -3301,6 +3388,7 @@ static void handlePcLine(char *line) {
             else if (!strcmp(k, "gput")) stats.gpuTemp = v;
             else if (!strcmp(k, "gpumhz")) stats.gpuMhz = v;
             else if (!strcmp(k, "gpuw")) stats.gpuW = v;
+            else if (!strcmp(k, "cpuw")) stats.cpuW = v;
             else if (!strcmp(k, "ram")) stats.ram = v;
             else if (!strcmp(k, "ramu")) stats.ramUsed = v;
             else if (!strcmp(k, "ramt")) stats.ramTotal = v;
