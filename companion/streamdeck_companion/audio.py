@@ -10,7 +10,17 @@ import queue
 import threading
 
 log = logging.getLogger("audio")
-STEP = 0.02          # one knob click: 2%
+STEP = 0.02          # one knob click: 2%, the same as one press of Windows' volume keys
+VK_VOLUME_MUTE, VK_VOLUME_DOWN, VK_VOLUME_UP = 0xAD, 0xAE, 0xAF
+
+
+def press_key(vk, times):
+    """Press a media key, the way a keyboard would (Windows shows its volume bar for these)."""
+    import ctypes
+    user32 = ctypes.windll.user32
+    for _ in range(times):
+        user32.keybd_event(vk, 0, 0, 0)
+        user32.keybd_event(vk, 0, 2, 0)    # KEYEVENTF_KEYUP
 
 
 def friendly(exe):
@@ -94,6 +104,21 @@ class AudioControl:
             ep, name = self._endpoint(target.kind == "mic")
             if ep is None:
                 return None, False, "No microphone" if target.kind == "mic" else "No speakers"
+            if target.kind == "sys":
+                # Windows' volume keys (2% a press, like STEP), so Windows shows its volume bar;
+                # setting the level directly changes it silently. The keys are handled a moment
+                # later, so the reply says where the level is going rather than reading it back.
+                v = ep.GetMasterVolumeLevelScalar()
+                muted = bool(ep.GetMute())
+                if delta:
+                    press_key(VK_VOLUME_UP if delta > 0 else VK_VOLUME_DOWN, abs(delta))
+                    v = min(1.0, max(0.0, v + delta * STEP))
+                    if delta > 0:
+                        muted = False      # Windows unmutes on volume up
+                if toggle:
+                    press_key(VK_VOLUME_MUTE, 1)
+                    muted = not muted
+                return round(v * 100), muted, "PC volume"
             if delta:
                 v = min(1.0, max(0.0, ep.GetMasterVolumeLevelScalar() + delta * STEP))
                 ep.SetMasterVolumeLevelScalar(v, None)
@@ -101,8 +126,7 @@ class AudioControl:
                     ep.SetMute(0, None)
             if toggle:
                 ep.SetMute(0 if ep.GetMute() else 1, None)
-            label = "Microphone" if target.kind == "mic" else "PC volume"
-            return round(ep.GetMasterVolumeLevelScalar() * 100), bool(ep.GetMute()), label
+            return round(ep.GetMasterVolumeLevelScalar() * 100), bool(ep.GetMute()), "Microphone"
         exe = target.exe
         if target.kind == "front":
             exe = self._front_exe()
