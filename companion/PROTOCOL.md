@@ -20,7 +20,8 @@ app sends stats every second, which keeps the link up.
 |---|---|---|
 | `@hi 1` | PC to deck | Hello, protocol version 1. Sent on connect and every 10 s. |
 | `!deck 1 fw=<build> batt=<0-100, or -1 on USB only>` | deck to PC | Answer to `@hi`. |
-| `@s cpu=38 cput=62 cpumhz=4200 gpu=72 gput=81 gpumhz=1890 gpuw=168 ram=58 ramu=18.6 ramt=32 down=12.0 up=1.0 \| NVIDIA GeForce RTX 3060` | PC to deck | Stats. Percentages are 0-100, temperatures in Celsius, network in MB/s, RAM in GB. A value the PC can't read is `-`. The GPU's name follows the `\|`. |
+| `@s cpu=38 cput=62 cpumhz=4200 gpu=72 gput=81 gpumhz=1890 gpuw=168 ram=58 ramu=18.6 ramt=32 down=12.0 up=1.0 vramu=1.9 vramt=12` | PC to deck | Stats, every second. Percentages are 0-100, temperatures in Celsius, network in MB/s, RAM and VRAM in GB. A value the PC can't read is `-`. |
+| `@n \| <cpu> \| <gpu> \| <cpu short> \| <gpu short>` | PC to deck | The chips' names, full and shortened ("Ryzen 7 7700", "RTX 3060"). On connect and every 10 s. |
 | `!batt 78` | deck to PC | Battery, every 10 s while connected. |
 
 ## Phase 2: now playing
