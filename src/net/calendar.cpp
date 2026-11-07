@@ -167,7 +167,14 @@ static bool excluded(time_t t) {
     return false;
 }
 
+static void finishEventLocked();
 static void finishEvent() {
+    calTzLock();
+    finishEventLocked();
+    calTzUnlock();
+}
+
+static void finishEventLocked() {
     if (ev.cancelled && !ev.recurId[0]) return;
     eventsSeen++;
     time_t s, e = 0;
@@ -395,8 +402,10 @@ class IcsReader : public Stream {
 static IcsReader reader;
 
 static void beginParse(time_t now) {
+    calTzLock();
     winStart = localMidnight(now);
     winEnd = localMidnight(winStart + 2 * 86400 + 7200);   // the end of tomorrow
+    calTzUnlock();
     occCount = ovrCount = eventsSeen = 0;
     inEvent = inAlarm = false;
     reader.reset();
@@ -475,11 +484,11 @@ static bool fetch() {
         return false;
     }
     uint32_t t0 = millis();
-    calTzLock();
+    // No TZ lock across the download: a slow server would hold up the world clocks. The few
+    // places that read local time take it themselves (beginParse, finishEvent).
     beginParse(now);
     int got = http.writeToStream(&reader);
     endParse();
-    calTzUnlock();
     http.end();
     if (got < 0) {
         Serial.printf("calendar: download broke off (%d)\n", got);

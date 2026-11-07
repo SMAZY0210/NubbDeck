@@ -10,6 +10,13 @@ RTC_NOINIT_ATTR static uint32_t magic;
 RTC_NOINIT_ATTR static uint32_t pos;
 RTC_NOINIT_ATTR static uint8_t ring[N];
 RTC_NOINIT_ATTR static uint32_t at[N];
+// Set by the watchdog itself, so a real hang can be told from a reset that only looks like one
+// (flashing restarts the chip in a way that also reads as a watchdog reset).
+static const uint32_t WDT_MAGIC = 0x57D0F1ED;
+RTC_NOINIT_ATTR static uint32_t wdtFired;
+
+// Weak hook in ESP-IDF, called from the task watchdog's interrupt just before it resets the chip
+extern "C" void IRAM_ATTR esp_task_wdt_isr_user_handler(void) { wdtFired = WDT_MAGIC; }
 
 static char report[400];
 
@@ -40,7 +47,12 @@ static const char *reasonName(esp_reset_reason_t r) {
 
 void crumbsBegin() {
     esp_reset_reason_t r = esp_reset_reason();
-    size_t n = snprintf(report, sizeof(report), "crumbs: last reset: %s", reasonName(r));
+    bool realHang = wdtFired == WDT_MAGIC;
+    wdtFired = 0;
+    const char *why = reasonName(r);
+    if (r == ESP_RST_TASK_WDT && !realHang) why = "reset from outside (flashing, most likely), not a hang";
+    else if (realHang) why = "loop watchdog (hang)";
+    size_t n = snprintf(report, sizeof(report), "crumbs: last reset: %s", why);
     if (magic == MAGIC && r != ESP_RST_POWERON && pos > 0) {
         n += snprintf(report + n, sizeof(report) - n, "; last steps before it (oldest first):");
         uint32_t count = pos < (uint32_t)N ? pos : N;

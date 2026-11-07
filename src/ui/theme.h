@@ -9,7 +9,7 @@ struct ThemeColors {
 
 // Body text (14, 20), headings (28, 40) and digit-only clocks (Home, lock screen)
 struct ThemeFonts {
-    const lv_font_t *f14, *f20, *f28, *f40, *d96, *d120;
+    const lv_font_t *f14, *f20, *f28, *f40, *d96, *d120, *d64;
 };
 
 void themeBegin(lv_display_t *disp);

@@ -32,6 +32,7 @@
 #define F40 (themeFonts().f40)
 #define D96 (themeFonts().d96)    // Home clock (80 px nominal)
 #define D120 (themeFonts().d120)  // lock screen clock
+#define D64 (themeFonts().d64)    // lock screen, two clocks side by side
 
 #define DEG "\xC2\xB0"            // degree sign, UTF-8
 static const uint32_t SUN_COLOR = 0xF2B544, WATER_COLOR = 0x2E9BE8;
@@ -41,7 +42,7 @@ static const uint32_t SUN_COLOR = 0xF2B544, WATER_COLOR = 0x2E9BE8;
 enum Page { PAGE_HOME, PAGE_MONITOR, PAGE_SOUNDS, PAGE_TIMER, PAGE_SETTINGS, PAGE_COUNT };
 enum Mode { MODE_NONE, MODE_HIGHLIGHT, MODE_FOCUS, MODE_LIST, MODE_WIFI, MODE_KEYS, MODE_PAIR, MODE_FORECAST };
 enum ListKind { LIST_THEME, LIST_CLOCK, LIST_COUNTRY, LIST_CITY, LIST_UNIT, LIST_FOCUS, LIST_BREAK, LIST_ROBOT, LIST_BLE, LIST_SLEEP,
-                LIST_TIMER, LIST_COUNTDOWN, LIST_WORLD, LIST_WORLD_SLOT };
+                LIST_TIMER, LIST_COUNTDOWN, LIST_WORLD, LIST_WORLD_COUNT, LIST_LOCKCLK, LIST_LOCKLAYOUT };
 
 static const uint8_t KNOB_MAIN = 3;   // Knob 4 drives the display
 
@@ -207,12 +208,24 @@ static void msText(char *buf, size_t n, uint32_t ms) {   // rounded up, so it ne
     else snprintf(buf, n, "%u:%02u", (unsigned)(s / 60), (unsigned)(s % 60));
 }
 
-// World clocks: up to three cities besides the deck's own (set in Settings)
-static const int WORLD_N = 3;
+// World clocks: as many as the user picks (up to WORLD_MAX) besides the deck's own city
+static const int WORLD_MAX = 8;
 struct WorldClock { int country = -1, city = -1; };
-static WorldClock world[WORLD_N];
+static WorldClock world[WORLD_MAX];
+static int worldCount = 3;
 static int worldSlot = 0;           // the slot being changed in Settings
-static bool worldPicking = false;   // the country and city lists are choosing a world clock
+
+// Lock screen: one clock, or two (the deck's city and a second one), in one of two layouts
+static int lockClocks = 1;
+static WorldClock lock2;
+enum { LAYOUT_SIDE, LAYOUT_STACK };
+static int lockLayout = LAYOUT_SIDE;
+
+// What the country and city lists are choosing
+enum PickTarget { PICK_REGION, PICK_WORLD, PICK_LOCK2 };
+static PickTarget pickTarget = PICK_REGION;
+static WorldClock *pickSlot() { return pickTarget == PICK_WORLD ? &world[worldSlot] : pickTarget == PICK_LOCK2 ? &lock2 : nullptr; }
+static const char *clockCity(const WorldClock &w) { return w.country >= 0 ? regionCountry(w.country).cities[w.city].name : ""; }
 
 // The small timer pill on other pages and the lock screen: Pomodoro first, then countdown, then stopwatch
 enum { PILL_NONE, PILL_POMO, PILL_CD, PILL_SW };
@@ -235,6 +248,7 @@ static int sleepChoice = 2;
 static bool forceNight = false;   // serial 'n', for testing in the daytime
 static bool sleepShown = false;   // the lock screen is showing the sleeping robot
 static lv_obj_t *wSleepLine;
+static lv_obj_t *wLock2Time, *wLock2AmPm, *wLock2Day, *wLock1Time, *wLock1AmPm;   // two clocks on the lock screen
 static uint32_t robotShowMs();
 static Robot *lockRobot = nullptr, *alertRobot = nullptr;
 static bool robotShowing = false;
@@ -411,9 +425,25 @@ static void startInternetTime() {
     asked = tcpip_callback(sntpStartOnLwip, nullptr) == ERR_OK;
 }
 
-static void applyRegion() {
-    setenv("TZ", city().tz, 1);
+// Sets the process time zone without leaking: newlib's setenv keeps a new copy (and drops the
+// old one) whenever a value is longer than the one before, and the world clocks switch zones
+// often. So TZ is set once to a long placeholder and later zones are written into that space.
+static const size_t TZ_CAP = 63;
+static void setTz(const char *tz) {
+    static char *buf = nullptr;
+    if (!buf) {
+        char pad[TZ_CAP + 1];
+        memset(pad, 'U', TZ_CAP);
+        pad[TZ_CAP] = 0;
+        setenv("TZ", pad, 1);
+        buf = getenv("TZ");   // the value inside the environment entry, TZ_CAP characters long
+    }
+    strlcpy(buf, tz, TZ_CAP + 1);
     tzset();
+}
+
+static void applyRegion() {
+    setTz(city().tz);
     weatherSetLocation(city().lat, city().lon, useFahrenheit);
 }
 
@@ -476,6 +506,7 @@ static void clearRefs() {
     wWifiStatus = nullptr;
     wKeysStatus = wPairStatus = wStatusBt = nullptr;
     wSleepLine = nullptr;
+    wLock1Time = wLock1AmPm = wLock2Time = wLock2AmPm = wLock2Day = nullptr;
     wTimerPill = wTimerPillText = wTimerTime = wTimerBar = wTimerTenth = wTimerSide = nullptr;
 }
 
@@ -972,7 +1003,7 @@ static void buildSounds() {
 }
 
 // Settings rows
-enum { SET_THEME, SET_CLOCK, SET_ROBOT, SET_SLEEP, SET_CAL, SET_WORLD, SET_KEYS, SET_BLE, SET_PAIR, SET_WIFI, SET_REGION, SET_UNIT, SET_SERVER, SET_TOUCH, SET_ABOUT, SET_COUNT };
+enum { SET_THEME, SET_CLOCK, SET_ROBOT, SET_SLEEP, SET_LOCKCLK, SET_CAL, SET_WORLD, SET_KEYS, SET_BLE, SET_PAIR, SET_WIFI, SET_REGION, SET_UNIT, SET_SERVER, SET_TOUCH, SET_ABOUT, SET_COUNT };
 static const int VISIBLE_ROWS = 6;
 
 static void clockChoiceText(char *buf, size_t n, int minutes) {
@@ -1006,8 +1037,10 @@ static int listCount() {
         case LIST_SLEEP: return COUNT(SLEEP_CHOICES);
         case LIST_TIMER: return TK_COUNT;
         case LIST_COUNTDOWN: return COUNT(CD_CHOICES);
-        case LIST_WORLD: return WORLD_N;
-        case LIST_WORLD_SLOT: return 2;
+        case LIST_WORLD: return 1 + worldCount;
+        case LIST_WORLD_COUNT: return WORLD_MAX;
+        case LIST_LOCKCLK: return 4;
+        case LIST_LOCKLAYOUT: return 2;
         default: return 2;
     }
 }
@@ -1016,7 +1049,7 @@ static const char *listTitle() {
     switch (listKind) {
         case LIST_THEME: return "Theme";
         case LIST_CLOCK: return "Clock after";
-        case LIST_COUNTRY: return worldPicking ? "World clock: country" : "Region: country";
+        case LIST_COUNTRY: return pickTarget == PICK_WORLD ? "World clock: country" : pickTarget == PICK_LOCK2 ? "Second clock: country" : "Region: country";
         case LIST_CITY: return regionCountry(listCountry).name;
         case LIST_FOCUS: return "Focus length";
         case LIST_BREAK: return "Break length";
@@ -1026,7 +1059,9 @@ static const char *listTitle() {
         case LIST_TIMER: return "Timer";
         case LIST_COUNTDOWN: return "Countdown length";
         case LIST_WORLD: return "World clocks";
-        case LIST_WORLD_SLOT: return "World clock";
+        case LIST_WORLD_COUNT: return "How many clocks";
+        case LIST_LOCKCLK: return "Lock screen clocks";
+        case LIST_LOCKLAYOUT: return "Layout";
         default: return "Temperature";
     }
 }
@@ -1049,7 +1084,7 @@ static void buildList() {
             case LIST_COUNTRY: {
                 const Country &c = regionCountry(item);
                 snprintf(name, sizeof(name), "%s", c.name);
-                if (item == (worldPicking ? world[worldSlot].country : regionCountryIdx)) snprintf(value, sizeof(value), LV_SYMBOL_OK);
+                if (item == (pickSlot() ? pickSlot()->country : regionCountryIdx)) snprintf(value, sizeof(value), LV_SYMBOL_OK);
                 else snprintf(value, sizeof(value), "%d %s", c.count, c.count == 1 ? "city" : "cities");
                 break;
             }
@@ -1058,8 +1093,8 @@ static void buildList() {
                 snprintf(name, sizeof(name), "%s", c.name);
                 char off[16];
                 regionOffsetText(c.tz, off, sizeof(off));
-                bool current = worldPicking ? (listCountry == world[worldSlot].country && item == world[worldSlot].city)
-                                            : (listCountry == regionCountryIdx && item == regionCityIdx);
+                bool current = pickSlot() ? (listCountry == pickSlot()->country && item == pickSlot()->city)
+                                          : (listCountry == regionCountryIdx && item == regionCityIdx);
                 snprintf(value, sizeof(value), current ? "%s  " LV_SYMBOL_OK : "%s", off);
                 break;
             }
@@ -1093,12 +1128,38 @@ static void buildList() {
                 if (CD_CHOICES[item] == cdMin) snprintf(value, sizeof(value), LV_SYMBOL_OK);
                 break;
             case LIST_WORLD:
-                snprintf(name, sizeof(name), "Clock %d", item + 1);
-                if (world[item].country >= 0) snprintf(value, sizeof(value), "%s", regionCountry(world[item].country).cities[world[item].city].name);
-                else snprintf(value, sizeof(value), "Add a city");
+                if (item == 0) {
+                    snprintf(name, sizeof(name), "How many clocks");
+                    snprintf(value, sizeof(value), "%d", worldCount);
+                } else {
+                    snprintf(name, sizeof(name), "Clock %d", item);
+                    snprintf(value, sizeof(value), "%s", world[item - 1].country >= 0 ? clockCity(world[item - 1]) : "Pick a city");
+                }
                 break;
-            case LIST_WORLD_SLOT:
-                snprintf(name, sizeof(name), item ? "Remove" : "Change city");
+            case LIST_WORLD_COUNT:
+                snprintf(name, sizeof(name), "%d", item + 1);
+                if (item + 1 == worldCount) snprintf(value, sizeof(value), LV_SYMBOL_OK);
+                break;
+            case LIST_LOCKCLK:
+                if (item == 0) {
+                    snprintf(name, sizeof(name), "One clock");
+                    snprintf(value, sizeof(value), lockClocks == 1 ? LV_SYMBOL_OK : "%s", city().name);
+                } else if (item == 1) {
+                    snprintf(name, sizeof(name), "Two clocks");
+                    if (lockClocks == 2) snprintf(value, sizeof(value), LV_SYMBOL_OK);
+                } else if (item == 2) {
+                    snprintf(name, sizeof(name), "Second clock");
+                    if (lock2.country >= 0) snprintf(value, sizeof(value), "%s, %s", clockCity(lock2), regionCountry(lock2.country).name);
+                    else snprintf(value, sizeof(value), "Pick a city");
+                } else {
+                    snprintf(name, sizeof(name), "Layout");
+                    snprintf(value, sizeof(value), lockLayout == LAYOUT_SIDE ? "Side by side" : "Big and small");
+                }
+                break;
+            case LIST_LOCKLAYOUT:
+                snprintf(name, sizeof(name), item ? "Big and small" : "Side by side");
+                if (item == lockLayout) snprintf(value, sizeof(value), LV_SYMBOL_OK);
+                else snprintf(value, sizeof(value), item ? "your city first" : "two clocks the same size");
                 break;
             case LIST_BLE:
                 snprintf(name, sizeof(name), item ? "Off" : "On");
@@ -1286,12 +1347,15 @@ static void buildSettings() {
     else snprintf(wifiBuf, sizeof(wifiBuf), "Not set up");
     snprintf(regionBuf, sizeof(regionBuf), "%s, %s", city().name, regionCountry(regionCountryIdx).name);
     char worldBuf[64] = "";
-    for (int i = 0; i < WORLD_N; i++) {
+    for (int i = 0; i < worldCount; i++) {
         if (world[i].country < 0) continue;
         size_t l = strlen(worldBuf);
-        snprintf(worldBuf + l, sizeof(worldBuf) - l, "%s%s", l ? ", " : "", regionCountry(world[i].country).cities[world[i].city].name);
+        snprintf(worldBuf + l, sizeof(worldBuf) - l, "%s%s", l ? ", " : "", clockCity(world[i]));
     }
     if (!worldBuf[0]) snprintf(worldBuf, sizeof(worldBuf), "None");
+    char lockBuf[48];
+    if (lockClocks == 2 && lock2.country >= 0) snprintf(lockBuf, sizeof(lockBuf), "Two: %s and %s", city().name, clockCity(lock2));
+    else snprintf(lockBuf, sizeof(lockBuf), "One clock");
     char calBuf[40];
     if (!calLinked()) {
         snprintf(calBuf, sizeof(calBuf), "Link it from your phone");
@@ -1315,6 +1379,7 @@ static void buildSettings() {
         {"Clock after", clockBuf},
         {"Robot face", ROBOT_CHOICES[robotFreq]},
         {"Night sleep", SLEEP_CHOICES[sleepChoice].name},
+        {"Lock screen clocks", lockBuf},
         {"Calendar", calBuf},
         {"World clocks", worldBuf},
         {"Keys", "Edit from your phone"},
@@ -1340,12 +1405,13 @@ enum { TM_TITLE, TM_START, TM_RESET, TM_FOCUS, TM_BREAK, TM_COUNT };
 enum { SW_START = 1, SW_LAP, SW_RESET, SW_COUNT };
 enum { CD_START = 1, CD_RESET, CD_LENGTH, CD_COUNT };
 
+static int worldRows();
 static int timerStops() {
     switch (timerKind) {
         case TK_POMODORO: return TM_COUNT;
         case TK_STOPWATCH: return SW_COUNT;
         case TK_COUNTDOWN: return CD_COUNT;
-        default: return 1;
+        default: return 1 + worldRows();   // the title, then each clock (Knob 4 scrolls through them)
     }
 }
 
@@ -1414,15 +1480,13 @@ static void refreshTimerView() {
 // Local time in another city: TZ is switched for a moment and put back
 static void cityTime(const char *tz, time_t now, struct tm &out) {
     calTzLock();   // the calendar task reads local time too
-    setenv("TZ", tz, 1);
-    tzset();
+    setTz(tz);
     localtime_r(&now, &out);
-    setenv("TZ", city().tz, 1);
-    tzset();
+    setTz(city().tz);
     calTzUnlock();
 }
 
-static void worldRow(int y, const City &c, bool here) {
+static void worldRow(int y, const City &c, bool here, bool hl = false) {
     const ThemeColors &th = theme();
     time_t now = time(nullptr);
     struct tm ht, ct;
@@ -1430,7 +1494,7 @@ static void worldRow(int y, const City &c, bool here) {
     cityTime(c.tz, now, ct);
     int dayDiff = ct.tm_year == ht.tm_year ? ct.tm_yday - ht.tm_yday : (ct.tm_year > ht.tm_year ? 1 : -1);
     int diffMin = dayDiff * 1440 + (ct.tm_hour * 60 + ct.tm_min) - (ht.tm_hour * 60 + ht.tm_min);
-    lv_obj_t *r = card(scr, 8, y, 464, 50);
+    lv_obj_t *r = card(scr, 8, y, 462, 50, hl);
     weatherIconAt(r, (ct.tm_hour >= 6 && ct.tm_hour < 18) ? WX_SUNNY : WX_NIGHT, 32, 12, 9);
     text(r, F20, th.ink, LV_ALIGN_TOP_LEFT, 56, 3, c.name);
     char sub[40], off[16];
@@ -1446,18 +1510,43 @@ static void worldRow(int y, const City &c, bool here) {
     text(r, F28, th.ink, LV_ALIGN_RIGHT_MID, -14, 0, hm);
 }
 
+// The deck's own city, then each world clock that has a city
+static int worldRows() {
+    int n = 1;
+    for (int i = 0; i < worldCount; i++) if (world[i].country >= 0) n++;
+    return n;
+}
+
+static const int WORLD_SHOWN = 4;   // rows that fit under the title card
+
 static void buildWorld(bool hl) {
     const ThemeColors &th = theme();
+    int total = worldRows();
+    int on = hl && sel > TM_TITLE ? sel - 1 : -1;   // the highlighted row, if any
     lv_obj_t *c = card(scr, 8, 36, 464, 48);
-    lv_obj_t *chip = timerChip(c, 8, 8, hl && sel == TM_TITLE);
-    (void)chip;
-    text(c, F14, th.muted, LV_ALIGN_RIGHT_MID, -12, 0, "Cities: Settings, World clocks");
-    int y = 92;
-    worldRow(y, city(), true);
-    for (int i = 0; i < WORLD_N; i++) {
-        if (world[i].country < 0) continue;
-        y += 54;
-        worldRow(y, regionCountry(world[i].country).cities[world[i].city], false);
+    timerChip(c, 8, 8, hl && sel == TM_TITLE);
+    char head[48];
+    if (on >= 0) snprintf(head, sizeof(head), "Clock %d of %d", on + 1, total);
+    else if (total > WORLD_SHOWN) snprintf(head, sizeof(head), "%d clocks: press, then turn Knob 4", total);
+    else snprintf(head, sizeof(head), "Cities: Settings, World clocks");
+    text(c, F14, th.muted, LV_ALIGN_RIGHT_MID, -12, 0, head);
+    // Keep the highlighted row in view, one row of context above it where there's room
+    int first = on < 0 ? 0 : constrain(on - 1, 0, max(0, total - WORLD_SHOWN));
+    int row = 0, shown = 0;
+    auto place = [&](const City &cc, bool here) {
+        if (row >= first && shown < WORLD_SHOWN) {
+            worldRow(92 + shown * 54, cc, here, row == on);
+            shown++;
+        }
+        row++;
+    };
+    place(city(), true);
+    for (int i = 0; i < worldCount; i++)
+        if (world[i].country >= 0) place(regionCountry(world[i].country).cities[world[i].city], false);
+    if (total > WORLD_SHOWN) {   // scroll bar: where the shown rows sit in the whole list
+        const int trackH = 212;
+        lv_obj_t *track = box(scr, 474, 92, 4, trackH, th.line, 2);
+        box(track, 0, trackH * first / total, 4, max(12, trackH * WORLD_SHOWN / total), th.accent, 2);
     }
 }
 
@@ -1621,6 +1710,156 @@ static void buildSleepLock() {
     sleepLineText();
 }
 
+// ---- Two clocks on the lock screen ----
+
+
+static lv_obj_t *flexBox(lv_obj_t *parent, lv_flex_flow_t flow, int gap, lv_flex_align_t cross = LV_FLEX_ALIGN_CENTER) {
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(o, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(o, flow);
+    lv_obj_set_flex_align(o, LV_FLEX_ALIGN_CENTER, cross, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_gap(o, gap, 0);
+    return o;
+}
+
+static lv_obj_t *flexText(lv_obj_t *parent, const lv_font_t *f, uint32_t c, const char *s) {
+    lv_obj_t *l = lv_label_create(parent);
+    lv_obj_set_style_text_font(l, f, 0);
+    lv_obj_set_style_text_color(l, col(c), 0);
+    lv_label_set_text(l, s);
+    return l;
+}
+
+// The weather line under the clocks (same as the one-clock lock screen)
+static void lockWeatherRow(lv_obj_t *parent) {
+    const ThemeColors &th = theme();
+    lv_obj_t *row = flexBox(parent, LV_FLEX_FLOW_ROW, 12);
+    lv_obj_set_height(row, 40);
+    WeatherData w = weatherGet();
+    if (w.valid) {
+        lv_obj_t *ic = lv_obj_create(row);
+        lv_obj_remove_style_all(ic);
+        lv_obj_set_size(ic, 40, 40);
+        weatherIcon(ic, weatherKind(w.code, w.day), false, 0, 0);
+        char buf[16];
+        snprintf(buf, sizeof(buf), "%d" DEG, (int)lroundf(w.temp));
+        flexText(row, F28, th.ink, buf);
+        flexText(row, F20, th.muted, weatherName(w.code, w.day));
+    } else {
+        flexText(row, F20, th.muted, wifiConnected() ? "Updating weather" : LV_SYMBOL_WIFI "  No weather");
+    }
+}
+
+static int dayDiffTo(const struct tm &ct, const struct tm &ht) {
+    return ct.tm_year == ht.tm_year ? ct.tm_yday - ht.tm_yday : (ct.tm_year > ht.tm_year ? 1 : -1);
+}
+
+static time_t lockClockMinute = 0;   // the minute the two clocks show; 0 = draw now
+
+static void lockClockTexts() {
+    if (!wLock2Time || lock2.country < 0) return;
+    const City &c2 = regionCountry(lock2.country).cities[lock2.city];
+    time_t now = time(nullptr);
+    if (now / 60 == lockClockMinute) return;
+    lockClockMinute = now / 60;
+    struct tm ht, ct;
+    localtime_r(&now, &ht);
+    cityTime(c2.tz, now, ct);
+    char hm[8];
+    int h = ht.tm_hour % 12;
+    snprintf(hm, sizeof(hm), "%d:%02d", h ? h : 12, ht.tm_min);
+    lv_label_set_text(wLock1Time, hm);
+    lv_label_set_text(wLock1AmPm, ht.tm_hour >= 12 ? "PM" : "AM");
+    h = ct.tm_hour % 12;
+    snprintf(hm, sizeof(hm), "%d:%02d", h ? h : 12, ct.tm_min);
+    lv_label_set_text(wLock2Time, hm);
+    lv_label_set_text(wLock2AmPm, ct.tm_hour >= 12 ? "PM" : "AM");
+    if (wLock2Day) {
+        int d = dayDiffTo(ct, ht);
+        const char *dn = d == 0 ? "Today" : d > 0 ? "Tomorrow" : "Yesterday";
+        if (lockLayout == LAYOUT_STACK) {
+            lv_label_set_text_fmt(wLock2Day, "%s, %s", regionCountry(lock2.country).name, dn);
+        } else {
+            lv_label_set_text(wLock2Day, d == 0 ? "" : dn);   // side by side: only when it's another day
+        }
+    }
+}
+
+// One clock column: time with AM/PM, then city and country (and the day, for the second city)
+static lv_obj_t *clockColumn(lv_obj_t *parent, const City &c, const char *country, lv_obj_t *&time_, lv_obj_t *&ampm, lv_obj_t **day) {
+    const ThemeColors &th = theme();
+    lv_obj_t *col_ = flexBox(parent, LV_FLEX_FLOW_COLUMN, 2);
+    lv_obj_set_width(col_, 231);
+    lv_obj_t *tr = flexBox(col_, LV_FLEX_FLOW_ROW, 6, LV_FLEX_ALIGN_END);
+    time_ = flexText(tr, D64, th.ink, "");
+    ampm = flexText(tr, F20, th.muted, "");
+    lv_obj_set_style_pad_bottom(ampm, 8, 0);
+    lv_obj_t *pr = flexBox(col_, LV_FLEX_FLOW_ROW, 6, LV_FLEX_ALIGN_END);
+    flexText(pr, F20, th.ink, c.name);
+    lv_obj_t *cn = flexText(pr, F14, th.muted, country);
+    lv_label_set_long_mode(cn, LV_LABEL_LONG_DOT);
+    lv_obj_update_layout(pr);
+    if (lv_obj_get_width(pr) > 225) lv_obj_set_width(cn, LV_MAX(40, 225 - (lv_obj_get_width(pr) - lv_obj_get_width(cn))));
+    if (day) *day = flexText(col_, F14, th.accent, "");
+    return col_;
+}
+
+static void buildLockTwo() {
+    const ThemeColors &th = theme();
+    lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
+    const City &c2 = regionCountry(lock2.country).cities[lock2.city];
+    lv_obj_t *root = flexBox(scr, LV_FLEX_FLOW_COLUMN, lockLayout == LAYOUT_SIDE ? 12 : 8);
+    lv_obj_set_width(root, SCREEN_W);
+    if (lockLayout == LAYOUT_SIDE) {
+        lv_obj_t *row = flexBox(root, LV_FLEX_FLOW_ROW, 0);
+        clockColumn(row, city(), regionCountry(regionCountryIdx).name, wLock1Time, wLock1AmPm, nullptr);
+        lv_obj_t *div = lv_obj_create(row);
+        lv_obj_remove_style_all(div);
+        lv_obj_set_size(div, 1, 96);
+        lv_obj_set_style_bg_color(div, col(th.line), 0);
+        lv_obj_set_style_bg_opa(div, LV_OPA_COVER, 0);
+        clockColumn(row, c2, regionCountry(lock2.country).name, wLock2Time, wLock2AmPm, &wLock2Day);
+    } else {
+        // Big and small: the deck's city large, the second city in a pill underneath
+        lv_obj_t *tr = flexBox(root, LV_FLEX_FLOW_ROW, 12, LV_FLEX_ALIGN_END);
+        wLock1Time = flexText(tr, D96, th.ink, "");
+        wLock1AmPm = flexText(tr, F28, th.muted, "");
+        lv_obj_set_style_pad_bottom(wLock1AmPm, 12, 0);
+        lv_obj_t *pr = flexBox(root, LV_FLEX_FLOW_ROW, 8, LV_FLEX_ALIGN_END);
+        flexText(pr, F20, th.ink, city().name);
+        flexText(pr, F14, th.muted, regionCountry(regionCountryIdx).name);
+        lv_obj_t *pill = flexBox(root, LV_FLEX_FLOW_ROW, 10);
+        lv_obj_set_height(pill, 44);
+        lv_obj_set_style_pad_hor(pill, 16, 0);
+        lv_obj_set_style_radius(pill, 22, 0);
+        lv_obj_set_style_bg_color(pill, col(0x11151B), 0);
+        lv_obj_set_style_bg_opa(pill, LV_OPA_COVER, 0);
+        wLock2Time = flexText(pill, F28, th.ink, "");
+        wLock2AmPm = flexText(pill, F14, th.muted, "");
+        lv_obj_t *div = lv_obj_create(pill);
+        lv_obj_remove_style_all(div);
+        lv_obj_set_size(div, 1, 22);
+        lv_obj_set_style_bg_color(div, col(th.line), 0);
+        lv_obj_set_style_bg_opa(div, LV_OPA_COVER, 0);
+        flexText(pill, F20, th.ink, c2.name);
+        wLock2Day = flexText(pill, F14, th.muted, "");
+    }
+    wDate = flexText(root, F20, th.ink, "");
+    lockWeatherRow(root);
+    if (pillKind() != PILL_NONE) {
+        timerPill(root, F20, LOCK_PILL_H);
+        lockPillY = -1;   // laid out by the column, not placed by refreshClock
+    }
+    lockClockMinute = 0;
+    lockClockTexts();
+    lv_obj_center(root);
+    Serial.printf("lock: two clocks, %s: %s %s %s | %s %s %s %s\n", lockLayout == LAYOUT_SIDE ? "side by side" : "big and small",
+                  city().name, lv_label_get_text(wLock1Time), lv_label_get_text(wLock1AmPm), c2.name, lv_label_get_text(wLock2Time),
+                  lv_label_get_text(wLock2AmPm), wLock2Day ? lv_label_get_text(wLock2Day) : "");
+}
+
 static void buildLock() {
     sleepShown = nightNow();
     if (sleepShown) {
@@ -1631,8 +1870,13 @@ static void buildLock() {
         buildRobotLock();
         return;
     }
+    if (lockClocks == 2 && lock2.country >= 0) {
+        buildLockTwo();
+        return;
+    }
     const ThemeColors &th = theme();
     lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
+    lockPillY = 0;
     wClock = text(scr, D120, th.ink, LV_ALIGN_TOP_LEFT, 0, 0, "");
     wClockAmPm = text(scr, F28, th.muted, LV_ALIGN_TOP_LEFT, 0, 0, "");
     // The clock itself is placed in refreshClock(); the date and weather sit under it
@@ -1735,6 +1979,7 @@ static void refreshClock() {
         }
     }
     sleepLineText();   // the time under the sleeping robot
+    lockClockTexts();  // two clocks on the lock screen
     if (wDate) {
         // Built by hand: newlib's strftime has no "%-d", and a failed call leaves the buffer unset
         static const char *DAYS[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
@@ -1764,7 +2009,7 @@ static void refreshClock() {
         }
         lv_obj_update_layout(wTimerPillText);
         lv_obj_set_width(wTimerPill, 26 + lv_obj_get_width(wTimerPillText) + 12);
-        if (locked) lv_obj_align(wTimerPill, LV_ALIGN_TOP_MID, 0, lockPillY);
+        if (locked && lockPillY >= 0) lv_obj_align(wTimerPill, LV_ALIGN_TOP_MID, 0, lockPillY);
     }
     // Fonts differ in width, so pack the status items from the right
     if (wBattery && wStatusWifi) {
@@ -2170,11 +2415,18 @@ static void savePrefs() {
     p.putInt("breakMin", breakMin);
     p.putInt("timerKind", timerKind);
     p.putInt("cdMin", cdMin);
-    for (int i = 0; i < WORLD_N; i++) {
+    auto put = [&](const char *key, const WorldClock &w) {
+        if (w.country < 0) p.putString(key, "");
+        else p.putString(key, String(regionCountry(w.country).name) + "|" + clockCity(w));
+    };
+    for (int i = 0; i < WORLD_MAX; i++) {
         char key[4] = {'w', (char)('0' + i), 0};
-        if (world[i].country < 0) p.putString(key, "");
-        else p.putString(key, String(regionCountry(world[i].country).name) + "|" + regionCountry(world[i].country).cities[world[i].city].name);
+        put(key, world[i]);
     }
+    p.putInt("worldCount", worldCount);
+    p.putInt("lockClocks", lockClocks);
+    p.putInt("lockLayout", lockLayout);
+    put("lock2", lock2);
     p.end();
 }
 
@@ -2195,15 +2447,24 @@ static void loadPrefs() {
     breakMin = p.getInt("breakMin", 5);
     timerKind = constrain(p.getInt("timerKind", TK_POMODORO), 0, TK_COUNT - 1);
     cdMin = p.getInt("cdMin", 10);
-    // World clocks: London, New York and Tokyo until changed ("" = an emptied slot)
-    static const char *DEF[WORLD_N][2] = {{"United Kingdom", "London"}, {"United States", "New York"}, {"Japan", "Tokyo"}};
-    for (int i = 0; i < WORLD_N; i++) {
-        char key[4] = {'w', (char)('0' + i), 0};
-        world[i] = WorldClock();
-        String v = p.isKey(key) ? p.getString(key, "") : String(DEF[i][0]) + "|" + DEF[i][1];
+    // World clocks: a city for every slot until changed ("" = a slot left empty); three shown at first
+    static const char *DEF[WORLD_MAX][2] = {{"United Kingdom", "London"}, {"United States", "New York"}, {"Japan", "Tokyo"},
+                                            {"Australia", "Sydney"}, {"United Arab Emirates", "Dubai"}, {"France", "Paris"},
+                                            {"Singapore", "Singapore"}, {"United States", "Los Angeles"}};
+    auto get = [&](const char *key, const char *defCountry, const char *defCity, WorldClock &w) {
+        w = WorldClock();
+        String v = p.isKey(key) ? p.getString(key, "") : String(defCountry) + "|" + defCity;
         int bar = v.indexOf('|');
-        if (bar > 0) regionFind(v.substring(0, bar).c_str(), v.substring(bar + 1).c_str(), world[i].country, world[i].city);
+        if (bar > 0) regionFind(v.substring(0, bar).c_str(), v.substring(bar + 1).c_str(), w.country, w.city);
+    };
+    for (int i = 0; i < WORLD_MAX; i++) {
+        char key[4] = {'w', (char)('0' + i), 0};
+        get(key, DEF[i][0], DEF[i][1], world[i]);
     }
+    worldCount = constrain(p.getInt("worldCount", 3), 1, WORLD_MAX);
+    lockClocks = p.getInt("lockClocks", 1) == 2 ? 2 : 1;
+    lockLayout = p.getInt("lockLayout", LAYOUT_SIDE) == LAYOUT_STACK ? LAYOUT_STACK : LAYOUT_SIDE;
+    get("lock2", "United Kingdom", "London", lock2);
     p.end();
     if (!regionFind(country.c_str(), cityName.c_str(), regionCountryIdx, regionCityIdx) &&
         !regionFind(REGION_DEFAULT_COUNTRY, REGION_DEFAULT_CITY, regionCountryIdx, regionCityIdx)) {
@@ -2342,6 +2603,8 @@ static void mainPress() {
                 openList(LIST_SLEEP, sleepChoice);
             } else if (sel == SET_WORLD) {
                 openList(LIST_WORLD, 0);
+            } else if (sel == SET_LOCKCLK) {
+                openList(LIST_LOCKCLK, lockClocks - 1);
             } else if (sel == SET_BLE) {
                 openList(LIST_BLE, bluetoothOn ? 0 : 1);
             } else if (sel == SET_PAIR) {
@@ -2385,15 +2648,17 @@ static void mainPress() {
                     break;
                 case LIST_COUNTRY:
                     listCountry = listSel;
-                    if (worldPicking) openList(LIST_CITY, listCountry == world[worldSlot].country ? world[worldSlot].city : 0);
+                    if (pickSlot()) openList(LIST_CITY, listCountry == pickSlot()->country ? pickSlot()->city : 0);
                     else openList(LIST_CITY, listCountry == regionCountryIdx ? regionCityIdx : 0);
                     break;
                 case LIST_CITY:
-                    if (worldPicking) {
-                        world[worldSlot].country = listCountry;
-                        world[worldSlot].city = listSel;
-                        worldPicking = false;
-                        openList(LIST_WORLD, worldSlot);
+                    if (pickSlot()) {
+                        pickSlot()->country = listCountry;
+                        pickSlot()->city = listSel;
+                        PickTarget done = pickTarget;
+                        pickTarget = PICK_REGION;
+                        if (done == PICK_WORLD) openList(LIST_WORLD, worldSlot + 1);
+                        else openList(LIST_LOCKCLK, 2);
                         break;
                     }
                     regionCountryIdx = listCountry;
@@ -2438,22 +2703,31 @@ static void mainPress() {
                     mode = MODE_HIGHLIGHT;
                     break;
                 case LIST_WORLD:
-                    worldSlot = listSel;
-                    if (world[worldSlot].country >= 0) {
-                        openList(LIST_WORLD_SLOT, 0);
+                    if (listSel == 0) {
+                        openList(LIST_WORLD_COUNT, worldCount - 1);
                     } else {
-                        worldPicking = true;
-                        openList(LIST_COUNTRY, regionCountryIdx);
+                        worldSlot = listSel - 1;
+                        pickTarget = PICK_WORLD;
+                        openList(LIST_COUNTRY, world[worldSlot].country >= 0 ? world[worldSlot].country : regionCountryIdx);
                     }
                     break;
-                case LIST_WORLD_SLOT:
-                    if (listSel == 1) {
-                        world[worldSlot] = WorldClock();
-                        openList(LIST_WORLD, worldSlot);
+                case LIST_WORLD_COUNT:
+                    worldCount = listSel + 1;
+                    openList(LIST_WORLD, 0);
+                    break;
+                case LIST_LOCKCLK:
+                    if (listSel == 0) lockClocks = 1;
+                    else if (listSel == 1) lockClocks = 2;
+                    else if (listSel == 2) {
+                        pickTarget = PICK_LOCK2;
+                        openList(LIST_COUNTRY, lock2.country >= 0 ? lock2.country : regionCountryIdx);
                     } else {
-                        worldPicking = true;
-                        openList(LIST_COUNTRY, world[worldSlot].country);
+                        openList(LIST_LOCKLAYOUT, lockLayout);
                     }
+                    break;
+                case LIST_LOCKLAYOUT:
+                    lockLayout = listSel;
+                    openList(LIST_LOCKCLK, 3);
                     break;
             }
             savePrefs();
@@ -2519,10 +2793,14 @@ static void mainHold() {
             break;
         case MODE_LIST:
             if (listKind == LIST_CITY) openList(LIST_COUNTRY, listCountry);   // back to the countries
-            else if (listKind == LIST_COUNTRY && worldPicking) {
-                worldPicking = false;
-                openList(LIST_WORLD, worldSlot);
-            } else if (listKind == LIST_WORLD_SLOT) openList(LIST_WORLD, worldSlot);
+            else if (listKind == LIST_COUNTRY && pickTarget == PICK_WORLD) {
+                pickTarget = PICK_REGION;
+                openList(LIST_WORLD, worldSlot + 1);
+            } else if (listKind == LIST_COUNTRY && pickTarget == PICK_LOCK2) {
+                pickTarget = PICK_REGION;
+                openList(LIST_LOCKCLK, 2);
+            } else if (listKind == LIST_WORLD_COUNT) openList(LIST_WORLD, 0);
+            else if (listKind == LIST_LOCKLAYOUT) openList(LIST_LOCKCLK, 3);
             else mode = MODE_HIGHLIGHT;
             rebuild();
             break;
@@ -2710,8 +2988,7 @@ static void pollSerial() {
 
 void appBegin() {
     loadPrefs();
-    setenv("TZ", city().tz, 1);
-    tzset();
+    setTz(city().tz);
     setBuildTime();
     readBattery();
     for (int i = 0; i < HISTORY; i++) {
