@@ -1,0 +1,6 @@
+pyserial
+psutil
+nvidia-ml-py
+pystray
+pillow
+pywin32; sys_platform == "win32"

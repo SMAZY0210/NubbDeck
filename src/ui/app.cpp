@@ -265,10 +265,15 @@ static const float SOUND_SECONDS[14] = {3, 2, 2, 1, 4, 3, 8, 5, 2, 1, 1, 8, 0, 0
 static int playing = -1;
 static uint32_t playStart = 0;
 
+// PC stats, from the companion app (companion/PROTOCOL.md). -1 = the PC can't read it.
 struct Stats {
-    float cpu = 38, gpu = 72, ram = 58, cpuTemp = 62, gpuTemp = 81, down = 42, up = 3;
+    float cpu = 0, gpu = 0, ram = 0, cpuTemp = -1, gpuTemp = -1, down = 0, up = 0;
+    float ramUsed = -1, ramTotal = -1, cpuMhz = -1, gpuMhz = -1, gpuW = -1;
+    char gpuName[48] = "";
 };
 static Stats stats;
+static uint32_t pcLastMs = 0;   // when the last line from the PC app arrived (0 = never)
+static bool pcConnected() { return pcLastMs && millis() - pcLastMs < 4000; }
 static const int HISTORY = 60;
 static uint8_t cpuHistory[HISTORY], gpuHistory[HISTORY];
 
@@ -282,7 +287,7 @@ static lv_obj_t *wCpuArc, *wGpuArc, *wNetDown, *wNetUp, *wRamText;
 static lv_obj_t *wChart;
 static lv_chart_series_t *wCpuSeries, *wGpuSeries;
 static lv_obj_t *wPlayName, *wPlayBar, *wPlayTime;
-static lv_obj_t *wWifiStatus, *wKeysStatus, *wPairStatus, *wStatusBt;
+static lv_obj_t *wWifiStatus, *wKeysStatus, *wPairStatus, *wStatusBt, *wStatusPc;
 static lv_obj_t *wTimerPill, *wTimerPillText, *wTimerTime, *wTimerBar, *wTimerTenth, *wTimerSide;
 static int lockPillY = 0;
 static lv_obj_t *alertLayer;
@@ -399,6 +404,11 @@ static void setArc(lv_obj_t *a, int value, lv_color_t color) {
 
 static void setText(lv_obj_t *l, lv_color_t color, const char *fmt, float v) {
     if (!l) return;
+    if (v < 0) {   // not known: no PC app, or the PC can't read this one
+        lv_label_set_text(l, "--");
+        lv_obj_set_style_text_color(l, col(theme().muted), 0);
+        return;
+    }
     lv_label_set_text_fmt(l, fmt, (int)lroundf(v));
     lv_obj_set_style_text_color(l, color, 0);
 }
@@ -504,7 +514,7 @@ static void clearRefs() {
     wCpuSeries = wGpuSeries = nullptr;
     wPlayName = wPlayBar = wPlayTime = nullptr;
     wWifiStatus = nullptr;
-    wKeysStatus = wPairStatus = wStatusBt = nullptr;
+    wKeysStatus = wPairStatus = wStatusBt = wStatusPc = nullptr;
     wSleepLine = nullptr;
     wLock1Time = wLock1AmPm = wLock2Time = wLock2AmPm = wLock2Day = nullptr;
     wTimerPill = wTimerPillText = wTimerTime = wTimerBar = wTimerTenth = wTimerSide = nullptr;
@@ -550,6 +560,8 @@ static void statusBar(const char *title, bool showClock, const char *sub = nullp
     wBattery = text(scr, F14, th.ink, LV_ALIGN_TOP_RIGHT, -8, 9, buf);
     wStatusWifi = text(scr, F14, wifiConnected() ? th.ink : th.muted, LV_ALIGN_TOP_RIGHT, -80, 9, LV_SYMBOL_WIFI);
     if (bleConnected()) wStatusBt = text(scr, F14, th.ink, LV_ALIGN_TOP_RIGHT, -100, 9, LV_SYMBOL_BLUETOOTH);
+    // "PC": the companion app is connected (muted when it isn't)
+    wStatusPc = text(scr, F14, pcConnected() ? th.ink : th.muted, LV_ALIGN_TOP_RIGHT, -130, 9, "PC");
     if (showClock) wStatusClock = text(scr, F14, th.muted, LV_ALIGN_TOP_RIGHT, -120, 9, "");
     if (page != PAGE_TIMER) timerPill(scr, F14, 22);
 }
@@ -929,9 +941,18 @@ static void buildMonitorFocus() {
         statLine(c, 14, "Temp", sub);
         lv_obj_t *tmp;
         statLine(c, 44, "Clock", tmp);
-        lv_label_set_text(tmp, isCpu ? "4200 MHz" : "1890 MHz");
-        statLine(c, 74, "Power", tmp);
-        lv_label_set_text(tmp, isCpu ? "65 W" : "168 W");
+        float mhz = isCpu ? stats.cpuMhz : stats.gpuMhz;
+        if (pcConnected() && mhz >= 0) lv_label_set_text_fmt(tmp, "%d MHz", (int)lroundf(mhz));
+        else lv_label_set_text(tmp, "--");
+        statLine(c, 74, isCpu ? "Power" : "Power", tmp);
+        float w = isCpu ? -1 : stats.gpuW;   // CPU power needs the admin helper (later)
+        if (pcConnected() && w >= 0) lv_label_set_text_fmt(tmp, "%d W", (int)lroundf(w));
+        else lv_label_set_text(tmp, "--");
+        if (!isCpu && pcConnected() && stats.gpuName[0]) {
+            lv_obj_t *gn = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 12, 214, stats.gpuName);
+            lv_label_set_long_mode(gn, LV_LABEL_LONG_DOT);
+            lv_obj_set_width(gn, 200);
+        }
         makeChart(c, 228, 120, 220, 110, isCpu, !isCpu);
     } else if (sel == MON_RAM) {
         text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, 16, 14, "RAM");
@@ -2016,6 +2037,11 @@ static void refreshClock() {
         lv_obj_set_style_text_color(wStatusWifi, col(wifiConnected() ? theme().ink : theme().muted), 0);
         lv_obj_align_to(wStatusWifi, wBattery, LV_ALIGN_OUT_LEFT_MID, -10, 0);
         lv_obj_t *left = wStatusWifi;
+        if (wStatusPc) {
+            lv_obj_set_style_text_color(wStatusPc, col(pcConnected() ? theme().ink : theme().muted), 0);
+            lv_obj_align_to(wStatusPc, left, LV_ALIGN_OUT_LEFT_MID, -8, 0);
+            left = wStatusPc;
+        }
         if (wStatusBt) {
             lv_obj_align_to(wStatusBt, left, LV_ALIGN_OUT_LEFT_MID, -8, 0);
             left = wStatusBt;
@@ -2060,22 +2086,36 @@ static void refreshValues() {
         batteryText(buf, sizeof(buf));
         lv_label_set_text(wBattery, buf);
     }
+    bool pc = pcConnected();
+    float cpu = pc ? stats.cpu : -1, gpu = pc ? stats.gpu : -1, ram = pc ? stats.ram : -1;
     lv_color_t cCpu = loadColor(stats.cpu), cGpu = loadColor(stats.gpu), cRam = loadColor(stats.ram);
-    setText(wCpuVal, cCpu, "%d%%", stats.cpu);
-    setText(wGpuVal, cGpu, "%d%%", stats.gpu);
-    setText(wCpuSub, tempColor(stats.cpuTemp), "%d" DEG "C", stats.cpuTemp);
-    setText(wGpuSub, tempColor(stats.gpuTemp), "%d" DEG "C", stats.gpuTemp);
-    if (wCpuBar) { lv_bar_set_value(wCpuBar, stats.cpu, LV_ANIM_OFF); lv_obj_set_style_bg_color(wCpuBar, cCpu, LV_PART_INDICATOR); }
-    if (wGpuBar) { lv_bar_set_value(wGpuBar, stats.gpu, LV_ANIM_OFF); lv_obj_set_style_bg_color(wGpuBar, cGpu, LV_PART_INDICATOR); }
-    setArc(wCpuArc, stats.cpu, cCpu);
-    setArc(wGpuArc, stats.gpu, cGpu);
-    int ramTenths = (int)(stats.ram * 3.2f);   // placeholder: 32 GB machine
-    if (page == PAGE_MONITOR && mode == MODE_FOCUS && sel == MON_RAM) setText(wRamVal, cRam, "%d", stats.ram);
-    else setText(wRamVal, cRam, "%d%%", stats.ram);
-    if (wRamText) lv_label_set_text_fmt(wRamText, "%d.%d GB", ramTenths / 10, ramTenths % 10);
-    if (wRamBar) { lv_bar_set_value(wRamBar, stats.ram, LV_ANIM_OFF); lv_obj_set_style_bg_color(wRamBar, cRam, LV_PART_INDICATOR); }
-    if (wNetDown) lv_label_set_text_fmt(wNetDown, "%d MB/s", (int)stats.down);
-    if (wNetUp) lv_label_set_text_fmt(wNetUp, "%d MB/s", (int)stats.up);
+    setText(wCpuVal, cCpu, "%d%%", cpu);
+    setText(wGpuVal, cGpu, "%d%%", gpu);
+    setText(wCpuSub, tempColor(stats.cpuTemp), "%d" DEG "C", pc ? stats.cpuTemp : -1);
+    setText(wGpuSub, tempColor(stats.gpuTemp), "%d" DEG "C", pc ? stats.gpuTemp : -1);
+    if (wCpuBar) { lv_bar_set_value(wCpuBar, pc ? stats.cpu : 0, LV_ANIM_OFF); lv_obj_set_style_bg_color(wCpuBar, cCpu, LV_PART_INDICATOR); }
+    if (wGpuBar) { lv_bar_set_value(wGpuBar, pc ? stats.gpu : 0, LV_ANIM_OFF); lv_obj_set_style_bg_color(wGpuBar, cGpu, LV_PART_INDICATOR); }
+    setArc(wCpuArc, pc ? stats.cpu : 0, cCpu);
+    setArc(wGpuArc, pc ? stats.gpu : 0, cGpu);
+    if (page == PAGE_MONITOR && mode == MODE_FOCUS && sel == MON_RAM) setText(wRamVal, cRam, "%d", ram);
+    else setText(wRamVal, cRam, "%d%%", ram);
+    if (wRamText) {
+        if (pc && stats.ramUsed >= 0) {
+            int t = (int)lroundf(stats.ramUsed * 10);
+            lv_label_set_text_fmt(wRamText, "%d.%d GB", t / 10, t % 10);
+        } else {
+            lv_label_set_text(wRamText, "--");
+        }
+    }
+    if (wRamBar) { lv_bar_set_value(wRamBar, pc ? stats.ram : 0, LV_ANIM_OFF); lv_obj_set_style_bg_color(wRamBar, cRam, LV_PART_INDICATOR); }
+    auto net = [&](lv_obj_t *l, float v) {
+        if (!l) return;
+        if (!pc || v < 0) lv_label_set_text(l, "--");
+        else if (v < 10) lv_label_set_text_fmt(l, "%d.%d MB/s", (int)v, (int)(v * 10) % 10);
+        else lv_label_set_text_fmt(l, "%d MB/s", (int)lroundf(v));
+    };
+    net(wNetDown, stats.down);
+    net(wNetUp, stats.up);
     refreshTimerView();
     if (playing >= 0 && wPlayBar) {
         float elapsed = (millis() - playStart) / 1000.0f;
@@ -2084,20 +2124,13 @@ static void refreshValues() {
     }
 }
 
+// Once a second: the history charts move on (with the PC's numbers, or zero without the app)
 static void simulateStats() {
-    // Placeholder numbers until the PC app reports real ones
-    float s = millis() / 1000.0f;
-    stats.cpu = 38 + 18 * sin(s / 7.0f) + 6 * sin(s / 1.7f);
-    stats.gpu = 66 + 22 * sin(s / 11.0f);
-    stats.ram = 58 + 4 * sin(s / 23.0f);
-    stats.cpuTemp = 58 + stats.cpu * 0.2f;
-    stats.gpuTemp = 58 + stats.gpu * 0.32f;
-    stats.down = 40 + 30 * sin(s / 5.0f);
-    stats.up = 4 + 3 * sin(s / 3.0f);
+    bool pc = pcConnected();
     memmove(cpuHistory, cpuHistory + 1, HISTORY - 1);
     memmove(gpuHistory, gpuHistory + 1, HISTORY - 1);
-    cpuHistory[HISTORY - 1] = (uint8_t)stats.cpu;
-    gpuHistory[HISTORY - 1] = (uint8_t)stats.gpu;
+    cpuHistory[HISTORY - 1] = pc ? (uint8_t)constrain(stats.cpu, 0, 100) : 0;
+    gpuHistory[HISTORY - 1] = pc ? (uint8_t)constrain(stats.gpu, 0, 100) : 0;
     if (wChart) {
         if (wCpuSeries) lv_chart_set_next_value(wChart, wCpuSeries, cpuHistory[HISTORY - 1]);
         if (wGpuSeries) lv_chart_set_next_value(wChart, wGpuSeries, gpuHistory[HISTORY - 1]);
@@ -2902,10 +2935,80 @@ static void logNet(const char *why) {
                   pm ? "PM" : "AM", w.valid ? "ok" : "none", w.temp, w.code);
 }
 
-// Lets the flow be tested over USB serial without touching the hardware
+// ---- The PC companion app (companion/PROTOCOL.md) ----
+
+static const char *buildId() {
+    static char id[24] = "";
+    if (!id[0]) {   // "Nov  7 2026" + "10:30:00" -> "2026-11-07.1030"
+        static const char *M = "JanFebMarAprMayJunJulAugSepOctNovDec";
+        char mon[4] = {};
+        int d = 0, y = 0, h = 0, mi = 0;
+        sscanf(__DATE__, "%3s %d %d", mon, &d, &y);
+        sscanf(__TIME__, "%d:%d", &h, &mi);
+        snprintf(id, sizeof(id), "%04d-%02d-%02d.%02d%02d", y, (int)((strstr(M, mon) - M) / 3 + 1), d, h, mi);
+    }
+    return id;
+}
+
+static float pcValue(const char *v) { return (v[0] == '-' && v[1] == 0) ? -1 : atof(v); }
+
+static void handlePcLine(char *line) {
+    pcLastMs = millis();
+    char *text = strchr(line, '|');   // free text (names) after the bar
+    if (text) {
+        *text++ = 0;
+        while (*text == ' ') text++;
+    }
+    char *save = nullptr;
+    char *cmd = strtok_r(line, " ", &save);
+    if (!cmd) return;
+    if (!strcmp(cmd, "hi")) {
+        Serial.printf("!deck 1 fw=%s batt=%d\n", buildId(), batteryVolts < 2.5f ? -1 : batteryPercent());
+    } else if (!strcmp(cmd, "s")) {
+        for (char *kv = strtok_r(nullptr, " ", &save); kv; kv = strtok_r(nullptr, " ", &save)) {
+            char *eq = strchr(kv, '=');
+            if (!eq) continue;
+            *eq = 0;
+            const char *k = kv;
+            float v = pcValue(eq + 1);
+            if (!strcmp(k, "cpu")) stats.cpu = v;
+            else if (!strcmp(k, "cput")) stats.cpuTemp = v;
+            else if (!strcmp(k, "cpumhz")) stats.cpuMhz = v;
+            else if (!strcmp(k, "gpu")) stats.gpu = v;
+            else if (!strcmp(k, "gput")) stats.gpuTemp = v;
+            else if (!strcmp(k, "gpumhz")) stats.gpuMhz = v;
+            else if (!strcmp(k, "gpuw")) stats.gpuW = v;
+            else if (!strcmp(k, "ram")) stats.ram = v;
+            else if (!strcmp(k, "ramu")) stats.ramUsed = v;
+            else if (!strcmp(k, "ramt")) stats.ramTotal = v;
+            else if (!strcmp(k, "down")) stats.down = v;
+            else if (!strcmp(k, "up")) stats.up = v;
+        }
+        if (text) strlcpy(stats.gpuName, text, sizeof(stats.gpuName));
+    }
+}
+
+// Lets the flow be tested over USB serial without touching the hardware, and reads the PC
+// app's lines: a line starting with '@' is the app's; any other character is a test command.
 static void pollSerial() {
+    static char line[1024];
+    static int len = -1;   // -1: not inside an '@' line
     while (Serial.available()) {
         char c = Serial.read();
+        if (len >= 0) {
+            if (c == '\n' || c == '\r') {
+                line[len] = 0;
+                if (len) handlePcLine(line);
+                len = -1;
+            } else if (len < (int)sizeof(line) - 1) {
+                line[len++] = c;
+            }
+            continue;
+        }
+        if (c == '@') {
+            len = 0;
+            continue;
+        }
         InputEvent e{INPUT_KNOB_TURN, KNOB_MAIN, 0};
         switch (c) {
             case 'a': e.delta = -1; inputInject(e); break;
@@ -3209,6 +3312,19 @@ void appUpdate() {
             }
         }
         crumb(CR_REFRESH);
+        // The PC app came or went: the status bar and stat cards change
+        static bool wasPc = false;
+        bool pcNow = pcConnected();
+        if (pcNow != wasPc) {
+            wasPc = pcNow;
+            Serial.printf("pc: app %s\n", pcNow ? "connected" : "gone");
+            if (!controlsUp && !timerAlert) rebuild();
+        }
+        static int battTick = 0;
+        if (pcNow && ++battTick >= 10) {
+            battTick = 0;
+            Serial.printf("!batt %d\n", batteryVolts < 2.5f ? -1 : batteryPercent());
+        }
         refreshValues();
         refreshPairStatus();   // the pairing countdown
     }
