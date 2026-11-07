@@ -285,6 +285,11 @@ static KnobPressFn pcKnobPress[3] = {KPF_MUTE, KPF_MIDDLE, KPF_ZOOMRESET};
 static char pcKnobLabel[3][24] = {"", "", ""};
 static bool pcKnobsSet = false;
 
+// Keys for the app in front: the set's name while one is on ("" = the usual keys)
+static char keysProfile[24] = "";
+static bool keysProfileIncoming = false;
+static char keysProfileNext[24] = "";
+
 // Now playing on the PC (companion/PROTOCOL.md, phase 2)
 struct Music {
     bool known = false, playing = false;
@@ -318,7 +323,7 @@ static lv_obj_t *wChart;
 static lv_chart_series_t *wCpuSeries, *wGpuSeries;
 static lv_obj_t *wPlayName, *wPlayBar, *wPlayTime;
 static lv_obj_t *wWifiStatus, *wKeysStatus, *wPairStatus, *wStatusBt, *wStatusPc;
-static lv_obj_t *wMusicBar, *wMusicPos;
+static lv_obj_t *wMusicBar, *wMusicPos, *wStatusKeys;
 static lv_obj_t *wCpuName, *wGpuName, *wGpuVram, *wCpuExtra, *wGpuExtra, *wLegendCpu, *wLegendGpu, *wLegendCpuBox, *wLegendGpuBox, *wFocusName;
 static lv_obj_t *wTimerPill, *wTimerPillText, *wTimerTime, *wTimerBar, *wTimerTenth, *wTimerSide;
 static int lockPillY = 0;
@@ -547,7 +552,7 @@ static void clearRefs() {
     wPlayName = wPlayBar = wPlayTime = nullptr;
     wWifiStatus = nullptr;
     wKeysStatus = wPairStatus = wStatusBt = wStatusPc = nullptr;
-    wMusicBar = wMusicPos = nullptr;
+    wMusicBar = wMusicPos = wStatusKeys = nullptr;
     wCpuName = wGpuName = wGpuVram = wCpuExtra = wGpuExtra = wLegendCpu = wLegendGpu = wLegendCpuBox = wLegendGpuBox = wFocusName = nullptr;
     wSleepLine = nullptr;
     wLock1Time = wLock1AmPm = wLock2Time = wLock2AmPm = wLock2Day = nullptr;
@@ -596,6 +601,14 @@ static void statusBar(const char *title, bool showClock, const char *sub = nullp
     if (bleConnected()) wStatusBt = text(scr, F14, th.ink, LV_ALIGN_TOP_RIGHT, -100, 9, LV_SYMBOL_BLUETOOTH);
     // "PC": the companion app is connected (muted when it isn't)
     wStatusPc = text(scr, F14, pcConnected() ? th.ink : th.muted, LV_ALIGN_TOP_RIGHT, -130, 9, "PC");
+    if (keysProfile[0]) {   // keys for the app in front: its name, by the PC mark
+        char kb[40];
+        snprintf(kb, sizeof(kb), LV_SYMBOL_KEYBOARD " %s", keysProfile);
+        wStatusKeys = text(scr, F14, th.accent, LV_ALIGN_TOP_RIGHT, -160, 9, kb);
+        lv_label_set_long_mode(wStatusKeys, LV_LABEL_LONG_DOT);
+        lv_obj_update_layout(wStatusKeys);
+        if (lv_obj_get_width(wStatusKeys) > 120) lv_obj_set_width(wStatusKeys, 120);
+    }
     if (showClock) wStatusClock = text(scr, F14, th.muted, LV_ALIGN_TOP_RIGHT, -120, 9, "");
     if (page != PAGE_TIMER) timerPill(scr, F14, 22);
 }
@@ -2219,6 +2232,10 @@ static void refreshClock() {
             lv_obj_align_to(wStatusPc, left, LV_ALIGN_OUT_LEFT_MID, -8, 0);
             left = wStatusPc;
         }
+        if (wStatusKeys) {
+            lv_obj_align_to(wStatusKeys, left, LV_ALIGN_OUT_LEFT_MID, -8, 0);
+            left = wStatusKeys;
+        }
         if (wStatusBt) {
             lv_obj_align_to(wStatusBt, left, LV_ALIGN_OUT_LEFT_MID, -8, 0);
             left = wStatusBt;
@@ -2374,6 +2391,21 @@ static void closeToast() {
     if (toastLayer) lv_obj_delete(toastLayer);
     toastLayer = nullptr;
     toastUntil = 0;
+}
+
+// "Keys switched" along the top for a moment, when the app in front gets its own keys
+static void showKeysToast(const char *name) {
+    closeToast();
+    const ThemeColors &th = theme();
+    toastLayer = card(lv_layer_top(), 96, 8, 288, 84);
+    lv_obj_set_style_border_color(toastLayer, col(th.accent), 0);
+    lv_obj_set_style_border_width(toastLayer, 2, 0);
+    text(toastLayer, F40, th.accent, LV_ALIGN_LEFT_MID, 16, 0, LV_SYMBOL_KEYBOARD);
+    text(toastLayer, F14, th.accent, LV_ALIGN_TOP_LEFT, 80, 16, name[0] ? "Keys switched" : "Usual keys again");
+    lv_obj_t *n = text(toastLayer, F20, th.ink, LV_ALIGN_TOP_LEFT, 80, 38, name[0] ? name : "Your saved keys");
+    lv_label_set_long_mode(n, LV_LABEL_LONG_DOT);
+    lv_obj_set_width(n, 196);
+    toastUntil = millis() + 1800;
 }
 
 // A surprised robot along the top for a few seconds when a Bluetooth device connects
@@ -3379,6 +3411,50 @@ static void handlePcLine(char *line) {
             coverAskedAt = millis();
         }
         coverInId[0] = 0;
+    } else if (!strcmp(cmd, "kp")) {
+        // "kp | <name>": a key set starts ("kp |" alone: back to the usual keys); 'kk' lines follow
+        char *f = text ? text : (char *)"";
+        while (*f == ' ') f++;
+        for (char *e = f + strlen(f); e > f && e[-1] == ' '; ) *--e = 0;
+        strlcpy(keysProfileNext, f, sizeof(keysProfileNext));
+        keysProfileIncoming = true;
+        hidClearKeyOverrides();
+    } else if (!strcmp(cmd, "kk") && keysProfileIncoming) {
+        // "kk <key> kind=1 mods=1 code=116 icon=Plus | <label> | <text>"
+        char *ks = strtok_r(nullptr, " ", &save);
+        int key = ks ? atoi(ks) : -1;
+        if (key < 0 || key >= KEY_COUNT) return;
+        KeyCfg k = {};
+        for (char *kv = strtok_r(nullptr, " ", &save); kv; kv = strtok_r(nullptr, " ", &save)) {
+            if (!strncmp(kv, "kind=", 5)) k.kind = atoi(kv + 5);
+            else if (!strncmp(kv, "mods=", 5)) k.mods = atoi(kv + 5) & 0x0F;
+            else if (!strncmp(kv, "code=", 5)) k.code = atoi(kv + 5);
+            else if (!strncmp(kv, "icon=", 5)) { int i = hidIconByName(kv + 5); k.icon = i < 0 ? 0 : i; }
+        }
+        if (text) {
+            char *bar = strchr(text, '|');
+            if (bar) *bar = 0;
+            char *l = text;
+            while (*l == ' ') l++;
+            for (char *e = l + strlen(l); e > l && e[-1] == ' '; ) *--e = 0;
+            strlcpy(k.label, l, sizeof(k.label));
+            if (bar) {
+                char *t = bar + 1;
+                while (*t == ' ') t++;
+                strlcpy(k.text, t, sizeof(k.text));
+            }
+        }
+        hidSetKeyOverride(key, k);
+    } else if (!strcmp(cmd, "ke") && keysProfileIncoming) {
+        // the set is complete: show its name
+        keysProfileIncoming = false;
+        bool changed = strcmp(keysProfile, keysProfileNext) != 0;
+        strlcpy(keysProfile, keysProfileNext, sizeof(keysProfile));
+        Serial.printf("pc: keys %s\n", keysProfile[0] ? keysProfile : "(usual)");
+        if (changed) {
+            if (!controlsUp && !timerAlert && !locked) showKeysToast(keysProfile);
+            if (!controlsUp && !timerAlert && !locked) rebuild();   // the status bar's name
+        }
     } else if (!strcmp(cmd, "knobs")) {
         // "knobs t=pc,scroll,zoom p=pc,middle,zoomreset | PC volume | Scroll | Zoom"
         static const char *TURN[] = {"vol", "scroll", "zoom", "tracks", "pc"};
@@ -3823,6 +3899,10 @@ void appUpdate() {
         if (pcNow != wasPc) {
             wasPc = pcNow;
             Serial.printf("pc: app %s\n", pcNow ? "connected" : "gone");
+            if (!pcNow && keysProfile[0]) {   // the app's keys only while it's running
+                hidClearKeyOverrides();
+                keysProfile[0] = 0;
+            }
             if (!controlsUp && !timerAlert) rebuild();
         }
         // Our sending to the PC stuck while it still talks to us: unstick it (see safe_serial.h)

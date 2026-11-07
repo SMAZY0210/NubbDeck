@@ -51,3 +51,13 @@ app sends stats every second, which keeps the link up.
 | `!knob <k> <delta>` | deck to PC | A `pc` knob (0-2) turned by `delta` clicks. |
 | `!knobpress <k>` | deck to PC | A `pc` knob was pressed (mute). |
 | `@lvl <k> <pct> mute=0\|1 \| <name>` | PC to deck | The level after a turn or press, for the deck's readout. `pct` is `-1` when there's nothing to control; the name then says why ("Discord isn't playing sound"). |
+
+## Phase 5: keys per app
+
+| Line | Direction | Meaning |
+|---|---|---|
+| `@kp \| <name>` | PC to deck | A key set for the app in front starts; `@kp \|` alone means the usual keys. The deck forgets the previous set. |
+| `@kk <key> kind=<k> mods=<m> code=<c> icon=<name> \| <label> \| <text>` | PC to deck | One key of the set (0-13), the same fields as a saved key (`KeyCfg`). Keys the set doesn't send keep their saved action. |
+| `@ke` | PC to deck | The set is complete: the deck shows its name in the status bar and a "Keys switched" note. |
+
+The deck sends the keys itself, as before; when the app goes, it drops the set.

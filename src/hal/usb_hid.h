@@ -44,6 +44,12 @@ KnobPressFn hidKnobDefaultPress(int knob);
 const char *hidKnobName(int knob);
 const char *hidKnobIcon(int knob);
 
+// Keys for the app in front (from the PC app, companion/PROTOCOL.md phase 5). They replace
+// some keys until cleared; the saved actions stay as they are underneath.
+void hidSetKeyOverride(int key, const KeyCfg &cfg);
+void hidClearKeyOverrides();
+int hidIconByName(const char *name);   // -1 if there's no such icon
+
 // Saved key actions
 const KeyCfg &hidKeyConfig(int key);
 void hidSetKeyConfig(int key, const KeyCfg &cfg);   // in memory; call hidSaveKeys() to keep it

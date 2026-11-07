@@ -124,8 +124,30 @@ void hidSetKeyConfig(int key, const KeyCfg &cfg) {
     if (keys[key].icon >= ICON_COUNT) keys[key].icon = 0;
 }
 
+static KeyCfg overrideKeys[KEY_COUNT];
+static bool overrideSet[KEY_COUNT];
+
+void hidSetKeyOverride(int key, const KeyCfg &cfg) {
+    if (key < 0 || key >= KEY_COUNT) return;
+    overrideKeys[key] = cfg;
+    overrideKeys[key].icon = constrain(cfg.icon, 0, ICON_COUNT - 1);
+    overrideSet[key] = true;
+}
+
+void hidClearKeyOverrides() {
+    for (int i = 0; i < KEY_COUNT; i++) overrideSet[i] = false;
+}
+
+int hidIconByName(const char *name) {
+    for (int i = 0; i < ICON_COUNT; i++) if (!strcasecmp(ICONS[i].name, name)) return i;
+    return -1;
+}
+
+// What a key does now: the app's key if one is set, else the saved one
+static const KeyCfg &activeKey(int key) { return overrideSet[key] ? overrideKeys[key] : keys[key]; }
+
 KeyAction hidKeyAction(int key) {
-    const KeyCfg &k = hidKeyConfig(key);
+    const KeyCfg &k = activeKey(key);
     return {k.label, ICONS[k.icon].symbol};
 }
 
@@ -164,7 +186,7 @@ static void bleShortcut(uint8_t mods, uint16_t code) {
 
 void hidKey(int key) {
     if (key < 0 || key >= KEY_COUNT) return;
-    const KeyCfg &k = keys[key];
+    const KeyCfg &k = activeKey(key);
     switch (k.kind) {
         case KK_SHORTCUT:
             pressMods(k.mods);

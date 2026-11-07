@@ -17,6 +17,7 @@ from .media import MediaWatcher, cover_id, cover_lines, track_line
 from .sounds import SoundBoard
 from .audio import AudioControl, Target, friendly
 from .settings import Settings
+from .profiles import ProfileWatcher, profile_lines
 from .stats import StatsReader, cpu_name, names_line, stats_line
 
 APP_NAME = "StreamdeckV2"
@@ -53,6 +54,8 @@ class Companion:
         self.settings = Settings(data_dir())
         self.audio = AudioControl()
         self._knobs_sent = False
+        self.profiles = ProfileWatcher(self.settings)
+        self._profile_sent = None        # ProfileWatcher.version the deck has
         self._sounds_sent = None         # SoundBoard.version the deck has
         self._cover_sent = None          # id of the cover the deck has (reset on reconnect)
         self._cover_busy = threading.Lock()
@@ -66,10 +69,13 @@ class Companion:
     def start(self):
         self.link.start()
         self.media.start()
+        self.profiles.start()
         threading.Thread(target=self._stats_loop, name="stats", daemon=True).start()
+        threading.Thread(target=self._keys_loop, name="keys", daemon=True).start()
 
     def stop(self):
         self._stop.set()
+        self.profiles.stop()
         self.media.stop()
         self.link.stop()
 
@@ -186,6 +192,16 @@ class Companion:
                 self._cover_sent = None
                 self._send_cover(t.cover)
 
+    def _keys_loop(self):
+        while not self._stop.is_set():
+            if self.link.connected and self._profile_sent != self.profiles.version:
+                self._profile_sent = self.profiles.version
+                for line in profile_lines(self.profiles.current):
+                    self.link.send(line)
+            elif not self.link.connected:
+                self._profile_sent = None
+            self._stop.wait(0.25)
+
     def _stats_loop(self):
         next_t = time.monotonic()
         while not self._stop.is_set():
@@ -284,12 +300,22 @@ def run_tray(app):
             yield pystray.MenuItem("Press: nothing", set_press("none"), checked=is_press("none"), radio=True)
         return pystray.Menu(items)
 
+    def keys_items():
+        mode = lambda m: (lambda item: app.profiles.mode() == m)
+        setm = lambda m: (lambda icon, item: app.profiles.set_mode(m))
+        yield pystray.MenuItem("Switch by itself (app in front)", setm("auto"), checked=mode("auto"), radio=True)
+        yield pystray.MenuItem("Always my usual keys", setm("usual"), checked=mode("usual"), radio=True)
+        yield pystray.Menu.SEPARATOR
+        for prof in app.profiles.profiles():
+            yield pystray.MenuItem(f"Always {prof['name']}", setm(prof["name"]), checked=mode(prof["name"]), radio=True)
+
     knobs_menu = pystray.Menu(*[pystray.MenuItem(lambda item, k=k: f"Knob {k + 1}: {app.knob_label(k)}", knob_menu(k)) for k in range(3)])
 
     icon = pystray.Icon(APP_NAME, make_icon_image(False), APP_NAME, menu=pystray.Menu(
         pystray.MenuItem(status_item, None, enabled=False),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Knobs", knobs_menu),
+        pystray.MenuItem(lambda item: "Keys: " + (app.profiles.current["name"] if app.profiles.current else "usual"), pystray.Menu(keys_items)),
         pystray.MenuItem("Pause stats", toggle_pause, checked=lambda item: app.paused),
         pystray.MenuItem("Stop sounds", lambda icon, item: app.sounds.stop()),
         pystray.MenuItem("Open sounds folder", lambda icon, item: open_folder(app.sounds.folder)),
