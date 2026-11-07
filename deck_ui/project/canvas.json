@@ -624,6 +624,48 @@
    "w": 480,
    "h": 320,
    "title": "World clocks: how many"
+  },
+  "SoundsMusic.dc.html": {
+   "x": 0,
+   "y": 12180,
+   "w": 480,
+   "h": 320,
+   "title": "Sounds: music playing on the PC"
+  },
+  "LockMusic.dc.html": {
+   "x": 560,
+   "y": 12180,
+   "w": 480,
+   "h": 320,
+   "title": "Lock screen: music playing"
+  },
+  "HomeMusicPill.dc.html": {
+   "x": 1120,
+   "y": 12180,
+   "w": 480,
+   "h": 320,
+   "title": "Home: song in the status bar (optional)"
+  },
+  "HomeProfile.dc.html": {
+   "x": 1680,
+   "y": 12180,
+   "w": 480,
+   "h": 320,
+   "title": "Home: keys for the app in front"
+  },
+  "ProfileToast.dc.html": {
+   "x": 2240,
+   "y": 12180,
+   "w": 480,
+   "h": 320,
+   "title": "Keys switched to another app"
+  },
+  "MonitorNoTemp.dc.html": {
+   "x": 2800,
+   "y": 12180,
+   "w": 480,
+   "h": 320,
+   "title": "Monitor: real stats, CPU temperature not allowed yet"
   }
  },
  "createdOnFiles": {
@@ -648,7 +690,8 @@
   "timers",
   "calendar",
   "lockclocks",
-  "worldmany"
+  "worldmany",
+  "companion"
  ],
  "notes": {
   "calendar": {
@@ -760,6 +803,13 @@
    "text": "World clocks: choose how many, scroll with Knob 4",
    "kind": "title1",
    "maxW": 2160
+  },
+  "companion": {
+   "x": 0,
+   "y": 11940,
+   "text": "With the PC companion app: music, keys per app, real stats",
+   "kind": "title1",
+   "maxW": 3840
   }
  },
  "order": [
@@ -851,7 +901,13 @@
   "WorldTop.dc.html",
   "WorldScrolled.dc.html",
   "WorldSettings.dc.html",
-  "WorldCountPick.dc.html"
+  "WorldCountPick.dc.html",
+  "SoundsMusic.dc.html",
+  "LockMusic.dc.html",
+  "HomeMusicPill.dc.html",
+  "HomeProfile.dc.html",
+  "ProfileToast.dc.html",
+  "MonitorNoTemp.dc.html"
  ],
  "pages": [],
  "title": "StreamdeckV2 UI Design"

@@ -816,6 +816,49 @@ WORLD_SET_ROWS = [("How many clocks", "6"), ("Clock 1", "London"), ("Clock 2", "
 world_settings = status("World clocks", 4) + setrows(WORLD_SET_ROWS, hl=0)
 world_count_pick = status("How many clocks", 4) + pickrows([("1", ""), ("2", ""), ("3", ""), ("4", ""), ("5", ""), ("6", "")], 5, check=5)
 
+
+# ---- PC companion app: what the deck shows ----
+def music_card(y=36, h=150, hl=False):
+    return card(8, y, 464, h, f'<div style="height: 100%; box-sizing: border-box; padding: 12px 16px; display: flex; flex-direction: column; gap: 6px">'
+                f'<div style="display: flex; justify-content: space-between; align-items: center"><div style="display: flex; align-items: center; gap: 8px">{icon("music", 20, ACC)}{t("Now playing", 14, MUTED)}</div>{t("Spotify", 14, MUTED)}</div>'
+                f'{t("[Song title]", 28)}{t("[Artist]", 20, MUTED)}<div style="flex: 1"></div>'
+                f'<div style="display: flex; align-items: center; gap: 10px">{t("1:42", 14, MUTED)}<div style="flex: 1">{bar(43, ACC, 6)}</div>{t("3:58", 14, MUTED)}</div></div>',
+                f"border: 3px solid {ACC}" if hl else "")
+
+snd_low = card(8, 194, 464, 118, f'<div style="height: 100%; box-sizing: border-box; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px">'
+               f'<div style="display: flex; justify-content: space-between; align-items: center"><div style="display: flex; align-items: center; gap: 8px">{icon("wave", 20, MUTED)}{t("Last sound: Airhorn", 14, MUTED)}</div>{t("Press Knob 4 to pick a sound", 14, MUTED)}</div>'
+               f'<div style="display: flex; align-items: center; gap: 12px">{icon("volume", 24, INK)}{t("Knob 1", 14, MUTED)}<div style="flex: 1">{bar(70, INK, 8)}</div>{t("70%", 20)}</div>'
+               f'<div style="display: flex; gap: 12px">{t("Knob 2: previous / next track", 14, MUTED)}<div style="flex: 1"></div>{t("Knob 2 press: play / pause", 14, MUTED)}</div></div>')
+sounds_music = status("Sounds", 2) + music_card() + snd_low
+
+lock_music = (f'<div style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px">'
+              f'<div style="display: flex; align-items: baseline; gap: 12px">{t("2:32", 120)}{t("PM", 28, MUTED)}</div>'
+              f'<div style="margin-top: -8px">{t("Friday, 6 Nov 2026", 20)}</div>'
+              f'<div style="display: flex; align-items: center; gap: 12px">{wicon("partly", 40)}{t("29°", 28)}{t("Partly cloudy", 20, MUTED)}</div>'
+              f'<div style="display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 14px; border-radius: 15px; background: #11151B">{icon("music", 18, ACC)}{t("[Song title]", 14)}{t("[Artist]", 14, MUTED)}</div></div>')
+
+def keys_pill(name):
+    return (f'<div style="display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 11px; background: {SURF}">'
+            f'{icon("pages", 14, ACC)}{t(name, 14)}</div>')
+
+home_profile = (status("Home", 0, clock=False).replace('<div style="flex: 1"></div>', '<div style="flex: 1"></div>' + keys_pill("VS Code"), 1)
+                + bigclock() + bigstat(8, "CPU", "38%", OK, 38, "62°C") + bigstat(165, "GPU", "72%", WARN, 72, "81°C") + bigstat(323, "RAM", "58%", OK, 58, "18.6 GB"))
+profile_toast = home + card(96, 8, 288, 84, f'<div style="height: 100%; padding: 8px 14px; box-sizing: border-box; display: flex; align-items: center; gap: 12px">'
+                            f'{icon("pages", 40, ACC)}<div style="display: flex; flex-direction: column; gap: 2px">{t("Keys switched", 14, ACC)}{t("VS Code", 20)}</div></div>', f"border: 2px solid {ACC}")
+home_music_pill = (status("Home", 0, clock=False).replace('<div style="flex: 1"></div>', '<div style="flex: 1"></div>' +
+                   f'<div style="display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 11px; background: {SURF}">{icon("music", 14, ACC)}{t("[Song title]", 14)}</div>', 1)
+                   + bigclock() + bigstat(8, "CPU", "38%", OK, 38, "62°C") + bigstat(165, "GPU", "72%", WARN, 72, "81°C") + bigstat(323, "RAM", "58%", OK, 58, "18.6 GB"))
+
+def fs_gauge_note(x, label, v, c, temp, tc, note=None):
+    return card(x, 8, 150, 152, f'<div style="display: flex; flex-direction: column; align-items: center; padding-top: 8px">{arc(v, 112, 9, c, t(f"{v}%", 28, c))}'
+                f'<div style="display: flex; justify-content: space-between; width: 126px; margin-top: -6px">{t(label, 14, MUTED)}{t(temp, 14, tc)}</div>'
+                + (f'<div style="margin-top: 2px">{t(note, 14, MUTED)}</div>' if note else "") + '</div>')
+
+monitor_notemp = (fs_gauge_note(8, "CPU", 38, OK, "--", MUTED) + fsgauge(166, "GPU", 72, WARN, "81°C", HIGH) + fs_ram + fs_net
+                  + card(8, 168, 464, 144, f'<div style="height: 100%; box-sizing: border-box; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">'
+                                           f'{t("CPU temperature is off", 20)}{t("On the PC: StreamdeckV2 app, Stats, Allow CPU temperature.", 14, MUTED, "white-space: normal")}'
+                                           f'{t("GPU: NVIDIA GeForce RTX 4070", 14, MUTED)}</div>'))
+
 files = {
  "Main.dc.html": ("Device layout", 1046, 693, device),
  "Style.dc.html": ("Style and layout", 1240, 480, style),
@@ -886,6 +929,12 @@ files = {
  "WorldScrolled.dc.html": ("World clocks: scrolled with Knob 4", 480, 320, world_scrolled),
  "WorldSettings.dc.html": ("Settings: World clocks", 480, 320, world_settings),
  "WorldCountPick.dc.html": ("World clocks: how many", 480, 320, world_count_pick),
+ "SoundsMusic.dc.html": ("Sounds: music playing on the PC", 480, 320, sounds_music),
+ "LockMusic.dc.html": ("Lock screen: music playing", 480, 320, lock_music),
+ "HomeMusicPill.dc.html": ("Home: song in the status bar (optional)", 480, 320, home_music_pill),
+ "HomeProfile.dc.html": ("Home: keys for the app in front", 480, 320, home_profile),
+ "ProfileToast.dc.html": ("Keys switched to another app", 480, 320, profile_toast),
+ "MonitorNoTemp.dc.html": ("Monitor: real stats, CPU temperature not allowed yet", 480, 320, monitor_notemp),
  "Home.dc.html": ("Home", 480, 320, home),
  "Monitor.dc.html": ("Monitor", 480, 320, monitor),
  "Sounds.dc.html": ("Sounds", 480, 320, sound),
@@ -899,7 +948,7 @@ os.makedirs(OUT, exist_ok=True)
 for fn, (ti, w, h, body) in files.items():
     with open(os.path.join(OUT, fn), "w", encoding="utf-8", newline="\n") as fh:
         black = fn in ("Lock.dc.html", "LockTimer.dc.html", "RobotHappy.dc.html", "RobotSleepy.dc.html", "RobotFaces.dc.html", "SleepDoze.dc.html", "SleepAsleep.dc.html", "SleepStir.dc.html", "SleepWake.dc.html",
-                      "LockTwo.dc.html", "LockTwoStacked.dc.html", "LockTwoNextDay.dc.html", "LockTwoTimer.dc.html")
+                      "LockTwo.dc.html", "LockTwoStacked.dc.html", "LockTwoNextDay.dc.html", "LockTwoTimer.dc.html", "LockMusic.dc.html")
         fh.write(page(ti, w, h, body, bg=("#000000" if black else BG), fonts=(THEME_FONTS if fn == "ThemePicker.dc.html" else FONTS_DEFAULT)))
 for fn, (ti, body, b0, f0, fonts0, ink0) in theme_files.items():
     with open(os.path.join(OUT, fn), "w", encoding="utf-8", newline="\n") as fh:
@@ -936,11 +985,12 @@ for _, y, names in rows_new:
         boards[fn + ".dc.html"] = dict(x=i * 560, y=y, w=480, h=320, title=files[fn + ".dc.html"][0])
 boards["PhoneCalendar.dc.html"] = dict(x=5 * 560, y=9680, w=390, h=844, title=files["PhoneCalendar.dc.html"][0])
 for y, names in ((10780, ["LockTwo", "LockTwoStacked", "LockTwoNextDay", "LockTwoTimer", "SettingsLockClocks", "LockClocksPick", "LockClocksLayout"]),
-                 (11480, ["WorldTop", "WorldScrolled", "WorldSettings", "WorldCountPick"])):
+                 (11480, ["WorldTop", "WorldScrolled", "WorldSettings", "WorldCountPick"]),
+                 (12180, ["SoundsMusic", "LockMusic", "HomeMusicPill", "HomeProfile", "ProfileToast", "MonitorNoTemp"])):
     for i, fn in enumerate(names):
         boards[fn + ".dc.html"] = dict(x=i * 560, y=y, w=480, h=320, title=files[fn + ".dc.html"][0])
 canvas = {"v": 3, "createdOnFiles": {"v": 1, "at": "2026-11-06T00:00:00Z"}, "title": "StreamdeckV2 UI Design", "launch": {"view": "canvas"}, "pages": [], "boards": boards, "order": list(boards),
- "notes": {"pages": {"x": 0, "y": 800, "text": "Lock screen and pages", "kind": "title1", "maxW": 2720}, "states": {"x": 0, "y": 1500, "text": "Shown only when needed", "kind": "title1", "maxW": 3280}, "highlight": {"x": 0, "y": 2200, "text": "Knob 4 highlighter and focus", "kind": "title1", "maxW": 3280}, "themes": {"x": 0, "y": 2900, "text": "Themes", "kind": "title1", "maxW": 3280}, "weather": {"x": 0, "y": 4040, "text": "Weather, region and Wi-Fi", "kind": "title1", "maxW": 4870}, "timer": {"x": 0, "y": 5240, "text": "Timer (Pomodoro)", "kind": "title1", "maxW": 3840}, "robot": {"x": 0, "y": 5940, "text": "Robot face", "kind": "title1", "maxW": 2160}, "sleep": {"x": 0, "y": 6640, "text": "Night sleep", "kind": "title1", "maxW": 3280}, "forecast": {"x": 0, "y": 7340, "text": "Forecast (Home, press Knob 4 twice; press once or hold to go back)", "kind": "title1", "maxW": 2160}, "reactions": {"x": 0, "y": 8040, "text": "Robot reactions", "kind": "title1", "maxW": 2160}, "timers": {"x": 0, "y": 8740, "text": "More timers (press the timer's title to pick one)", "kind": "title1", "maxW": 3840}, "calendar": {"x": 0, "y": 9440, "text": "Calendar (replaces the usage cards once linked)", "kind": "title1", "maxW": 3190}, "lockclocks": {"x": 0, "y": 10540, "text": "Two clocks on the lock screen (optional: Settings, Lock screen clocks)", "kind": "title1", "maxW": 3840}, "worldmany": {"x": 0, "y": 11240, "text": "World clocks: choose how many, scroll with Knob 4", "kind": "title1", "maxW": 2160}}, "designSystems": []}
+ "notes": {"pages": {"x": 0, "y": 800, "text": "Lock screen and pages", "kind": "title1", "maxW": 2720}, "states": {"x": 0, "y": 1500, "text": "Shown only when needed", "kind": "title1", "maxW": 3280}, "highlight": {"x": 0, "y": 2200, "text": "Knob 4 highlighter and focus", "kind": "title1", "maxW": 3280}, "themes": {"x": 0, "y": 2900, "text": "Themes", "kind": "title1", "maxW": 3280}, "weather": {"x": 0, "y": 4040, "text": "Weather, region and Wi-Fi", "kind": "title1", "maxW": 4870}, "timer": {"x": 0, "y": 5240, "text": "Timer (Pomodoro)", "kind": "title1", "maxW": 3840}, "robot": {"x": 0, "y": 5940, "text": "Robot face", "kind": "title1", "maxW": 2160}, "sleep": {"x": 0, "y": 6640, "text": "Night sleep", "kind": "title1", "maxW": 3280}, "forecast": {"x": 0, "y": 7340, "text": "Forecast (Home, press Knob 4 twice; press once or hold to go back)", "kind": "title1", "maxW": 2160}, "reactions": {"x": 0, "y": 8040, "text": "Robot reactions", "kind": "title1", "maxW": 2160}, "timers": {"x": 0, "y": 8740, "text": "More timers (press the timer's title to pick one)", "kind": "title1", "maxW": 3840}, "calendar": {"x": 0, "y": 9440, "text": "Calendar (replaces the usage cards once linked)", "kind": "title1", "maxW": 3190}, "lockclocks": {"x": 0, "y": 10540, "text": "Two clocks on the lock screen (optional: Settings, Lock screen clocks)", "kind": "title1", "maxW": 3840}, "worldmany": {"x": 0, "y": 11240, "text": "World clocks: choose how many, scroll with Knob 4", "kind": "title1", "maxW": 2160}, "companion": {"x": 0, "y": 11940, "text": "With the PC companion app: music, keys per app, real stats", "kind": "title1", "maxW": 3840}}, "designSystems": []}
 with open(os.path.join(OUT, "canvas.json"), "w", encoding="utf-8", newline="\n") as fh:
     json.dump(canvas, fh, indent=1)
 print("wrote", len(files) + 1, "files")

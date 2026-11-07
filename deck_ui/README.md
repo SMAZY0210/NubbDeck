@@ -9,7 +9,7 @@ https://claude.ai/artifact/QFfJcbd6tkZo5fK14ho6L9
 - `gen_design.py` generates every artboard. Edit it and run:
 
 ```
-python design/gen_design.py design/project
+python deck_ui/gen_design.py deck_ui/project
 ```
 
 Screen sizes and positions in the artboards match the 480 x 320 panel. The device layout board
