@@ -66,6 +66,7 @@ class WindowApi:
             "stats": {k: s.get(k) for k in ("cpu", "cput", "cpumhz", "gpu", "gput", "gpumhz", "gpuw", "ram", "ramu", "ramt",
                                              "down", "up", "vramu", "vramt", "gpuname")},
             "cpuname": a.cpu,
+            "cputemp": a.cputemp.state,
             "track": None if t is None else {"app": t.app, "title": t.title, "artist": t.artist, "album": t.album,
                                              "playing": t.playing, "pos": int(t.position_now()), "dur": int(t.duration),
                                              "cover": t.cover_url},
@@ -92,6 +93,30 @@ class WindowApi:
     def set_stats_every(self, seconds):
         self._app.settings.set("stats_every", max(1, min(5, int(seconds))))
         return True
+
+    # ---- CPU temperature ----
+    def cpu_temp(self):
+        return self._app.cputemp.info()
+
+    def cpu_allow(self, remember):
+        self._app.cputemp.allow(bool(remember))
+        return self.cpu_temp()
+
+    def cpu_ask_every_time(self):
+        self._app.cputemp.ask_every_time()
+        return self.cpu_temp()
+
+    def cpu_turn_off(self):
+        self._app.cputemp.turn_off()
+        return self.cpu_temp()
+
+    def cpu_restart(self):
+        self._app.cputemp.start()
+        return self.cpu_temp()
+
+    def cpu_install_driver(self):
+        self._app.cputemp.install_driver()
+        return self.cpu_temp()
 
     # ---- Sounds ----
     def sounds(self):

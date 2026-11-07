@@ -79,6 +79,20 @@
    "w": 960,
    "h": 640,
    "title": "Knobs: pick what each one does"
+  },
+  "CpuTempSetup.dc.html": {
+   "x": 0,
+   "y": 3320,
+   "w": 960,
+   "h": 640,
+   "title": "CPU temperature: setting it up"
+  },
+  "CpuTempStates.dc.html": {
+   "x": 1040,
+   "y": 3320,
+   "w": 960,
+   "h": 640,
+   "title": "CPU temperature: working, declined, stopped"
   }
  },
  "order": [
@@ -91,7 +105,9 @@
   "TrayMenu.dc.html",
   "MacMenu.dc.html",
   "Options.dc.html",
-  "Knobs.dc.html"
+  "Knobs.dc.html",
+  "CpuTempSetup.dc.html",
+  "CpuTempStates.dc.html"
  ],
  "notes": {
   "window": {
@@ -114,6 +130,13 @@
    "text": "Tray and menu bar, options, knobs",
    "kind": "title1",
    "maxW": 2800
+  },
+  "cputemp": {
+   "x": 0,
+   "y": 3060,
+   "text": "CPU temperature (administrator permission)",
+   "kind": "title1",
+   "maxW": 2000
   }
  },
  "designSystems": []

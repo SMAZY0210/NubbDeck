@@ -26,6 +26,7 @@ DEFAULTS = {
     "music_cover": True,         # send album covers
     "start_hidden": True,        # start in the tray without opening the window
     "port": "auto",              # "auto", or a port name ("COM8")
+    "cpu_temp": "off",           # "off", "ask" (each start) or "task" (a Windows task, asks once)
     "theme": "dark",             # "dark", "light" or "system"
 }
 

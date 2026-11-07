@@ -19,9 +19,11 @@ from .audio import AudioControl, Target, friendly
 from .settings import Settings
 from .profiles import ProfileWatcher, profile_lines
 from .stats import StatsReader, cpu_name, names_line, stats_line
+from .cpu_temp import CpuTemp
 
 APP_NAME = "StreamdeckV2"
 log = logging.getLogger("app")
+_crash_file = None
 
 
 def data_dir():
@@ -44,6 +46,11 @@ def setup_logging(verbose):
     sh = logging.StreamHandler(sys.stdout)
     sh.setFormatter(fmt)
     root.addHandler(sh)
+    # A hard crash (in a driver or native library) leaves its stack here instead of vanishing
+    import faulthandler
+    global _crash_file
+    _crash_file = open(os.path.join(data_dir(), "crash.log"), "a", encoding="utf-8")
+    faulthandler.enable(_crash_file)
     for noisy in ("comtypes", "PIL", "asyncio", "pywebview"):   # their debug lines drown ours
         logging.getLogger(noisy).setLevel(logging.INFO)
 
@@ -68,6 +75,7 @@ class Companion:
         self.stats.choice = self.settings.get("gpu")
         self.paused = False
         self.cpu = cpu_name()
+        self.cputemp = CpuTemp(self.settings, data_dir())
         self._names_tick = 0
         self.last = None
         self._stop = threading.Event()
@@ -78,9 +86,11 @@ class Companion:
         self.profiles.start()
         threading.Thread(target=self._stats_loop, name="stats", daemon=True).start()
         threading.Thread(target=self._keys_loop, name="keys", daemon=True).start()
+        self.cputemp.start_at_launch()
 
     def stop(self):
         self._stop.set()
+        self.cputemp.stop()
         self.profiles.stop()
         self.media.stop()
         self.link.stop()
@@ -245,6 +255,7 @@ class Companion:
             every = max(1, int(self.settings.get("stats_every") or 1))
             try:
                 s = self.stats.read()
+                s["cput"] = self.cputemp.value()
                 self.last = s
                 if self.link.connected and not self.paused:
                     if self._names_tick % every == 0:

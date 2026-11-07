@@ -59,6 +59,13 @@ input[type=range]{accent-color:var(--accent)}
 table{border-collapse:collapse;font-size:13px}td,th{padding:4px 10px 4px 0;text-align:left}th{color:var(--muted);font-weight:400}
 .msg{min-height:18px;font-size:12px}
 .msg.bad{color:var(--bad)}.msg.ok{color:var(--ok)}
+.step{display:flex;align-items:center;gap:12px;padding:12px;border-radius:8px;border:2px solid var(--line);background:var(--side);margin-bottom:8px}
+.step.on{border-color:var(--accent)}
+.step > .grow{display:flex;flex-direction:column;gap:3px}
+.badge{width:28px;height:28px;border-radius:14px;flex:none;display:flex;align-items:center;justify-content:center;font-size:13px;background:var(--accent-bg);color:var(--ink)}
+.badge.done{background:#1E4A35;color:#3CCB7F}
+.tag{font-size:12px;padding:3px 10px;border-radius:12px}
+.tag.ok{background:#1E4A35;color:#3CCB7F}.tag.warn{background:#4A3A1A;color:#F2B544}.tag.bad{background:#4A1F22;color:#E5575B}.tag.wait{background:var(--accent-bg);color:var(--ink)}
 dialog{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:16px;width:420px}
 dialog::backdrop{background:rgba(0,0,0,.5)}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
@@ -114,6 +121,26 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
   <!-- Stats -->
   <section id="page-stats" hidden>
     <h1>Stats</h1>
+    <section class="card" id="cpuCard" aria-labelledby="cpuH" aria-live="polite">
+      <div class="row"><h2 class="grow" id="cpuH">CPU temperature</h2><span id="cpuTag" class="tag" hidden></span><span class="small muted" id="cpuName"></span></div>
+      <div id="cpuSetup">
+        <p class="small" style="color:var(--soft)">Windows only lets a program with administrator rights read the CPU's sensor. Two steps; each one asks Windows for permission.</p>
+        <div class="step" id="step1"><span class="badge" id="b1">1</span><span class="grow"><span>Install the sensor driver (PawnIO)</span><span class="small muted">Free and signed; the driver LibreHardwareMonitor uses. Installed once for this PC. A window opens to install it.</span></span><span id="drvDone" class="small" style="color:var(--ok)">Installed</span><button class="btn small" id="drvBtn">Install the driver</button></div>
+        <div class="step on" id="step2"><span class="badge">2</span><span class="grow"><span>Start the temperature helper</span><span class="small muted">A small helper that only reads the sensor and passes it to this app. Windows asks &ldquo;Do you want to allow this app to make changes?&rdquo;</span></span><button class="btn primary" id="allowBtn">Allow</button></div>
+        <fieldset style="border:0;margin:0;padding:4px 0 0;display:flex;flex-direction:column;gap:8px">
+          <legend style="font-weight:600;padding:0 0 6px">After that</legend>
+          <label class="check" style="align-items:flex-start"><input type="radio" name="when" value="task" checked style="margin:0"><span>Don't ask again<br><span class="small muted">Sets up a Windows task that starts the helper with administrator rights when the app starts. Undo it here any time.</span></span></label>
+          <label class="check"><input type="radio" name="when" value="ask" style="margin:0"> Ask every time the app starts</label>
+        </fieldset>
+      </div>
+      <div id="cpuLive" hidden>
+        <div class="row" style="align-items:baseline"><span style="font-size:34px" id="cpuTemp">-</span><span class="small muted" id="cpuSensor"></span></div>
+        <p class="small muted" id="cpuNote"></p>
+      </div>
+      <p class="small" id="cpuReason" style="color:var(--soft)" hidden></p>
+      <div class="row" id="cpuBtns"></div>
+      <p class="small muted" id="cpuFoot">Without it the deck shows CPU load and clock, as now. Nothing else runs with administrator rights.</p>
+    </section>
     <div class="card">
       <div class="row"><h2 class="grow">GPU shown on the deck</h2><span class="small muted" id="gpuCount"></span></div>
       <div id="gpuList" style="display:flex;flex-direction:column;gap:8px"></div>
@@ -129,10 +156,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
         <tr><td>Apple M-series (macOS)</td><td class="muted">macOS version to come</td><td></td><td></td></tr>
       </table>
     </div>
-    <div class="grid3" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-      <div class="card"><h2>CPU temperature</h2><p class="small muted">Windows only lets a helper with administrator rights read it. That helper isn't built yet, so the deck shows CPU load and clock for now.</p></div>
-      <div class="card"><label for="every"><h2>Update the deck every</h2></label><select id="every"><option value="1">1 second</option><option value="2">2 seconds</option><option value="5">5 seconds</option></select></div>
-    </div>
+    <div class="card" style="flex-direction:row;align-items:center"><label for="every" class="grow"><h2>Update the deck every</h2></label><select id="every" style="width:180px"><option value="1">1 second</option><option value="2">2 seconds</option><option value="5">5 seconds</option></select></div>
   </section>
 
   <!-- Sounds -->
@@ -255,7 +279,8 @@ async function tick() {
   $("frontApp").textContent = s.front ? `${s.front} is in front` : "";
   $("pause").checked = s.paused;
   const st = s.stats || {};
-  $("sCpu").textContent = pct(st.cpu); $("sCpuSub").textContent = st.cpumhz ? (st.cpumhz / 1000).toFixed(1) + " GHz" : "";
+  $("sCpu").textContent = pct(st.cpu); $("sCpuSub").textContent = [st.cput != null ? Math.round(st.cput) + "°C" : null, st.cpumhz ? (st.cpumhz / 1000).toFixed(1) + " GHz" : null].filter(Boolean).join(", ");
+  if (page === "stats" && !cpuBusy) loadCpu();
   $("sGpu").textContent = pct(st.gpu); $("sGpuSub").textContent = [st.gput != null ? st.gput + "°C" : null, st.gpuname].filter(Boolean).join(", ");
   $("sRam").textContent = pct(st.ram); $("sRamSub").textContent = st.ramu != null ? `${st.ramu.toFixed(1)} of ${Math.round(st.ramt)} GB` : "";
   $("sNet").textContent = st.down != null ? st.down.toFixed(1) + " MB/s" : "-"; $("sNetSub").textContent = st.up != null ? `down, ${st.up.toFixed(1)} MB/s up` : "";
@@ -278,6 +303,7 @@ $("pause").addEventListener("change", e => api.set_paused(e.target.checked));
 
 // ---- Stats ----
 async function loadStats() {
+  loadCpu();
   const g = await api.gpus();
   $("gpuCount").textContent = `${g.list.length} found on this PC`;
   const list = $("gpuList"); list.innerHTML = "";
@@ -294,6 +320,46 @@ async function loadStats() {
 }
 $("gpuBusiest").addEventListener("change", () => api.set_gpu("busiest").then(loadStats));
 $("every").addEventListener("change", e => api.set_stats_every(+e.target.value));
+
+// ---- CPU temperature ----
+let cpuBusy = false;
+const TAGS = {reading: ["Reading", "ok"], declined: ["Not allowed", "warn"], stopped: ["Helper stopped", "bad"], no_value: ["No reading", "bad"],
+  asking: ["Waiting for Windows", "wait"], starting: ["Starting", "wait"]};
+async function cpuDo(call) {
+  if (cpuBusy) return;
+  cpuBusy = true; loadCpu(null, true);
+  try { await loadCpu(await call()); } finally { cpuBusy = false; loadCpu(); }
+}
+const remember = () => document.querySelector("input[name=when]:checked").value === "task";
+async function loadCpu(d, waiting) {
+  d = d || await api.cpu_temp();
+  const st = waiting ? "asking" : d.state;
+  const setup = st === "off" || st === "no_driver";
+  $("cpuName").textContent = d.cpu || "";
+  const tag = TAGS[st]; $("cpuTag").hidden = !tag;
+  if (tag) { $("cpuTag").textContent = tag[0]; $("cpuTag").className = "tag " + tag[1]; }
+  $("cpuSetup").hidden = !setup; $("cpuFoot").hidden = st === "reading";
+  $("b1").textContent = d.driver ? "✓" : "1"; $("b1").className = "badge" + (d.driver ? " done" : "");
+  $("step1").classList.toggle("on", !d.driver); $("step2").classList.toggle("on", d.driver);
+  $("drvDone").hidden = !d.driver; $("drvBtn").hidden = d.driver; $("allowBtn").disabled = !d.driver;
+  $("cpuLive").hidden = st !== "reading";
+  if (st === "reading") {
+    $("cpuTemp").textContent = d.temp != null ? Math.round(d.temp) + "°C" : "-";
+    $("cpuSensor").textContent = [d.sensor, d.cpu].filter(Boolean).join(", ");
+    $("cpuNote").textContent = d.mode === "task" ? "Starts by itself with the app, without asking." : "Windows asks each time the app starts.";
+  }
+  const why = waiting ? "Answer Windows' permission window to carry on." : st === "declined" ? "Windows' permission window was closed, so the helper didn't start." :
+    st === "starting" ? "Starting the helper..." : st === "unsupported" ? "Reading the CPU temperature is Windows-only for now." : d.reason;
+  $("cpuReason").hidden = !why; $("cpuReason").textContent = why || "";
+  const b = $("cpuBtns"); b.innerHTML = "";
+  const btn = (label, fn, primary) => b.append(el("button", {class: "btn" + (primary ? " primary" : ""), disabled: cpuBusy, onclick: () => cpuDo(fn)}, label));
+  if (st === "reading") { if (d.mode === "task") btn("Ask every time instead", () => api.cpu_ask_every_time()); btn("Turn off", () => api.cpu_turn_off()); }
+  else if (st === "declined") btn("Try again", () => api.cpu_allow(d.mode === "ask" ? false : remember()), true);
+  else if (st === "stopped" || st === "no_value") { btn("Start it again", () => d.task || d.mode === "ask" ? api.cpu_restart() : api.cpu_allow(remember()), true); btn("Turn off", () => api.cpu_turn_off()); b.append(el("button", {class: "btn", onclick: () => api.open_log()}, "Open the log")); }
+  $("allowBtn").disabled = !d.driver || cpuBusy; $("drvBtn").disabled = cpuBusy;
+}
+$("allowBtn").addEventListener("click", () => cpuDo(() => api.cpu_allow(remember())));
+$("drvBtn").addEventListener("click", () => api.cpu_install_driver());
 
 // ---- Sounds ----
 async function loadSounds(data) {

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Companion: Stats</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#5FB4F0}a:hover{color:#8CCBF5}
+</style>
+</helmet>
+<div style="width: 960px; height: 640px; box-sizing: border-box; background: #0E1116; color: #E8EAEE; font-family: Montserrat, 'Segoe UI', sans-serif; font-weight: 500; display: flex; flex-direction: column; border: 1px solid #2A313B; border-radius: 10px; overflow: hidden">
+  <div style="height: 40px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 0 0 14px; background: #0A0D11; border-bottom: 1px solid #2A313B">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2E9BE8" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M7 9h2M11 9h2M15 9h2M7 13h2M11 13h2M15 13h2"></path></svg>
+    <span style="font-size: 13px">StreamdeckV2</span>
+    <div style="flex: 1"></div>
+    <button type="button" aria-label="Minimize" style="width: 46px; height: 40px; border: 0; background: transparent; color: #9AA4B1; font: inherit">&#8211;</button>
+    <button type="button" aria-label="Close" style="width: 46px; height: 40px; border: 0; background: transparent; color: #9AA4B1; font: inherit">&#10005;</button>
+  </div>
+  <div style="flex: 1; display: flex; min-height: 0">
+    <nav aria-label="Sections" style="width: 208px; flex: none; box-sizing: border-box; padding: 16px 10px; display: flex; flex-direction: column; gap: 4px; background: #11151B; border-right: 1px solid #2A313B">
+      <a href="Main.dc.html" style="height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: 8px; color: #C5CCD6; text-decoration: none; font-size: 14px">Deck</a>
+      <a href="Stats.dc.html" style="height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: 8px; background: #1F3A52; color: #E8EAEE; text-decoration: none; font-size: 14px">Stats</a>
+      <a href="Sounds.dc.html" style="height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: 8px; color: #C5CCD6; text-decoration: none; font-size: 14px">Sounds</a>
+      <a href="NowPlaying.dc.html" style="height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: 8px; color: #C5CCD6; text-decoration: none; font-size: 14px">Now playing</a>
+      <a href="KeysPerApp.dc.html" style="height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: 8px; color: #C5CCD6; text-decoration: none; font-size: 14px">Keys per app</a>
+      <a href="Knobs.dc.html" style="height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: 8px; color: #C5CCD6; text-decoration: none; font-size: 14px">Knobs</a>
+      <a href="Options.dc.html" style="height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: 8px; color: #C5CCD6; text-decoration: none; font-size: 14px">Options</a>
+      <div style="flex: 1"></div>
+      <div style="display: flex; align-items: center; gap: 8px; padding: 0 12px; font-size: 12px; color: #9AA4B1"><span style="width: 8px; height: 8px; border-radius: 4px; background: #3CCB7F; display: block"></span>Connected over USB</div>
+    </nav>
+    <main style="flex: 1; min-width: 0; box-sizing: border-box; padding: 24px 28px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: min-content; gap: 16px; align-content: start">
+      <h1 style="margin: 0; font-size: 22px; font-weight: 600; grid-column: 1 / 3">Stats: the CPU temperature card</h1>
+      <section aria-label="Working" style="background: #1A1F27; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+          <div style="display: flex; justify-content: space-between; align-items: center"><strong style="font-size: 15px; font-weight: 600">CPU temperature</strong><span style="font-size: 12px; padding: 3px 10px; border-radius: 12px; background: #1E4A35; color: #3CCB7F">Reading</span></div>
+          <div style="display: flex; align-items: baseline; gap: 10px"><span style="font-size: 34px">54°C</span><span style="font-size: 12px; color: #9AA4B1">Tctl/Tdie, AMD Ryzen 7 7700</span></div>
+          <span style="font-size: 12px; color: #9AA4B1">Starts by itself with the app, without asking.</span>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap"><button type="button" style="height: 36px; padding: 0 14px; border: 0; border-radius: 8px; font: inherit; font-size: 13px; background: #2A313B; color: #E8EAEE">Ask every time instead</button><button type="button" style="height: 36px; padding: 0 14px; border: 0; border-radius: 8px; font: inherit; font-size: 13px; background: #2A313B; color: #E8EAEE">Turn off</button></div>
+        </section>
+      <section aria-label="Declined" style="background: #1A1F27; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+          <div style="display: flex; justify-content: space-between; align-items: center"><strong style="font-size: 15px; font-weight: 600">CPU temperature</strong><span style="font-size: 12px; padding: 3px 10px; border-radius: 12px; background: #4A3A1A; color: #F2B544">Not allowed</span></div>
+          <span style="font-size: 13px; color: #C5CCD6">Windows' permission window was closed, so the helper didn't start.</span>
+          <span style="font-size: 12px; color: #9AA4B1">The deck shows CPU load and clock until it's allowed.</span>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap"><button type="button" style="height: 36px; padding: 0 14px; border: 0; border-radius: 8px; font: inherit; font-size: 13px; background: #2E9BE8; color: #fff">Try again</button></div>
+        </section>
+      <section aria-label="Stopped" style="background: #1A1F27; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+          <div style="display: flex; justify-content: space-between; align-items: center"><strong style="font-size: 15px; font-weight: 600">CPU temperature</strong><span style="font-size: 12px; padding: 3px 10px; border-radius: 12px; background: #4A1F22; color: #E5575B">Helper stopped</span></div>
+          <span style="font-size: 13px; color: #C5CCD6">The helper stopped, or the sensor driver was removed.</span>
+          <span style="font-size: 12px; color: #9AA4B1">The deck shows &ldquo;--&rdquo; for the temperature.</span>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap"><button type="button" style="height: 36px; padding: 0 14px; border: 0; border-radius: 8px; font: inherit; font-size: 13px; background: #2E9BE8; color: #fff">Start it again</button><button type="button" style="height: 36px; padding: 0 14px; border: 0; border-radius: 8px; font: inherit; font-size: 13px; background: #2A313B; color: #E8EAEE">Open the log</button></div>
+        </section>
+      <section aria-label="On the deck" style="background: #1A1F27; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+          <strong style="font-size: 15px; font-weight: 600">On the deck</strong>
+          <div style="display: flex; gap: 12px">
+            <div style="flex: 1; background: #0A0D11; border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 4px; font-size: 13px">
+              <span><span style="color: #C5CCD6">CPU</span>&nbsp; 54°C</span><span style="font-size: 12px; color: #9AA4B1">Ryzen 7 7700</span><span style="font-size: 22px">23%</span>
+            </div>
+            <div style="flex: 1; background: #0A0D11; border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 4px; font-size: 13px">
+              <span style="color: #C5CCD6">Monitor: CPU</span><span style="font-size: 22px">54°C</span><span style="font-size: 12px; color: #9AA4B1">23%, 4.8 GHz</span>
+            </div>
+          </div>
+          <span style="font-size: 12px; color: #9AA4B1">The Home card and the Monitor page fill in the temperature they already have room for. No deck change needed.</span>
+        </section>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":960,"height":640}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
