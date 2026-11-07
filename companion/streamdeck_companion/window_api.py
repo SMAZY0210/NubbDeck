@@ -3,6 +3,7 @@ import logging
 import os
 import platform
 import sys
+import time
 
 from .audio import friendly
 from .profiles import IGNORED
@@ -72,6 +73,21 @@ class WindowApi:
                                              "cover": t.cover_url},
             "paused": a.paused,
         }
+
+    def deck_load(self):
+        """The deck's memory and load. Asks the deck at most every 2 s, and only while the window's
+        Deck page calls this, so the deck does no extra work otherwise. None until it answers."""
+        a = self._app
+        if not a.link.connected:
+            return None
+        now = time.monotonic()
+        if now - a._load_asked >= 1.9:
+            a._load_asked = now
+            a.link.send("load")
+        d = a.deck_load
+        if d is None or now - d["at"] > 8:
+            return None
+        return {k: v for k, v in d.items() if k != "at"}
 
     def set_paused(self, on):
         self._app.paused = bool(on)

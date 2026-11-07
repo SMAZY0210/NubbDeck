@@ -69,3 +69,7 @@ The deck sends the keys itself, as before; when the app goes, it drops the set.
 | `@mopt sounds=1 lock=1` | PC to deck | Where the music shows: on the Sounds page, and as a line on the lock screen. On connect and when changed in the window. |
 | `@keysget` | PC to deck | Send the saved keys, for the window's key editor. Once per connection. |
 | `!key <i> kind=<k> mods=<m> code=<c> icon=<name> \| <label> \| <text>` | deck to PC | One saved key (0-13), the same fields as `@kk`. |
+| `@load` | PC to deck | How the deck is doing, for the window's "Inside the deck" card. Every 2 s, only while the Deck page is open. |
+| `!load ifree=<b> itotal=<b> imin=<b> iblk=<b> pfree=<b> ptotal=<b> pmin=<b> busy=<%> worst=<ms> up=<s> \| <page>` | deck to PC | Internal RAM free, total, lowest since start and biggest block; PSRAM free, total and lowest (bytes); how busy the UI core's main loop was since the last ask, and its longest pass; seconds since start; the page shown. |
+
+The stats line `@s` also carries `cpuw=<W>` (CPU package power, from the admin helper) and `hc=<a,b,...> hg=<a,b,...>`: the CPU and GPU load for each second since the last line, oldest first. The deck adds one graph point per value.

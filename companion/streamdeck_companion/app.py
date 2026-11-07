@@ -63,6 +63,8 @@ class Companion:
         self.sounds = SoundBoard(os.path.join(data_dir(), "sounds"), volume=self.settings.get("sound_volume"),
                                  device=self.settings.get("sound_device"))
         self.deck_keys = []              # the deck's saved keys, for the key editor
+        self.deck_load = None            # the deck's memory and load ("!load"), while the window asks
+        self._load_asked = 0.0
         self._mopt_sent = False
         self.audio = AudioControl()
         self._knobs_sent = False
@@ -206,6 +208,20 @@ class Companion:
                 self.deck_keys.append(None)
             self.deck_keys[i] = {"kind": int(f.get("kind", 0)), "mods": int(f.get("mods", 0)), "code": int(f.get("code", 0)),
                                  "icon": f.get("icon", "None"), "label": label.strip(), "text": text.strip()}
+            return
+        if parts and parts[0] == "load":
+            # "load ifree= itotal= ... up= | <page>": the deck's memory and load, for the window
+            head, _, pg = body.partition("|")
+            f = {}
+            for kv in head.split()[1:]:
+                k, _, v = kv.partition("=")
+                try:
+                    f[k] = float(v)
+                except ValueError:
+                    pass
+            f["page"] = pg.strip()
+            f["at"] = time.monotonic()
+            self.deck_load = f
             return
         if parts and parts[0] == "deck":
             if not self.deck_keys:     # once per connection; "hi" repeats every 10 s

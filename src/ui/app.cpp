@@ -3648,6 +3648,8 @@ static const char *buildId() {
 
 static float pcValue(const char *v) { return (v[0] == '-' && v[1] == 0) ? -1 : atof(v); }
 
+static void sendLoad();
+
 static void handlePcLine(char *line) {
     pcLastMs = millis();
     char *text = strchr(line, '|');   // free text (names) after the bar
@@ -3658,7 +3660,9 @@ static void handlePcLine(char *line) {
     char *save = nullptr;
     char *cmd = strtok_r(line, " ", &save);
     if (!cmd) return;
-    if (!strcmp(cmd, "hi")) {
+    if (!strcmp(cmd, "load")) {   // the PC app's window asks how the deck is doing
+        sendLoad();
+    } else if (!strcmp(cmd, "hi")) {
         Serial.printf("!deck 1 fw=%s batt=%d\n", buildId(), batteryVolts < 2.5f ? -1 : batteryPercent());
     } else if (!strcmp(cmd, "s")) {
         float hc[10], hg[10];
@@ -4074,6 +4078,20 @@ void appLoopTime(uint32_t busyUs, uint32_t totalUs) {
     loadBusyUs += busyUs;
     loadTotalUs += totalUs;
     if (busyUs > loadWorstUs) loadWorstUs = busyUs;
+}
+
+// For the PC app's window: "!load ifree= itotal= imin= iblk= pfree= ptotal= pmin= busy= worst= up= | <page>"
+// (bytes, percent, ms, seconds). Like 'M', it starts the busy count afresh.
+static void sendLoad() {
+    float busy = loadTotalUs ? 100.0f * loadBusyUs / loadTotalUs : -1;
+    Serial.printf("!load ifree=%u itotal=%u imin=%u iblk=%u pfree=%u ptotal=%u pmin=%u busy=%.1f worst=%u up=%u | %s\n",
+                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_total_size(MALLOC_CAP_INTERNAL),
+                  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_total_size(MALLOC_CAP_SPIRAM),
+                  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM), busy, (unsigned)(loadWorstUs / 1000),
+                  (unsigned)(millis() / 1000), locked ? "Lock screen" : PAGE_NAMES[page]);
+    loadBusyUs = loadTotalUs = 0;
+    loadWorstUs = 0;
 }
 
 void appPrintLoad() {

@@ -93,6 +93,13 @@
    "w": 960,
    "h": 640,
    "title": "CPU temperature: working, declined, stopped"
+  },
+  "DeckInside.dc.html": {
+   "x": 0,
+   "y": 4340,
+   "w": 960,
+   "h": 800,
+   "title": "Deck page: inside the deck (memory, load)"
   }
  },
  "order": [
@@ -107,7 +114,8 @@
   "Options.dc.html",
   "Knobs.dc.html",
   "CpuTempSetup.dc.html",
-  "CpuTempStates.dc.html"
+  "CpuTempStates.dc.html",
+  "DeckInside.dc.html"
  ],
  "notes": {
   "window": {
@@ -137,6 +145,13 @@
    "text": "CPU temperature (administrator permission)",
    "kind": "title1",
    "maxW": 2000
+  },
+  "deckinside": {
+   "x": 0,
+   "y": 4080,
+   "text": "The deck's own memory and load",
+   "kind": "title1",
+   "maxW": 960
   }
  },
  "designSystems": []

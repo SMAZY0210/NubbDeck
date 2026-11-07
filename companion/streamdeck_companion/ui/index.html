@@ -109,6 +109,16 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
           <div><div class="small muted">Network</div><div class="big" id="sNet">-</div><div class="small muted" id="sNetSub"></div></div>
         </div>
       </div>
+      <div class="card" id="inside">
+        <div class="row"><h2 class="grow">Inside the deck</h2><span class="small muted" id="inChip">ESP32-S3, checked every 2 seconds</span></div>
+        <div class="grid4">
+          <div><div class="small muted">Fast RAM free</div><div class="big" id="inRam">-</div><div class="bar"><div id="inRamBar" style="width:0"></div></div><div class="small muted" id="inRamSub"></div></div>
+          <div><div class="small muted">PSRAM free</div><div class="big" id="inPs">-</div><div class="bar"><div id="inPsBar" style="width:0"></div></div><div class="small muted" id="inPsSub"></div></div>
+          <div><div class="small muted">Screen core busy</div><div class="big" id="inCpu">-</div><div class="bar"><div id="inCpuBar" style="width:0"></div></div><div class="small muted" id="inCpuSub"></div></div>
+          <div><div class="small muted">Running for</div><div class="big" id="inUp">-</div><div class="small muted">since it last started</div></div>
+        </div>
+        <span class="small muted">Wi-Fi and Bluetooth run on the deck's other core; that one isn't measured.</span>
+      </div>
       <div class="card" style="flex-direction:row;align-items:center;gap:14px">
         <div class="cover" id="dCover">&#9835;</div>
         <div class="grow"><div class="small muted" id="dSrc">Nothing playing</div><div style="font-size:16px" id="dTitle"></div><div class="muted" id="dArtist"></div></div>
@@ -291,9 +301,41 @@ async function tick() {
     $(ti).textContent = t ? t.title : ""; $(ar).textContent = t ? t.artist : "";
     if (tm) $(tm).textContent = t && t.dur ? `${mmss(t.pos)} / ${mmss(t.dur)}` : "";
   }
+  if (page === "deck" && s.connected) loadInside();
   const t = s.track;
   $("mPos").textContent = t ? mmss(t.pos) : ""; $("mDur").textContent = t && t.dur ? mmss(t.dur) : "";
   $("mBar").style.width = t && t.dur ? (100 * t.pos / t.dur) + "%" : "0";
+}
+// ---- Inside the deck: its memory and load (asked only while this page is open) ----
+let insideAsked = 0;
+async function loadInside() {
+  const d = await api.deck_load();
+  const kb = b => Math.round(b / 1024), mb = b => (b / 1048576).toFixed(1);
+  const fill = (id, pct, warnAt, badAt, low) => {   // low: a small number is bad (free memory)
+    const bar = $(id); bar.style.width = Math.max(0, Math.min(100, pct)) + "%";
+    const v = low ? 100 - pct : pct;
+    bar.style.background = v >= badAt ? "var(--bad)" : v >= warnAt ? "var(--warn)" : "var(--ok)";
+  };
+  if (!d) {
+    for (const id of ["inRam", "inPs", "inCpu", "inUp"]) $(id).textContent = "-";
+    $("inRamSub").textContent = "Waiting for the deck"; $("inPsSub").textContent = ""; $("inCpuSub").textContent = "";
+    if (!insideAsked) insideAsked = Date.now();   // no answer after 8 s: firmware from before this card
+    $("inChip").textContent = Date.now() - insideAsked > 8000 ? "No answer: the deck's firmware may be older than this app" : "Asking the deck...";
+    return;
+  }
+  insideAsked = 0;
+  $("inChip").textContent = "ESP32-S3, checked every 2 seconds";
+  $("inRam").textContent = kb(d.ifree) + " KB";
+  $("inRamSub").textContent = `of ${kb(d.itotal)} KB; lowest ${kb(d.imin)} KB`;
+  fill("inRamBar", 100 * d.ifree / d.itotal, 70, 85, true);
+  $("inPs").textContent = d.ptotal ? mb(d.pfree) + " MB" : "None";
+  $("inPsSub").textContent = d.ptotal ? `of ${mb(d.ptotal)} MB; images, covers` : "";
+  fill("inPsBar", d.ptotal ? 100 * d.pfree / d.ptotal : 0, 70, 85, true);
+  $("inCpu").textContent = d.busy >= 0 ? Math.round(d.busy) + "%" : "-";
+  $("inCpuSub").textContent = `${d.page}; peak ${Math.round(d.worst)} ms`;
+  fill("inCpuBar", d.busy, 60, 85, false);
+  const up = Math.round(d.up), h = Math.floor(up / 3600), m = Math.floor(up / 60) % 60;
+  $("inUp").textContent = h ? `${h} h ${m} min` : m ? `${m} min` : `${up} s`;
 }
 function setCover(box, url) {
   if (url) { if (box.dataset.url !== url) { box.dataset.url = url; box.innerHTML = ""; box.append(el("img", {src: url, alt: "Album cover", style: "width:100%;height:100%;border-radius:inherit;object-fit:cover"})); } }
