@@ -33,3 +33,12 @@ app sends stats every second, which keeps the link up.
 | `@cd <i> <base64>` | PC to deck | Chunk `i` (from 0): 900 base64 characters (675 bytes), the last one shorter. The PC sends one every 15 ms. |
 | `@ce id=<id>` | PC to deck | The cover is complete. The deck shows it only if every chunk arrived. |
 | `!coverneed <id>` | deck to PC | A cover went missing or broke: send it again. |
+
+## Phase 3: sounds
+
+| Line | Direction | Meaning |
+|---|---|---|
+| `@snd d=3.0,2.1,0,... \| Airhorn \| Laugh \| ...` | PC to deck | The 12 sounds' lengths in seconds (`0` = no file yet) and names. On connect and when the sounds folder changes. |
+| `!sound <i>` | deck to PC | Sound `i` (0-11) was pressed: play it. A new sound stops the last one. |
+| `@sndplay <i> dur=<s>` | PC to deck | Playing, for this long. `err=nofile` when the sound has no file. |
+| `!soundstop` | deck to PC | Stop the sound playing. |

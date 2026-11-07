@@ -260,8 +260,12 @@ static int robotTest = -1;         // serial 'b' steps through every expression
 // Keys and Knobs 1-3 act as a USB keyboard; their actions live in hal/usb_hid.cpp.
 // Sounds are placeholders until the PC app exists.
 static const int SOUND_COUNT = 12;
-static const char *SOUND_NAMES[14] = {"Airhorn", "Laugh", "Drums", "Bell", "Win", "Fail", "Intro", "Crowd", "Boo", "Ding", "Rimshot", "Outro", "", ""};
-static const float SOUND_SECONDS[14] = {3, 2, 2, 1, 4, 3, 8, 5, 2, 1, 1, 8, 0, 0};
+// Names and lengths come from the PC app's sounds (companion/PROTOCOL.md, phase 3); these until then
+static char SOUND_NAMES[14][16] = {"Airhorn", "Laugh", "Drums", "Bell", "Win", "Fail", "Intro", "Crowd", "Boo", "Ding", "Rimshot", "Outro", "", ""};
+static float SOUND_SECONDS[14] = {3, 2, 2, 1, 4, 3, 8, 5, 2, 1, 1, 8, 0, 0};
+static bool soundsFromPc = false;      // names and lengths came from the PC
+static char soundNote[64] = "";        // a short message on the Sounds page ("No file on the PC for Bell")
+static uint32_t soundNoteUntil = 0;
 
 static int playing = -1;
 static uint32_t playStart = 0;
@@ -1082,9 +1086,11 @@ static void buildSoundsWithMusic() {
     musicCard();
     lv_obj_t *c = card(scr, 8, 194, 464, 118);
     char line[48];
-    if (playing >= 0) snprintf(line, sizeof(line), LV_SYMBOL_AUDIO "  Playing sound: %s", SOUND_NAMES[playing]);
+    bool note = soundNote[0] && (int32_t)(soundNoteUntil - millis()) > 0;
+    if (note) snprintf(line, sizeof(line), "%s", soundNote);
+    else if (playing >= 0) snprintf(line, sizeof(line), LV_SYMBOL_AUDIO "  Playing sound: %s", SOUND_NAMES[playing]);
     else snprintf(line, sizeof(line), LV_SYMBOL_AUDIO "  Sounds: press Knob 4 to pick one");
-    text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 12, line);
+    text(c, F14, note ? th.warn : th.muted, LV_ALIGN_TOP_LEFT, 16, 12, line);
     text(c, F20, th.ink, LV_ALIGN_TOP_LEFT, 16, 42, LV_SYMBOL_VOLUME_MAX "  Knob 1 sets the PC's volume");
     text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 82, "Pause or skip from the PC; knob controls come next");
 }
@@ -1138,7 +1144,8 @@ static void buildSounds() {
         lv_obj_t *c = card(scr, 8, 36, 464, 276, true);
         static char head[24], dur[12];
         snprintf(head, sizeof(head), "Bank A, key %d", sel + 1);
-        snprintf(dur, sizeof(dur), "0:%02d", (int)SOUND_SECONDS[sel]);
+        if (SOUND_SECONDS[sel] > 0) mmss(dur, sizeof(dur), (int)(SOUND_SECONDS[sel] + 0.5f));
+        else snprintf(dur, sizeof(dur), soundsFromPc ? "No file" : "");
         text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 14, head);
         text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -16, 14, dur);
         text(c, F40, th.accent, LV_ALIGN_TOP_LEFT, 16, 76, LV_SYMBOL_AUDIO);
@@ -1175,7 +1182,8 @@ static void buildSounds() {
         wPlayName = text(c, F40, playing >= 0 ? th.ink : th.muted, LV_ALIGN_TOP_LEFT, 84, 70, playing >= 0 ? SOUND_NAMES[playing] : "Sounds");
         wPlayBar = bar(c, 16, 154, 426, 10, 0, col(th.accent));
         wPlayTime = text(c, F20, th.ink, LV_ALIGN_TOP_LEFT, 16, 174, "");
-        text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 234, LV_SYMBOL_VOLUME_MAX "  Knob 1 sets the PC's volume");
+        bool note = soundNote[0] && (int32_t)(soundNoteUntil - millis()) > 0;
+        text(c, F14, note ? th.warn : th.muted, LV_ALIGN_TOP_LEFT, 16, 234, note ? soundNote : LV_SYMBOL_VOLUME_MAX "  Knob 1 sets the PC's volume");
     }
 }
 
@@ -2320,8 +2328,12 @@ static void refreshValues() {
     refreshTimerView();
     if (playing >= 0 && wPlayBar) {
         float elapsed = (millis() - playStart) / 1000.0f;
-        lv_bar_set_value(wPlayBar, (int)(elapsed / SOUND_SECONDS[playing] * 100), LV_ANIM_OFF);
-        lv_label_set_text_fmt(wPlayTime, "0:%02d / 0:%02d", (int)elapsed, (int)SOUND_SECONDS[playing]);
+        float len = SOUND_SECONDS[playing] > 0 ? SOUND_SECONDS[playing] : 1;
+        lv_bar_set_value(wPlayBar, (int)LV_MIN(100.0f, elapsed / len * 100), LV_ANIM_OFF);
+        char a[12], b[12];
+        mmss(a, sizeof(a), (int)elapsed);
+        mmss(b, sizeof(b), (int)(len + 0.5f));
+        lv_label_set_text_fmt(wPlayTime, "%s / %s", a, b);
     }
 }
 
@@ -2706,11 +2718,23 @@ static void loadPrefs() {
     }
 }
 
+static void setSoundNote(const char *msg) {
+    strlcpy(soundNote, msg, sizeof(soundNote));
+    soundNoteUntil = millis() + 4000;
+}
+
+// The PC plays it: "!sound <i>", answered with "@sndplay <i> dur=<s>" (or err=nofile)
 static void startSound(int i) {
     if (i < 0 || i >= SOUND_COUNT) return;
+    if (!pcConnected()) {
+        playing = -1;
+        setSoundNote("Open the PC app to play sounds");
+        Serial.printf("ui: sound %d (%s), but the PC app isn't running\n", i, SOUND_NAMES[i]);
+        return;
+    }
     playing = i;
     playStart = millis();
-    Serial.printf("ui: play sound %d (%s)\n", i, SOUND_NAMES[i]);   // the PC app takes over in step 3
+    Serial.printf("!sound %d\n", i);
 }
 
 static void openList(ListKind k, int current) {
@@ -3290,6 +3314,49 @@ static void handlePcLine(char *line) {
             coverAskedAt = millis();
         }
         coverInId[0] = 0;
+    } else if (!strcmp(cmd, "snd")) {
+        // "snd d=3.0,2.1,... | Airhorn | Laugh | ...": the PC's 12 sounds (length 0 = no file)
+        char *kv = strtok_r(nullptr, " ", &save);
+        if (kv && !strncmp(kv, "d=", 2)) {
+            char *ds = nullptr;
+            int i = 0;
+            for (char *d = strtok_r(kv + 2, ",", &ds); d && i < SOUND_COUNT; d = strtok_r(nullptr, ",", &ds)) SOUND_SECONDS[i++] = atof(d);
+        }
+        if (text) {
+            char *rest = text;
+            for (int i = 0; i < SOUND_COUNT && rest; i++) {
+                char *bar = strchr(rest, '|');
+                if (bar) *bar = 0;
+                char *f = rest;
+                while (*f == ' ') f++;
+                for (char *e = f + strlen(f); e > f && e[-1] == ' '; ) *--e = 0;
+                if (*f) strlcpy(SOUND_NAMES[i], f, sizeof(SOUND_NAMES[i]));
+                rest = bar ? bar + 1 : nullptr;
+            }
+        }
+        soundsFromPc = true;
+        if (page == PAGE_SOUNDS && !locked && !controlsUp && !timerAlert) rebuild();
+    } else if (!strcmp(cmd, "sndplay")) {
+        // "sndplay <i> dur=<s> [err=nofile]": the PC's answer to a sound press
+        char *idx = strtok_r(nullptr, " ", &save);
+        int i = idx ? atoi(idx) : -1;
+        bool noFile = false;
+        float dur = 0;
+        for (char *kv = strtok_r(nullptr, " ", &save); kv; kv = strtok_r(nullptr, " ", &save)) {
+            if (!strncmp(kv, "dur=", 4)) dur = atof(kv + 4);
+            else if (!strcmp(kv, "err=nofile")) noFile = true;
+        }
+        if (i >= 0 && i < SOUND_COUNT) {
+            if (noFile) {
+                char m[64];
+                snprintf(m, sizeof(m), "No file on the PC for %s", SOUND_NAMES[i]);
+                setSoundNote(m);
+                if (playing == i) playing = -1;
+            } else {
+                SOUND_SECONDS[i] = dur;
+            }
+            if (page == PAGE_SOUNDS && !locked && !controlsUp && !timerAlert) rebuild();
+        }
     } else if (!strcmp(cmd, "n") && text) {
         // "<cpu> | <gpu> | <cpu short> | <gpu short>"
         char *fields[4] = {};
@@ -3460,7 +3527,7 @@ void appUpdate() {
     if (overlay && now > overlayUntil) closeOverlay();
     crumb(CR_TOAST);
     if (toastLayer && (int32_t)(now - toastUntil) >= 0) closeToast();
-    if (playing >= 0 && (now - playStart) / 1000.0f >= SOUND_SECONDS[playing]) {
+    if (playing >= 0 && (now - playStart) / 1000.0f >= (SOUND_SECONDS[playing] > 0 ? SOUND_SECONDS[playing] : 3.0f)) {
         playing = -1;
         if (page == PAGE_SOUNDS && !locked) rebuild();
     }

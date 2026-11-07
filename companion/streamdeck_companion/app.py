@@ -14,6 +14,7 @@ from logging.handlers import RotatingFileHandler
 
 from .deck_link import DeckLink
 from .media import MediaWatcher, cover_id, cover_lines, track_line
+from .sounds import SoundBoard
 from .stats import StatsReader, cpu_name, names_line, stats_line
 
 APP_NAME = "StreamdeckV2"
@@ -46,6 +47,8 @@ class Companion:
     def __init__(self, log_deck=False):
         self.link = DeckLink(on_line=self._on_deck_line, log_deck=log_deck)
         self.media = MediaWatcher()
+        self.sounds = SoundBoard(os.path.join(data_dir(), "sounds"))
+        self._sounds_sent = None         # SoundBoard.version the deck has
         self._cover_sent = None          # id of the cover the deck has (reset on reconnect)
         self._cover_busy = threading.Lock()
         self.stats = StatsReader()
@@ -98,6 +101,18 @@ class Companion:
 
     def _on_deck_line(self, body):
         parts = body.split()
+        if parts and parts[0] == "sound" and len(parts) > 1:
+            # "sound <i>": a sound pressed on the deck (0-11). The deck hears back how long it lasts.
+            try:
+                i = int(parts[1])
+            except ValueError:
+                return
+            dur = self.sounds.play(i)
+            self.link.send(f"sndplay {i} dur={dur:.1f}" + ("" if dur else " err=nofile"))
+            return
+        if parts and parts[0] == "soundstop":
+            self.sounds.stop()
+            return
         if parts and parts[0] == "coverneed":
             t = self.media.track
             if t is not None and t.cover and len(parts) > 1 and cover_id(t.cover) == parts[1]:
@@ -118,9 +133,15 @@ class Companion:
                         self.link.send(names_line(self.cpu, s.get("gpuname")))
                     self._names_tick += 1
                     self._send_music()
+                    if self._names_tick % 5 == 1:
+                        self.sounds.scan()   # files added or renamed in the sounds folder
+                    if self._sounds_sent != self.sounds.version:
+                        self._sounds_sent = self.sounds.version
+                        self.link.send(self.sounds.names_line())
                 else:
                     self._names_tick = 0
                     self._cover_sent = None
+                    self._sounds_sent = None
             except Exception:
                 log.exception("stats failed")
             self._stop.wait(max(0.05, next_t - time.monotonic()))
@@ -136,6 +157,14 @@ def make_icon_image(connected):
         d.rectangle((x, 22, x + 8, 28), fill=c)
         d.rectangle((x, 34, x + 8, 40), fill=c)
     return img
+
+
+def open_folder(path):
+    if platform.system() == "Windows":
+        os.startfile(path)
+    else:
+        import subprocess
+        subprocess.Popen(["open", path])
 
 
 def run_tray(app):
@@ -155,6 +184,8 @@ def run_tray(app):
         pystray.MenuItem(status_item, None, enabled=False),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Pause stats", toggle_pause, checked=lambda item: app.paused),
+        pystray.MenuItem("Stop sounds", lambda icon, item: app.sounds.stop()),
+        pystray.MenuItem("Open sounds folder", lambda icon, item: open_folder(app.sounds.folder)),
         pystray.MenuItem("Quit", quit_app),
     ))
 
