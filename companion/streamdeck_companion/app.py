@@ -15,6 +15,8 @@ from logging.handlers import RotatingFileHandler
 from .deck_link import DeckLink
 from .media import MediaWatcher, cover_id, cover_lines, track_line
 from .sounds import SoundBoard
+from .audio import AudioControl, Target, friendly
+from .settings import Settings
 from .stats import StatsReader, cpu_name, names_line, stats_line
 
 APP_NAME = "StreamdeckV2"
@@ -48,6 +50,9 @@ class Companion:
         self.link = DeckLink(on_line=self._on_deck_line, log_deck=log_deck)
         self.media = MediaWatcher()
         self.sounds = SoundBoard(os.path.join(data_dir(), "sounds"))
+        self.settings = Settings(data_dir())
+        self.audio = AudioControl()
+        self._knobs_sent = False
         self._sounds_sent = None         # SoundBoard.version the deck has
         self._cover_sent = None          # id of the cover the deck has (reset on reconnect)
         self._cover_busy = threading.Lock()
@@ -99,6 +104,57 @@ class Companion:
                 self._cover_busy.release()
         threading.Thread(target=run, name="cover", daemon=True).start()
 
+    # ---- knobs ----
+    TURN_LABELS = {"sysvol": "PC volume", "mic": "Microphone", "scroll": "Scroll", "zoom": "Zoom", "tracks": "Tracks"}
+
+    def knob_label(self, k):
+        c = self.settings.knob(k)
+        if c["turn"] == "app":
+            return "App in front" if c.get("app") == "front" else friendly(c.get("app"))
+        return self.TURN_LABELS.get(c["turn"], c["turn"])
+
+    def knobs_line(self):
+        """'knobs t=pc,scroll,zoom p=pc,middle,zoomreset | PC volume | Scroll | Zoom' (see PROTOCOL.md)."""
+        turns, presses = [], []
+        for k in range(3):
+            c = self.settings.knob(k)
+            pc = c["turn"] in ("sysvol", "mic", "app")
+            turns.append("pc" if pc else c["turn"])
+            press = c.get("press", "default")
+            if press == "mute":
+                presses.append("pc" if pc else "mute")
+            elif press == "play":
+                presses.append("play")
+            elif press == "none":
+                presses.append("none")
+            else:   # the knob's own: middle click for scroll, reset for zoom, mute for volume
+                presses.append({"scroll": "middle", "zoom": "zoomreset", "tracks": "play"}.get(c["turn"], "pc" if pc else "mute"))
+        labels = " | ".join(self.knob_label(k).replace("|", "/")[:22] for k in range(3))
+        return f"knobs t={','.join(turns)} p={','.join(presses)} | {labels}"
+
+    def _knob_target(self, k):
+        c = self.settings.knob(k)
+        if c["turn"] == "sysvol":
+            return Target("sys")
+        if c["turn"] == "mic":
+            return Target("mic")
+        if c["turn"] == "app":
+            return Target("front") if c.get("app") == "front" else Target("app", c.get("app"))
+        return None
+
+    def _knob(self, k, delta, toggle):
+        target = self._knob_target(k)
+        if target is None:
+            return
+
+        def reply(pct, muted, name):
+            self.link.send(f"lvl {k} {pct if pct is not None else -1} mute={1 if muted else 0} | {name}")
+        self.audio.request(target, delta=delta, toggle_mute=toggle, reply=reply)
+
+    def set_knob(self, k, **changes):
+        self.settings.set_knob(k, **changes)
+        self._knobs_sent = False   # the next tick sends the new setup
+
     def _on_deck_line(self, body):
         parts = body.split()
         if parts and parts[0] == "sound" and len(parts) > 1:
@@ -109,6 +165,16 @@ class Companion:
                 return
             dur = self.sounds.play(i)
             self.link.send(f"sndplay {i} dur={dur:.1f}" + ("" if dur else " err=nofile"))
+            return
+        if parts and parts[0] in ("knob", "knobpress") and len(parts) > 1:
+            # "knob <k> <delta>": a knob the PC handles turned; "knobpress <k>": pressed (mute)
+            try:
+                k = int(parts[1])
+                delta = int(parts[2]) if parts[0] == "knob" and len(parts) > 2 else 0
+            except ValueError:
+                return
+            if 0 <= k < 3:
+                self._knob(k, delta, parts[0] == "knobpress")
             return
         if parts and parts[0] == "soundstop":
             self.sounds.stop()
@@ -135,6 +201,9 @@ class Companion:
                     self._send_music()
                     if self._names_tick % 5 == 1:
                         self.sounds.scan()   # files added or renamed in the sounds folder
+                    if not self._knobs_sent:
+                        self._knobs_sent = True
+                        self.link.send(self.knobs_line())
                     if self._sounds_sent != self.sounds.version:
                         self._sounds_sent = self.sounds.version
                         self.link.send(self.sounds.names_line())
@@ -142,6 +211,7 @@ class Companion:
                     self._names_tick = 0
                     self._cover_sent = None
                     self._sounds_sent = None
+                    self._knobs_sent = False
             except Exception:
                 log.exception("stats failed")
             self._stop.wait(max(0.05, next_t - time.monotonic()))
@@ -180,9 +250,46 @@ def run_tray(app):
         app.stop()
         icon.stop()
 
+    def knob_menu(k):
+        def is_turn(turn, appname=None):
+            def check(item):
+                c = app.settings.knob(k)
+                return c["turn"] == turn and (appname is None or (c.get("app") or "").lower() == appname.lower())
+            return check
+
+        def pick(turn, appname=None):
+            return lambda icon, item: app.set_knob(k, turn=turn, app=appname)
+
+        def is_press(press):
+            return lambda item: app.settings.knob(k).get("press", "default") == press
+
+        def set_press(press):
+            return lambda icon, item: app.set_knob(k, press=press)
+
+        def items():
+            apps = list(dict.fromkeys(app.audio.apps() + app.settings.data["recent_apps"]))
+            yield pystray.MenuItem("Whole PC volume", pick("sysvol"), checked=is_turn("sysvol"), radio=True)
+            yield pystray.MenuItem("Microphone level", pick("mic"), checked=is_turn("mic"), radio=True)
+            yield pystray.MenuItem("Scroll", pick("scroll"), checked=is_turn("scroll"), radio=True)
+            yield pystray.MenuItem("Zoom", pick("zoom"), checked=is_turn("zoom"), radio=True)
+            yield pystray.MenuItem("Previous / next track", pick("tracks"), checked=is_turn("tracks"), radio=True)
+            yield pystray.Menu.SEPARATOR
+            yield pystray.MenuItem("Volume of the app in front", pick("app", "front"), checked=is_turn("app", "front"), radio=True)
+            for exe in apps:
+                yield pystray.MenuItem(f"Volume of {friendly(exe)}", pick("app", exe), checked=is_turn("app", exe), radio=True)
+            yield pystray.Menu.SEPARATOR
+            yield pystray.MenuItem("Press: the knob's own", set_press("default"), checked=is_press("default"), radio=True)
+            yield pystray.MenuItem("Press: mute", set_press("mute"), checked=is_press("mute"), radio=True)
+            yield pystray.MenuItem("Press: play / pause", set_press("play"), checked=is_press("play"), radio=True)
+            yield pystray.MenuItem("Press: nothing", set_press("none"), checked=is_press("none"), radio=True)
+        return pystray.Menu(items)
+
+    knobs_menu = pystray.Menu(*[pystray.MenuItem(lambda item, k=k: f"Knob {k + 1}: {app.knob_label(k)}", knob_menu(k)) for k in range(3)])
+
     icon = pystray.Icon(APP_NAME, make_icon_image(False), APP_NAME, menu=pystray.Menu(
         pystray.MenuItem(status_item, None, enabled=False),
         pystray.Menu.SEPARATOR,
+        pystray.MenuItem("Knobs", knobs_menu),
         pystray.MenuItem("Pause stats", toggle_pause, checked=lambda item: app.paused),
         pystray.MenuItem("Stop sounds", lambda icon, item: app.sounds.stop()),
         pystray.MenuItem("Open sounds folder", lambda icon, item: open_folder(app.sounds.folder)),

@@ -187,17 +187,31 @@ void hidKey(int key) {
     Serial.printf("hid: key %d -> %s%s\n", key + 1, k.label[0] ? k.label : "(no label)", to);
 }
 
-void hidKnobTurn(int k, int delta) {
+KnobTurnFn hidKnobDefaultTurn(int k) { return k == 0 ? KT_VOLUME : k == 1 ? KT_SCROLL : KT_ZOOM; }
+KnobPressFn hidKnobDefaultPress(int k) { return k == 0 ? KPF_MUTE : k == 1 ? KPF_MIDDLE : KPF_ZOOMRESET; }
+
+void hidKnobTurn(int k, int delta) { hidKnobAction(hidKnobDefaultTurn(k), delta); }
+void hidKnobPress(int k) {
+    hidKnobPressAction(hidKnobDefaultPress(k));
+    Serial.printf("hid: knob %d press\n", k + 1);
+}
+
+void hidKnobAction(KnobTurnFn fn, int delta) {
     if (delta == 0) return;
-    switch (k) {
-        case 0:   // PC volume, one step per click
+    switch (fn) {
+        case KT_TRACKS:   // one track per click: clockwise is next
+            for (int i = 0; i < abs(delta); i++) tapMedia(delta > 0 ? CONSUMER_CONTROL_SCAN_NEXT : CONSUMER_CONTROL_SCAN_PREVIOUS);
+            break;
+        case KT_PC:
+            break;
+        case KT_VOLUME:   // PC volume, one step per click
             for (int i = 0; i < abs(delta); i++) tapMedia(delta > 0 ? CONSUMER_CONTROL_VOLUME_INCREMENT : CONSUMER_CONTROL_VOLUME_DECREMENT);
             break;
-        case 1:   // scroll whatever is under the mouse; clockwise scrolls down
+        case KT_SCROLL:   // scroll whatever is under the mouse; clockwise scrolls down
             mouse.move(0, 0, (int8_t)constrain(-delta, -127, 127));
             bleWheel((int8_t)constrain(-delta, -127, 127));
             break;
-        case 2:   // zoom: Ctrl + wheel
+        case KT_ZOOM:   // zoom: Ctrl + wheel
             pressModifier(KEY_LEFT_CTRL);
             delay(4);
             mouse.move(0, 0, (int8_t)constrain(delta, -127, 127));
@@ -212,14 +226,17 @@ void hidKnobTurn(int k, int delta) {
     }
 }
 
-void hidKnobPress(int k) {
-    switch (k) {
-        case 0: tapMedia(CONSUMER_CONTROL_MUTE); break;
-        case 1:
+void hidKnobPressAction(KnobPressFn fn) {
+    switch (fn) {
+        case KPF_MUTE: tapMedia(CONSUMER_CONTROL_MUTE); break;
+        case KPF_PLAY: tapMedia(CONSUMER_CONTROL_PLAY_PAUSE); break;
+        case KPF_NONE:
+        case KPF_PC: break;
+        case KPF_MIDDLE:
             mouse.click(MOUSE_MIDDLE);
             bleClick(4);
             break;
-        case 2: {   // reset zoom: Ctrl+0
+        case KPF_ZOOMRESET: {   // reset zoom: Ctrl+0
             pressModifier(KEY_LEFT_CTRL);
             keyboard.press('0');
             delay(8);
@@ -228,7 +245,6 @@ void hidKnobPress(int k) {
             break;
         }
     }
-    Serial.printf("hid: knob %d press\n", k + 1);
 }
 
 void hidTestF13() {

@@ -30,8 +30,17 @@ void hidBegin();                       // also loads the saved key actions
 bool hidReady();                       // the PC has set the deck up as a keyboard
 KeyAction hidKeyAction(int key);       // key 0..13
 void hidKey(int key);                  // run that key's action
-void hidKnobTurn(int knob, int delta); // knobs 0..2 (Knob 4 drives the screen)
+void hidKnobTurn(int knob, int delta); // knobs 0..2 (Knob 4 drives the screen), their built-in jobs
 void hidKnobPress(int knob);
+
+// What a knob does, when the PC app sets it (companion/PROTOCOL.md, phase 4). KT_PC / KPF_PC:
+// the PC app handles it (app or mic volume); the deck only reports the turn or press.
+enum KnobTurnFn : uint8_t { KT_VOLUME, KT_SCROLL, KT_ZOOM, KT_TRACKS, KT_PC, KT_COUNT };
+enum KnobPressFn : uint8_t { KPF_MUTE, KPF_MIDDLE, KPF_ZOOMRESET, KPF_PLAY, KPF_NONE, KPF_PC };
+void hidKnobAction(KnobTurnFn fn, int delta);
+void hidKnobPressAction(KnobPressFn fn);
+KnobTurnFn hidKnobDefaultTurn(int knob);
+KnobPressFn hidKnobDefaultPress(int knob);
 const char *hidKnobName(int knob);
 const char *hidKnobIcon(int knob);
 

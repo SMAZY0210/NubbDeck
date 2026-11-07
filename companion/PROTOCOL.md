@@ -42,3 +42,12 @@ app sends stats every second, which keeps the link up.
 | `!sound <i>` | deck to PC | Sound `i` (0-11) was pressed: play it. A new sound stops the last one. |
 | `@sndplay <i> dur=<s>` | PC to deck | Playing, for this long. `err=nofile` when the sound has no file. |
 | `!soundstop` | deck to PC | Stop the sound playing. |
+
+## Phase 4: knobs
+
+| Line | Direction | Meaning |
+|---|---|---|
+| `@knobs t=pc,scroll,zoom p=pc,middle,zoomreset \| PC volume \| Scroll \| Zoom` | PC to deck | Knobs 1-3: what turning (`vol`, `scroll`, `zoom`, `tracks`, `pc`) and pressing (`mute`, `middle`, `zoomreset`, `play`, `none`, `pc`) do, and their names. The deck does everything except `pc` itself, as keyboard and mouse input, so those work without the app. When the app isn't connected the knobs go back to volume, scroll and zoom. |
+| `!knob <k> <delta>` | deck to PC | A `pc` knob (0-2) turned by `delta` clicks. |
+| `!knobpress <k>` | deck to PC | A `pc` knob was pressed (mute). |
+| `@lvl <k> <pct> mute=0\|1 \| <name>` | PC to deck | The level after a turn or press, for the deck's readout. `pct` is `-1` when there's nothing to control; the name then says why ("Discord isn't playing sound"). |

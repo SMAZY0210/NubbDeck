@@ -279,6 +279,12 @@ struct Stats {
 static Stats stats;
 static uint32_t pcLastMs = 0;   // when the last line from the PC app arrived (0 = never)
 
+// Knobs 1-3 as the PC app set them; the built-in jobs when it isn't connected
+static KnobTurnFn pcKnobTurn[3] = {KT_VOLUME, KT_SCROLL, KT_ZOOM};
+static KnobPressFn pcKnobPress[3] = {KPF_MUTE, KPF_MIDDLE, KPF_ZOOMRESET};
+static char pcKnobLabel[3][24] = {"", "", ""};
+static bool pcKnobsSet = false;
+
 // Now playing on the PC (companion/PROTOCOL.md, phase 2)
 struct Music {
     bool known = false, playing = false;
@@ -2401,9 +2407,24 @@ static void showPageSwitcher() {
 
 // Brief readout while Knobs 1-3 turn. The PC doesn't report its volume back over a plain
 // USB keyboard, so this shows what was sent rather than a level.
+static bool pcKnobs() { return pcConnected() && pcKnobsSet; }
+static KnobTurnFn knobTurnFn(int k) { return pcKnobs() ? pcKnobTurn[k] : hidKnobDefaultTurn(k); }
+static KnobPressFn knobPressFn(int k) { return pcKnobs() ? pcKnobPress[k] : hidKnobDefaultPress(k); }
+static const char *knobLabel(int k) { return pcKnobs() && pcKnobLabel[k][0] ? pcKnobLabel[k] : hidKnobName(k); }
+static const char *knobIconFor(int k) {
+    switch (knobTurnFn(k)) {
+        case KT_VOLUME: case KT_PC: return LV_SYMBOL_VOLUME_MAX;
+        case KT_SCROLL: return LV_SYMBOL_DOWN;
+        case KT_ZOOM: return LV_SYMBOL_PLUS;
+        default: return LV_SYMBOL_NEXT;
+    }
+}
+
 static void showKnobReadout(int k, int delta) {
-    static const char *ACTION[3][2] = {{"Down", "Up"}, {"Up", "Down"}, {"Out", "In"}};
-    const char *act = ACTION[k][delta > 0 ? 1 : 0];
+    static const char *ACTION[4][2] = {{"Down", "Up"}, {"Up", "Down"}, {"Out", "In"}, {"Previous", "Next"}};
+    KnobTurnFn fn = knobTurnFn(k);
+    if (fn >= KT_PC) return;   // the PC's answer (a level) shows instead
+    const char *act = ACTION[fn][delta > 0 ? 1 : 0];
     if (overlay && overlayKnob == k && wKnobAction) {   // still turning: keep the robot, change the word
         lv_label_set_text(wKnobAction, act);
         overlayUntil = millis() + HUD_MS;
@@ -2415,10 +2436,47 @@ static void showKnobReadout(int k, int delta) {
     // The robot glances over at the knobs while one turns
     overlayRobot = robotCreate(overlay, RB_GLANCE, 6, 26, 0.25f, th.accent, th.surface, 0);
     overlayKnob = k;
-    lv_obj_t *nm = text(overlay, F14, th.muted, LV_ALIGN_TOP_LEFT, 140, 24, hidKnobName(k));
+    lv_obj_t *nm = text(overlay, F14, th.muted, LV_ALIGN_TOP_LEFT, 140, 24, knobLabel(k));
     lv_obj_update_layout(nm);
-    text(overlay, F14, th.muted, LV_ALIGN_TOP_LEFT, 140 + lv_obj_get_width(nm) + 8, 24, hidKnobIcon(k));
+    text(overlay, F14, th.muted, LV_ALIGN_TOP_LEFT, 140 + lv_obj_get_width(nm) + 8, 24, knobIconFor(k));
     wKnobAction = text(overlay, F28, th.ink, LV_ALIGN_TOP_LEFT, 140, 46, act);
+    overlayUntil = millis() + HUD_MS;
+}
+
+// A knob the PC handles: "Knob 2: Discord", its level and a bar (pct < 0: name says why not)
+static lv_obj_t *wKnobLevel, *wKnobLevelBar, *wKnobLevelName;
+static void showKnobLevel(int k, int pct, bool muted, const char *name) {
+    const ThemeColors &th = theme();
+    char head[40];
+    snprintf(head, sizeof(head), "Knob %d: %s", k + 1, name);
+    if (!(overlay && overlayKnob == 100 + k && wKnobLevel)) {
+        closeOverlay();
+        overlay = card(lv_layer_top(), 92, 104, 296, 112, true);
+        overlayRobot = robotCreate(overlay, RB_GLANCE, 6, 26, 0.25f, th.accent, th.surface, 0);
+        overlayKnob = 100 + k;
+        wKnobLevelName = text(overlay, F14, th.muted, LV_ALIGN_TOP_LEFT, 140, 18, "");
+        lv_label_set_long_mode(wKnobLevelName, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(wKnobLevelName, 146);
+        wKnobLevel = text(overlay, F28, th.ink, LV_ALIGN_TOP_LEFT, 140, 38, "");
+        wKnobLevelBar = bar(overlay, 140, 84, 140, 6, 0, col(th.accent));
+    }
+    if (pct < 0) {
+        lv_label_set_text(wKnobLevelName, "");
+        lv_label_set_text(wKnobLevel, "");
+        lv_obj_t *why = text(overlay, F14, th.ink, LV_ALIGN_TOP_LEFT, 140, 36, name);
+        lv_label_set_long_mode(why, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(why, 146);
+        lv_obj_add_flag(wKnobLevelBar, LV_OBJ_FLAG_HIDDEN);
+        wKnobLevel = nullptr;   // build afresh next time
+    } else {
+        lv_label_set_text(wKnobLevelName, head);
+        if (muted) lv_label_set_text_fmt(wKnobLevel, "%d%%  muted", pct);
+        else lv_label_set_text_fmt(wKnobLevel, "%d%%", pct);
+        lv_obj_set_style_text_color(wKnobLevel, col(muted ? th.muted : th.ink), 0);
+        lv_obj_clear_flag(wKnobLevelBar, LV_OBJ_FLAG_HIDDEN);
+        lv_bar_set_value(wKnobLevelBar, pct, LV_ANIM_OFF);
+        lv_obj_set_style_bg_color(wKnobLevelBar, col(muted ? th.muted : th.accent), LV_PART_INDICATOR);
+    }
     overlayUntil = millis() + HUD_MS;
 }
 
@@ -2427,8 +2485,12 @@ static void knobCard(lv_obj_t *parent, int k, bool held) {
     int x = 320 + (k % 2) * 80, y = 32 + (k / 2) * 80;
     lv_obj_t *c = box(parent, x, y, 72, 72, held ? th.accent : th.surface);
     if (k < 3) {
-        text(c, F20, th.ink, LV_ALIGN_TOP_MID, 0, 12, hidKnobIcon(k));
-        text(c, F14, th.muted, LV_ALIGN_BOTTOM_MID, 0, -10, hidKnobName(k));
+        text(c, F20, th.ink, LV_ALIGN_TOP_MID, 0, 12, knobIconFor(k));
+        lv_obj_t *kl = text(c, F14, th.muted, LV_ALIGN_BOTTOM_MID, 0, -10, knobLabel(k));
+        lv_label_set_long_mode(kl, LV_LABEL_LONG_DOT);
+        lv_obj_set_width(kl, 66);
+        lv_obj_set_style_text_align(kl, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_align(kl, LV_ALIGN_BOTTOM_MID, 0, -10);
     } else {
         text(c, F28, held ? th.bg : th.ink, LV_ALIGN_CENTER, 0, 0, LV_SYMBOL_LIST);
     }
@@ -3122,7 +3184,9 @@ static void handleEvent(const InputEvent &e) {
                     clicks = 0;
                 }
             } else {
-                hidKnobTurn(e.index, e.delta);
+                KnobTurnFn fn = knobTurnFn(e.index);
+                if (fn == KT_PC) Serial.printf("!knob %d %d\n", e.index, e.delta);   // the PC answers with the level
+                else hidKnobAction(fn, e.delta);
                 if (!locked && !controlsUp && !timerAlert) showKnobReadout(e.index, e.delta);
             }
             break;
@@ -3139,7 +3203,8 @@ static void handleEvent(const InputEvent &e) {
         case INPUT_KNOB_PRESS:
             Serial.printf("input: knob %d press\n", e.index + 1);
             if (e.index == KNOB_MAIN) mainPress();
-            else hidKnobPress(e.index);
+            else if (knobPressFn(e.index) == KPF_PC) Serial.printf("!knobpress %d\n", e.index);
+            else hidKnobPressAction(knobPressFn(e.index));
             break;
         case INPUT_KNOB_HOLD:
             Serial.printf("input: knob %d hold\n", e.index + 1);
@@ -3314,6 +3379,44 @@ static void handlePcLine(char *line) {
             coverAskedAt = millis();
         }
         coverInId[0] = 0;
+    } else if (!strcmp(cmd, "knobs")) {
+        // "knobs t=pc,scroll,zoom p=pc,middle,zoomreset | PC volume | Scroll | Zoom"
+        static const char *TURN[] = {"vol", "scroll", "zoom", "tracks", "pc"};
+        static const char *PRESS[] = {"mute", "middle", "zoomreset", "play", "none", "pc"};
+        for (char *kv = strtok_r(nullptr, " ", &save); kv; kv = strtok_r(nullptr, " ", &save)) {
+            bool isTurn = !strncmp(kv, "t=", 2), isPress = !strncmp(kv, "p=", 2);
+            if (!isTurn && !isPress) continue;
+            char *ls = nullptr;
+            int k = 0;
+            for (char *v = strtok_r(kv + 2, ",", &ls); v && k < 3; v = strtok_r(nullptr, ",", &ls), k++) {
+                if (isTurn) {
+                    for (int i = 0; i < 5; i++) if (!strcmp(v, TURN[i])) pcKnobTurn[k] = (KnobTurnFn)i;
+                } else {
+                    for (int i = 0; i < 6; i++) if (!strcmp(v, PRESS[i])) pcKnobPress[k] = (KnobPressFn)i;
+                }
+            }
+        }
+        char *rest = text;
+        for (int k = 0; k < 3; k++) {
+            pcKnobLabel[k][0] = 0;
+            if (!rest) continue;
+            char *bar = strchr(rest, '|');
+            if (bar) *bar = 0;
+            char *f = rest;
+            while (*f == ' ') f++;
+            for (char *e = f + strlen(f); e > f && e[-1] == ' '; ) *--e = 0;
+            strlcpy(pcKnobLabel[k], f, sizeof(pcKnobLabel[k]));
+            rest = bar ? bar + 1 : nullptr;
+        }
+        pcKnobsSet = true;
+        Serial.printf("pc: knobs %s / %s / %s\n", pcKnobLabel[0], pcKnobLabel[1], pcKnobLabel[2]);
+    } else if (!strcmp(cmd, "lvl")) {
+        // "lvl <k> <pct> mute=0|1 | <name>": a PC-handled knob's level after a turn or press
+        char *ks = strtok_r(nullptr, " ", &save), *ps = strtok_r(nullptr, " ", &save), *ms = strtok_r(nullptr, " ", &save);
+        int k = ks ? atoi(ks) : -1;
+        if (k >= 0 && k < 3 && ps && !locked && !controlsUp && !timerAlert) {
+            showKnobLevel(k, atoi(ps), ms && !strcmp(ms, "mute=1"), text ? text : "");
+        }
     } else if (!strcmp(cmd, "snd")) {
         // "snd d=3.0,2.1,... | Airhorn | Laugh | ...": the PC's 12 sounds (length 0 = no file)
         char *kv = strtok_r(nullptr, " ", &save);
