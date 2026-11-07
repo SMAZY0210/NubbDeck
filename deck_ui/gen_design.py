@@ -880,6 +880,63 @@ monitor_notemp = (fs_gauge_note(8, "CPU", 38, OK, "--", MUTED) + fsgauge(166, "G
                                            f'{t("CPU temperature is off", 20)}{t("On the PC: StreamdeckV2 app, Stats, Allow CPU temperature.", 14, MUTED, "white-space: normal")}'
                                            f'{t("GPU: NVIDIA GeForce RTX 4070", 14, MUTED)}</div>'))
 
+
+# ---- Touch: swipe between pages, tap what you'd highlight and press ----
+def finger(x, y):
+    """Where a fingertip touches: a soft white dot."""
+    return (f'<div aria-hidden="true" style="position: absolute; left: {x-20}px; top: {y-20}px; width: 40px; height: 40px; border-radius: 20px; '
+            f'background: rgba(255,255,255,.22); border: 2px solid rgba(255,255,255,.75); box-sizing: border-box"></div>')
+
+def swipe_trail(x0, x1, y):
+    """A swipe from x0 to x1: a fading line ending in the fingertip."""
+    a, b = min(x0, x1), max(x0, x1)
+    grad = "to left" if x1 < x0 else "to right"
+    return (f'<div aria-hidden="true" style="position: absolute; left: {a}px; top: {y-3}px; width: {b-a}px; height: 6px; border-radius: 3px; '
+            f'background: linear-gradient({grad}, rgba(255,255,255,.6), rgba(255,255,255,0))"></div>' + finger(x1, y))
+
+def drag_trail(x, y0, y1):
+    a, b = min(y0, y1), max(y0, y1)
+    grad = "to top" if y1 < y0 else "to bottom"
+    return (f'<div aria-hidden="true" style="position: absolute; left: {x-3}px; top: {a}px; width: 6px; height: {b-a}px; border-radius: 3px; '
+            f'background: linear-gradient({grad}, rgba(255,255,255,.6), rgba(255,255,255,0))"></div>' + finger(x, y1))
+
+def back_chip(x, y, label="Back"):
+    """The Back button touch adds wherever 'Hold Knob 4 to go back' was."""
+    return (f'<button type="button" style="position: absolute; left: {x}px; top: {y}px; height: 32px; padding: 0 14px 0 8px; border: 1px solid {LINE}; border-radius: 16px; '
+            f'background: {BG}; color: {INK}; font: inherit; display: flex; align-items: center; gap: 4px">'
+            f'<span style="display:block; transform: scaleX(-1)">{icon("chevron", 20, INK)}</span>{t(label, 14)}</button>')
+
+def slid(body, dx):
+    """A whole page shifted sideways, as it is mid-slide."""
+    return f'<div style="position: absolute; left: {dx}px; top: 0; width: 480px; height: 320px; background: {BG}">{body}</div>'
+
+# 1. Swipe left on Home: Monitor slides in from the right; the page dots follow
+touch_swipe = slid(home, -190) + slid(monitor, 290) + f'<div style="position: absolute; left: 289px; top: 0; width: 1px; height: 320px; background: {LINE}"></div>' + swipe_trail(420, 250, 250)
+
+# 2. Tap a card: same as highlighting it and pressing Knob 4 (the GPU opens)
+touch_tap = monitor_board("gpu") + finger(240, 84)
+
+# 3. In a detail view, Back replaces the "hold Knob 4" hint; swiping right also goes back
+touch_back = monitor_focus.replace(t(HINT,14,MUTED,"white-space: normal; text-align: center; width: 192px"), "") + back_chip(74, 268) + finger(110, 284)
+
+# 4. Lists: drag up or down to scroll, tap a row to pick it; Back sits in the status bar
+def back_status(title):
+    return (f'<div style="position: absolute; left: 8px; top: 0; width: 464px; height: 32px; display: flex; align-items: center; gap: 8px">'
+            f'<button type="button" aria-label="Back" style="height: 28px; width: 36px; padding: 0; border: 1px solid {LINE}; border-radius: 14px; background: {BG}; display: flex; align-items: center; justify-content: center">'
+            f'<span style="display:block; transform: scaleX(-1)">{icon("chevron", 18, INK)}</span></button>{t(title, 20)}<div style="flex: 1"></div>{t("2:32 PM", 14, MUTED)}{battery(78, INK)}{t("78%", 14)}</div>')
+touch_list = back_status("Theme") + f'<div style="position: absolute; left: 8px; top: 36px; width: 464px; display: flex; flex-direction: column; gap: 4px">{theme_rows}</div>' + drag_trail(400, 270, 150)
+
+# 5. Timer: tap a control to use it straight away
+touch_timer = status("Timer", 3) + timer_card("Focus", TOMATO, "25:00", 0, "Ready", "Then a 5 min break", 0, 0) + timer_controls(FOCUS_CTRL(False), hl=0) + finger(66, 262)
+
+files_touch = {
+ "TouchSwipe.dc.html": ("Swipe left or right: the next page slides in", touch_swipe),
+ "TouchTap.dc.html": ("Tap a card: it opens, as with Knob 4", touch_tap),
+ "TouchBack.dc.html": ("Detail view: tap Back (or swipe right)", touch_back),
+ "TouchList.dc.html": ("Lists: drag to scroll, tap a row to pick", touch_list),
+ "TouchTimer.dc.html": ("Timer: tap a control to use it", touch_timer),
+}
+
 files = {
  "Main.dc.html": ("Device layout", 1046, 693, device),
  "Style.dc.html": ("Style and layout", 1240, 480, style),
@@ -966,6 +1023,8 @@ files = {
  "PcOffline.dc.html": ("PC not connected", 480, 320, offline),
  "LowBattery.dc.html": ("Low battery", 480, 320, lowb),
 }
+for fn, (ti, body) in files_touch.items():
+    files[fn] = (ti, 480, 320, body)
 os.makedirs(OUT, exist_ok=True)
 for fn, (ti, w, h, body) in files.items():
     with open(os.path.join(OUT, fn), "w", encoding="utf-8", newline="\n") as fh:
@@ -1011,8 +1070,10 @@ for y, names in ((10780, ["LockTwo", "LockTwoStacked", "LockTwoNextDay", "LockTw
                  (12180, ["SoundsMusic", "LockMusic", "HomeMusicPill", "HomeProfile", "ProfileToast", "MonitorNoTemp", "ReactKnobApp"])):
     for i, fn in enumerate(names):
         boards[fn + ".dc.html"] = dict(x=i * 560, y=y, w=480, h=320, title=files[fn + ".dc.html"][0])
+for i, fn in enumerate(files_touch):
+    boards[fn] = dict(x=i * 560, y=12880, w=480, h=320, title=files[fn][0])
 canvas = {"v": 3, "createdOnFiles": {"v": 1, "at": "2026-11-06T00:00:00Z"}, "title": "StreamdeckV2 UI Design", "launch": {"view": "canvas"}, "pages": [], "boards": boards, "order": list(boards),
- "notes": {"pages": {"x": 0, "y": 800, "text": "Lock screen and pages", "kind": "title1", "maxW": 2720}, "states": {"x": 0, "y": 1500, "text": "Shown only when needed", "kind": "title1", "maxW": 3280}, "highlight": {"x": 0, "y": 2200, "text": "Knob 4 highlighter and focus", "kind": "title1", "maxW": 3280}, "themes": {"x": 0, "y": 2900, "text": "Themes", "kind": "title1", "maxW": 3280}, "weather": {"x": 0, "y": 4040, "text": "Weather, region and Wi-Fi", "kind": "title1", "maxW": 4870}, "timer": {"x": 0, "y": 5240, "text": "Timer (Pomodoro)", "kind": "title1", "maxW": 3840}, "robot": {"x": 0, "y": 5940, "text": "Robot face", "kind": "title1", "maxW": 2160}, "sleep": {"x": 0, "y": 6640, "text": "Night sleep", "kind": "title1", "maxW": 3280}, "forecast": {"x": 0, "y": 7340, "text": "Forecast (Home, press Knob 4 twice; press once or hold to go back)", "kind": "title1", "maxW": 2160}, "reactions": {"x": 0, "y": 8040, "text": "Robot reactions", "kind": "title1", "maxW": 2160}, "timers": {"x": 0, "y": 8740, "text": "More timers (press the timer's title to pick one)", "kind": "title1", "maxW": 3840}, "calendar": {"x": 0, "y": 9440, "text": "Calendar (replaces the usage cards once linked)", "kind": "title1", "maxW": 3190}, "lockclocks": {"x": 0, "y": 10540, "text": "Two clocks on the lock screen (optional: Settings, Lock screen clocks)", "kind": "title1", "maxW": 3840}, "worldmany": {"x": 0, "y": 11240, "text": "World clocks: choose how many, scroll with Knob 4", "kind": "title1", "maxW": 2160}, "companion": {"x": 0, "y": 11940, "text": "With the PC companion app: music, keys per app, real stats", "kind": "title1", "maxW": 3840}}, "designSystems": []}
+ "notes": {"pages": {"x": 0, "y": 800, "text": "Lock screen and pages", "kind": "title1", "maxW": 2720}, "states": {"x": 0, "y": 1500, "text": "Shown only when needed", "kind": "title1", "maxW": 3280}, "highlight": {"x": 0, "y": 2200, "text": "Knob 4 highlighter and focus", "kind": "title1", "maxW": 3280}, "themes": {"x": 0, "y": 2900, "text": "Themes", "kind": "title1", "maxW": 3280}, "weather": {"x": 0, "y": 4040, "text": "Weather, region and Wi-Fi", "kind": "title1", "maxW": 4870}, "timer": {"x": 0, "y": 5240, "text": "Timer (Pomodoro)", "kind": "title1", "maxW": 3840}, "robot": {"x": 0, "y": 5940, "text": "Robot face", "kind": "title1", "maxW": 2160}, "sleep": {"x": 0, "y": 6640, "text": "Night sleep", "kind": "title1", "maxW": 3280}, "forecast": {"x": 0, "y": 7340, "text": "Forecast (Home, press Knob 4 twice; press once or hold to go back)", "kind": "title1", "maxW": 2160}, "reactions": {"x": 0, "y": 8040, "text": "Robot reactions", "kind": "title1", "maxW": 2160}, "timers": {"x": 0, "y": 8740, "text": "More timers (press the timer's title to pick one)", "kind": "title1", "maxW": 3840}, "calendar": {"x": 0, "y": 9440, "text": "Calendar (replaces the usage cards once linked)", "kind": "title1", "maxW": 3190}, "lockclocks": {"x": 0, "y": 10540, "text": "Two clocks on the lock screen (optional: Settings, Lock screen clocks)", "kind": "title1", "maxW": 3840}, "worldmany": {"x": 0, "y": 11240, "text": "World clocks: choose how many, scroll with Knob 4", "kind": "title1", "maxW": 2160}, "companion": {"x": 0, "y": 11940, "text": "With the PC companion app: music, keys per app, real stats", "kind": "title1", "maxW": 3840}, "touch": {"x": 0, "y": 12640, "text": "Touch: swipe between pages, tap anything Knob 4 can highlight", "kind": "title1", "maxW": 2720}}, "designSystems": []}
 with open(os.path.join(OUT, "canvas.json"), "w", encoding="utf-8", newline="\n") as fh:
     json.dump(canvas, fh, indent=1)
 print("wrote", len(files) + 1, "files")

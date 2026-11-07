@@ -81,17 +81,6 @@ static void flushCb(lv_display_t *disp, const lv_area_t *area, uint8_t *px) {
     lv_display_flush_ready(disp);
 }
 
-static void touchReadCb(lv_indev_t *, lv_indev_data_t *data) {
-    int16_t x, y;
-    if (touchReadPoint(x, y)) {
-        data->point.x = x;
-        data->point.y = y;
-        data->state = LV_INDEV_STATE_PRESSED;
-    } else {
-        data->state = LV_INDEV_STATE_RELEASED;
-    }
-}
-
 static uint32_t tickCb() { return millis(); }
 
 // Waits up to 10 s for a first touch so a dead panel never blocks start-up.
@@ -216,10 +205,8 @@ static void touchBegin() {
     } else {
         touchCalibrate();
     }
-    if (!touchOk) return;
-    lv_indev_t *indev = lv_indev_create();
-    lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
-    lv_indev_set_read_cb(indev, touchReadCb);
+    // No LVGL pointer device: the UI reads touchReadPoint() itself (app.cpp, touchLoop) and turns
+    // swipes and taps into page and Knob 4 actions, so LVGL doesn't scroll or click objects too.
 #endif
 }
 

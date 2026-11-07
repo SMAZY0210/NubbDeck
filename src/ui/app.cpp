@@ -401,6 +401,33 @@ static void setFitted(lv_obj_t *l, int w, std::initializer_list<const char *> te
     lv_label_set_text(l, pick ? pick : "");
 }
 
+// Items the highlighter moves between on Monitor
+enum { MON_CPU, MON_GPU, MON_RAM, MON_NET, MON_CHART, MON_COUNT };
+
+// ---- Touch targets: what a tap on each part of the screen does. Built with the screen and
+// cleared with it, so they always match what's drawn. ----
+enum TouchKind : uint8_t {
+    TT_SEL,        // highlight item idx and press Knob 4 (Monitor cards, Settings rows, Timer controls)
+    TT_LIST,       // pick row idx of the open list
+    TT_SOUND,      // play sound idx
+    TT_PRESS,      // press Knob 4
+    TT_BACK,       // hold Knob 4 (back)
+    TT_HOME_STAT,  // Home's usage card idx: open it on Monitor
+    TT_FORECAST,   // Home's weather: open the forecast
+};
+struct TouchTarget { lv_obj_t *obj; int16_t x, y, w, h; TouchKind kind; int16_t idx; };
+static const int TOUCH_TARGETS_MAX = 40;
+static TouchTarget touchTargets[TOUCH_TARGETS_MAX];
+static int touchTargetCount = 0;
+static int touchFirst = -1;   // first row a finger scrolled a list to (-1: follow the highlight)
+
+static void tapTarget(lv_obj_t *o, TouchKind k, int idx = 0) {
+    if (o && touchTargetCount < TOUCH_TARGETS_MAX) touchTargets[touchTargetCount++] = {o, 0, 0, 0, 0, k, (int16_t)idx};
+}
+static void tapArea(int x, int y, int w, int h, TouchKind k, int idx = 0) {
+    if (touchTargetCount < TOUCH_TARGETS_MAX) touchTargets[touchTargetCount++] = {nullptr, (int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h, k, (int16_t)idx};
+}
+
 static lv_obj_t *bar(lv_obj_t *parent, int x, int y, int w, int h, int value, lv_color_t color) {
     lv_obj_t *b = lv_bar_create(parent);
     lv_obj_remove_style_all(b);
@@ -566,6 +593,7 @@ static void batteryText(char *buf, size_t n) {
 // ---- Building pages ----
 
 static void clearRefs() {
+    touchTargetCount = 0;
     wClock = wClockAmPm = wDate = wStatusClock = wStatusWifi = wBattery = nullptr;
     wCpuVal = wGpuVal = wRamVal = wCpuSub = wGpuSub = wRamBar = wCpuBar = wGpuBar = nullptr;
     wCpuArc = wGpuArc = wNetDown = wNetUp = wRamText = nullptr;
@@ -603,9 +631,19 @@ static void timerPill(lv_obj_t *parent, const lv_font_t *font, int h) {
 // sub: a muted word after the title. dots/activeDot: draw these dots instead of the page dots.
 static void statusBar(const char *title, bool showClock, const char *sub = nullptr, int dots = 0, int activeDot = 0) {
     const ThemeColors &th = theme();
-    lv_obj_t *t = text(scr, F20, th.ink, LV_ALIGN_TOP_LEFT, 8, 6, title);
+    // Lists and the other screens a Knob 4 hold leaves get a Back button for touch, before the title
+    int tx = 8;
+    if (touchActive() && !locked && (mode == MODE_LIST || mode == MODE_WIFI || mode == MODE_KEYS || mode == MODE_PAIR || mode == MODE_FOCUS)) {
+        lv_obj_t *b = box(scr, 8, 3, 38, 28, th.bg, 14);
+        lv_obj_set_style_border_color(b, col(th.line), 0);
+        lv_obj_set_style_border_width(b, 1, 0);
+        text(b, F14, th.ink, LV_ALIGN_CENTER, 0, 0, LV_SYMBOL_LEFT);
+        tapArea(0, 0, 60, 36, TT_BACK);
+        tx = 54;
+    }
+    lv_obj_t *t = text(scr, F20, th.ink, LV_ALIGN_TOP_LEFT, tx, 6, title);
     lv_obj_update_layout(t);
-    int x = 8 + lv_obj_get_width(t) + 12;
+    int x = tx + lv_obj_get_width(t) + 12;
     if (sub) {
         lv_obj_t *st = text(scr, F14, th.muted, LV_ALIGN_TOP_LEFT, x - 4, 10, sub);
         lv_obj_update_layout(st);
@@ -637,7 +675,7 @@ static void statusBar(const char *title, bool showClock, const char *sub = nullp
 
 // Home's usage card: label and temperature, then the chip's name (RAM: the amount in use), then
 // the percentage, and for the GPU a VRAM line
-static void statCard(int x, const char *name, lv_obj_t *&val, lv_obj_t *&sub, lv_obj_t *&b, lv_obj_t *&chip, lv_obj_t **extra) {
+static lv_obj_t *statCard(int x, const char *name, lv_obj_t *&val, lv_obj_t *&sub, lv_obj_t *&b, lv_obj_t *&chip, lv_obj_t **extra) {
     const ThemeColors &th = theme();
     lv_obj_t *c = card(scr, x, 184, 149, 128);
     text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 8, name);
@@ -652,6 +690,7 @@ static void statCard(int x, const char *name, lv_obj_t *&val, lv_obj_t *&sub, lv
         lv_obj_set_width(*extra, 129);
     }
     b = bar(c, 10, 114, 129, 6, 0, col(th.ok));
+    return c;
 }
 
 // The right-hand weather block on Home
@@ -801,14 +840,15 @@ static void buildHome() {
     wClockAmPm = text(scr, F28, th.muted, LV_ALIGN_TOP_LEFT, 12, 100, "");
     wDate = text(scr, F20, th.muted, LV_ALIGN_TOP_LEFT, 14, 146, "");
     homeWeather();
+    tapArea(300, 36, 180, 130, TT_FORECAST);
     if (calLinked()) {   // the calendar takes the usage cards' place (they're on Monitor too)
         calCard();
         return;
     }
     lv_obj_t *noTemp;
-    statCard(8, "CPU", wCpuVal, wCpuSub, wCpuBar, wCpuName, nullptr);
-    statCard(165, "GPU", wGpuVal, wGpuSub, wGpuBar, wGpuName, &wGpuVram);
-    statCard(323, "RAM", wRamVal, noTemp, wRamBar, wRamText, nullptr);
+    tapTarget(statCard(8, "CPU", wCpuVal, wCpuSub, wCpuBar, wCpuName, nullptr), TT_HOME_STAT, MON_CPU);
+    tapTarget(statCard(165, "GPU", wGpuVal, wGpuSub, wGpuBar, wGpuName, &wGpuVram), TT_HOME_STAT, MON_GPU);
+    tapTarget(statCard(323, "RAM", wRamVal, noTemp, wRamBar, wRamText, nullptr), TT_HOME_STAT, MON_RAM);
 }
 
 // ---- Forecast (Home, two quick Knob 4 presses) ----
@@ -837,6 +877,7 @@ static lv_obj_t *fcChip(int x, int icon, const char *label, const char *value, u
 }
 
 static void buildForecast() {
+    tapArea(0, 0, SCREEN_W, SCREEN_H, TT_PRESS);   // a tap goes back to Home, like a press
     const ThemeColors &th = theme();
     statusBar("Forecast", true, city().name, 2, forecastDays ? 1 : 0);
     WeatherData w = weatherGet();
@@ -934,7 +975,7 @@ static void buildForecast() {
     lv_obj_set_width(an, 100);
 }
 
-static void gaugeCard(int x, const char *name, bool hl, lv_obj_t *&a, lv_obj_t *&val, lv_obj_t *&sub, lv_obj_t *&extra) {
+static lv_obj_t *gaugeCard(int x, const char *name, bool hl, lv_obj_t *&a, lv_obj_t *&val, lv_obj_t *&sub, lv_obj_t *&extra) {
     const ThemeColors &th = theme();
     lv_obj_t *c = card(scr, x, 8, 150, 152, hl);
     a = arc(c, 23, 4, 104, 9, 0, col(th.ok));
@@ -944,6 +985,7 @@ static void gaugeCard(int x, const char *name, bool hl, lv_obj_t *&a, lv_obj_t *
     extra = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 12, 124, "");   // CPU clock, GPU VRAM
     oneLine(extra);
     lv_obj_set_width(extra, 126);
+    return c;
 }
 
 static void makeChart(lv_obj_t *parent, int x, int y, int w, int h, bool cpu, bool gpu) {
@@ -971,28 +1013,28 @@ static void makeChart(lv_obj_t *parent, int x, int y, int w, int h, bool cpu, bo
     }
 }
 
-// Items the highlighter moves between on Monitor
-enum { MON_CPU, MON_GPU, MON_RAM, MON_NET, MON_CHART, MON_COUNT };
-
 static void buildMonitor() {
     const ThemeColors &th = theme();
     bool hl = mode == MODE_HIGHLIGHT;
-    gaugeCard(8, "CPU", hl && sel == MON_CPU, wCpuArc, wCpuVal, wCpuSub, wCpuExtra);
-    gaugeCard(166, "GPU", hl && sel == MON_GPU, wGpuArc, wGpuVal, wGpuSub, wGpuExtra);
+    tapTarget(gaugeCard(8, "CPU", hl && sel == MON_CPU, wCpuArc, wCpuVal, wCpuSub, wCpuExtra), TT_SEL, MON_CPU);
+    tapTarget(gaugeCard(166, "GPU", hl && sel == MON_GPU, wGpuArc, wGpuVal, wGpuSub, wGpuExtra), TT_SEL, MON_GPU);
 
     lv_obj_t *r = card(scr, 324, 8, 148, 72, hl && sel == MON_RAM);
+    tapTarget(r, TT_SEL, MON_RAM);
     text(r, F14, th.muted, LV_ALIGN_TOP_LEFT, 8, 6, "RAM");
     wRamVal = text(r, F14, th.ok, LV_ALIGN_TOP_RIGHT, -8, 6, "");
     wRamText = text(r, F20, th.ink, LV_ALIGN_TOP_LEFT, 8, 26, "");
     wRamBar = bar(r, 8, 56, 132, 6, 0, col(th.ok));
 
     lv_obj_t *n = card(scr, 324, 88, 148, 72, hl && sel == MON_NET);
+    tapTarget(n, TT_SEL, MON_NET);
     text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 8, 14, "Down");
     wNetDown = text(n, F14, th.ink, LV_ALIGN_TOP_RIGHT, -8, 14, "");
     text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 8, 40, "Up");
     wNetUp = text(n, F14, th.ink, LV_ALIGN_TOP_RIGHT, -8, 40, "");
 
     lv_obj_t *c = card(scr, 8, 168, 464, 144, hl && sel == MON_CHART);
+    tapTarget(c, TT_SEL, MON_CHART);
     text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 8, 8, "Last 60 s");
     // Legend: the chips' short names, packed from the right in refreshValues
     wLegendCpuBox = box(c, 0, 15, 12, 3, th.accent, 0);
@@ -1006,6 +1048,21 @@ static void statLine(lv_obj_t *parent, int y, const char *name, lv_obj_t *&val) 
     const ThemeColors &th = theme();
     text(parent, F14, th.muted, LV_ALIGN_TOP_LEFT, 228, y + 4, name);
     val = text(parent, F20, th.ink, LV_ALIGN_TOP_RIGHT, -12, y, "");
+}
+
+// "Hold Knob 4 to go back", or with touch a Back button in its place
+static void backHint(lv_obj_t *c, int x, int y) {
+    const ThemeColors &th = theme();
+    if (!touchActive()) {
+        text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, x, y, "Hold Knob 4 to go back");
+        return;
+    }
+    lv_obj_t *b = box(c, 0, 0, 92, 32, th.bg, 16);
+    lv_obj_set_style_border_color(b, col(th.line), 0);
+    lv_obj_set_style_border_width(b, 1, 0);
+    lv_obj_align(b, LV_ALIGN_BOTTOM_LEFT, x - 2, y + 6);
+    text(b, F14, th.ink, LV_ALIGN_CENTER, 0, 0, LV_SYMBOL_LEFT "  Back");
+    tapTarget(b, TT_BACK);
 }
 
 static void buildMonitorFocus() {
@@ -1023,7 +1080,7 @@ static void buildMonitorFocus() {
         lv_obj_set_width(nm, 192);
         lv_obj_set_style_text_align(nm, LV_TEXT_ALIGN_CENTER, 0);
         oneLine(nm);
-        text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 12, -10, "Hold Knob 4 to go back");
+        backHint(c, 12, -10);
         const char *fullName = isCpu ? stats.cpuName : stats.gpuName;
         // The full name, else shorter forms of it: "AMD Ryzen 7 7700, 8 cores", "AMD Ryzen 7 7700",
         // "Ryzen 7 7700"
@@ -1069,14 +1126,14 @@ static void buildMonitorFocus() {
         text(c, F40, th.muted, LV_ALIGN_TOP_LEFT, 150, 96, "%");
         wRamText = text(c, F28, th.ink, LV_ALIGN_TOP_RIGHT, -16, 100, "");
         wRamBar = bar(c, 16, 196, 426, 12, 0, col(th.ok));
-        text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 16, -10, "Hold Knob 4 to go back");
+        backHint(c, 16, -10);
     } else if (sel == MON_NET) {
         text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, 16, 14, "Network");
         text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, 16, 64, LV_SYMBOL_DOWN " Down");
         wNetDown = text(c, F40, th.ink, LV_ALIGN_TOP_RIGHT, -16, 56, "");
         text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, 16, 144, LV_SYMBOL_UP " Up");
         wNetUp = text(c, F40, th.ink, LV_ALIGN_TOP_RIGHT, -16, 136, "");
-        text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 16, -10, "Hold Knob 4 to go back");
+        backHint(c, 16, -10);
     } else {
         text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, 12, 10, "Last 60 s");
         // Legend: which line is which, packed from the right in refreshValues
@@ -1085,7 +1142,7 @@ static void buildMonitorFocus() {
         wLegendGpuBox = box(c, 0, 21, 14, 4, th.muted, 0);
         wLegendGpu = text(c, F14, th.ink, LV_ALIGN_TOP_RIGHT, -14, 14, "GPU");
         makeChart(c, 12, 44, 434, 216, true, true);
-        text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 12, -10, "Hold Knob 4 to go back");
+        backHint(c, 12, -10);
     }
 }
 
@@ -1161,6 +1218,7 @@ static void buildSoundsWithMusic() {
     const ThemeColors &th = theme();
     musicCard();
     lv_obj_t *c = card(scr, 8, 194, 464, 118);
+    tapTarget(c, TT_PRESS);
     char line[48];
     bool note = soundNote[0] && (int32_t)(soundNoteUntil - millis()) > 0;
     if (note) snprintf(line, sizeof(line), "%s", soundNote);
@@ -1229,7 +1287,8 @@ static void buildSounds() {
         text(c, F40, th.accent, LV_ALIGN_TOP_LEFT, 16, 76, LV_SYMBOL_AUDIO);
         text(c, F40, th.ink, LV_ALIGN_TOP_LEFT, 84, 76, SOUND_NAMES[sel]);
         lv_obj_t *b = box(c, 16, 170, 426, 48, th.accent);
-        wPlayName = text(b, F20, th.bg, LV_ALIGN_CENTER, 0, 0, LV_SYMBOL_PLAY "  Press to play");
+        wPlayName = text(b, F20, th.bg, LV_ALIGN_CENTER, 0, 0, touchActive() ? LV_SYMBOL_PLAY "  Press or tap to play" : LV_SYMBOL_PLAY "  Press to play");
+        tapTarget(b, TT_PRESS);
         text(c, F14, th.muted, LV_ALIGN_BOTTOM_MID, 0, -10, "Hold Knob 4 to go back");
     } else if (mode == MODE_HIGHLIGHT) {
         const int w = 61, h = 134, gapX = 6, gapY = 8;
@@ -1243,6 +1302,7 @@ static void buildSounds() {
             }
             bool isPlaying = i == playing;
             lv_obj_t *c = box(scr, x, y, w, h, isPlaying ? th.accent : th.surface);
+            tapTarget(c, TT_SOUND, i);
             if (i == sel) {
                 lv_obj_set_style_border_color(c, col(th.accent), 0);
                 lv_obj_set_style_border_width(c, 3, 0);
@@ -1254,6 +1314,7 @@ static void buildSounds() {
         }
     } else {
         lv_obj_t *c = card(scr, 8, 36, 464, 276);
+        tapTarget(c, TT_PRESS);   // a tap shows the sounds, like a Knob 4 press
         text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 14, playing >= 0 ? "Now playing" : "Nothing playing");
         text(c, F14, th.accent, LV_ALIGN_TOP_RIGHT, -16, 14, "Bank A");
         text(c, F40, th.accent, LV_ALIGN_TOP_LEFT, 16, 70, LV_SYMBOL_AUDIO);
@@ -1274,7 +1335,7 @@ static void clockChoiceText(char *buf, size_t n, int minutes) {
     else snprintf(buf, n, "%d min", minutes);
 }
 
-static void settingRow(int y, const char *name, const char *value, bool hl) {
+static lv_obj_t *settingRow(int y, const char *name, const char *value, bool hl) {
     const ThemeColors &th = theme();
     lv_obj_t *r = card(scr, 8, y, 464, 42, hl);
     lv_obj_t *n = text(r, F20, th.ink, LV_ALIGN_LEFT_MID, 12, 0, name);
@@ -1285,6 +1346,7 @@ static void settingRow(int y, const char *name, const char *value, bool hl) {
     lv_obj_set_width(v, LV_MIN(lv_obj_get_width(v), 440 - lv_obj_get_width(n) - 24));
     lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_align(v, LV_ALIGN_RIGHT_MID, -12, 0);
+    return r;
 }
 
 static int listCount() {
@@ -1329,9 +1391,15 @@ static const char *listTitle() {
     }
 }
 
+// The first row shown: where a finger scrolled to, else two rows above the highlight
+static int listFirst() {
+    int maxFirst = max(0, listCount() - VISIBLE_ROWS);
+    return constrain(touchFirst >= 0 ? touchFirst : listSel - 2, 0, maxFirst);
+}
+
 static void buildList() {
     int count = listCount();
-    int first = constrain(listSel - 2, 0, max(0, count - VISIBLE_ROWS));
+    int first = listFirst();
     for (int i = 0; i < VISIBLE_ROWS && first + i < count; i++) {
         int item = first + i;
         char name[40], value[24] = "";
@@ -1435,7 +1503,7 @@ static void buildList() {
                 else snprintf(value, sizeof(value), item ? DEG "F" : DEG "C");
                 break;
         }
-        settingRow(36 + i * 46, name, value, item == listSel);
+        tapTarget(settingRow(36 + i * 46, name, value, item == listSel), TT_LIST, item);
     }
 }
 
@@ -1580,6 +1648,11 @@ static void buildPairScreen() {
     refreshPairStatus();
 }
 
+static int settingsFirst() {
+    if (touchFirst >= 0) return constrain(touchFirst, 0, SET_COUNT - VISIBLE_ROWS);
+    return mode == MODE_HIGHLIGHT ? constrain(sel - 2, 0, SET_COUNT - VISIBLE_ROWS) : 0;
+}
+
 static void buildSettings() {
     if (mode == MODE_PAIR) {
         statusBar("Pair Bluetooth", true);
@@ -1655,10 +1728,10 @@ static void buildSettings() {
         {"Touch", "Recalibrate"},
         {"About", "Timer build"},
     };
-    int first = hl ? constrain(sel - 2, 0, SET_COUNT - VISIBLE_ROWS) : 0;
+    int first = settingsFirst();
     for (int i = 0; i < VISIBLE_ROWS; i++) {
         int r = first + i;
-        settingRow(36 + i * 46, rows[r].n, rows[r].v, hl && r == sel);
+        tapTarget(settingRow(36 + i * 46, rows[r].n, rows[r].v, hl && r == sel), TT_SEL, r);
     }
 }
 
@@ -1705,6 +1778,7 @@ static void timerControls(const Control *items, int n, bool hl) {
     int w = (464 - (n - 1) * 8) / n;
     for (int i = 0; i < n; i++) {
         lv_obj_t *b = card(scr, 8 + i * (w + 8), 224, w, 88, hl && sel == i + 1);
+        tapTarget(b, TT_SEL, i + 1);
         bool sub = items[i].sub && items[i].sub[0];
         text(b, F28, th.ink, LV_ALIGN_TOP_MID, 0, sub ? 8 : 14, items[i].icon);
         text(b, F14, th.ink, LV_ALIGN_TOP_MID, 0, sub ? 44 : 52, items[i].name);
@@ -1792,6 +1866,7 @@ static void buildWorld(bool hl) {
     int on = hl && sel > TM_TITLE ? sel - 1 : -1;   // the highlighted row, if any
     lv_obj_t *c = card(scr, 8, 36, 464, 48);
     lv_obj_t *chip = timerChip(c, 8, 8, hl && sel == TM_TITLE);
+    tapTarget(chip, TT_SEL, TM_TITLE);
     lv_obj_update_layout(chip);
     // The hint on the right, in the room the chip leaves: the longest form that fits
     int room = 464 - 12 - (8 + lv_obj_get_width(chip) + 12);
@@ -1846,7 +1921,7 @@ static void buildTimer() {
         return;
     }
     lv_obj_t *c = card(scr, 8, 36, 464, 180);
-    timerChip(c, 14, 10, hl && sel == TM_TITLE);
+    tapTarget(timerChip(c, 14, 10, hl && sel == TM_TITLE), TT_SEL, TM_TITLE);
     char buf[48];
 
     if (timerKind == TK_STOPWATCH) {
@@ -2927,6 +3002,7 @@ static void openList(ListKind k, int current) {
 
 static void mainTurn(int delta) {
     if (locked || controlsUp || timerAlert) return;
+    touchFirst = -1;
     switch (mode) {
         case MODE_NONE:
             // Page switching kept its feel when the rest of Knob 4 was reversed, so it now runs the
@@ -2954,6 +3030,7 @@ static void mainTurn(int delta) {
 }
 
 static void mainPress() {
+    touchFirst = -1;
     if (timerAlert && alertCloseOnly) {
         closeAlert();
         rebuild();
@@ -3213,6 +3290,7 @@ static void mainPress() {
 }
 
 static void mainHold() {
+    touchFirst = -1;
     if (timerAlert && alertCloseOnly) {
         closeAlert();
         rebuild();
@@ -3270,6 +3348,205 @@ static void mainHold() {
             break;
     }
     logState("hold");
+}
+
+// ---- Touch: swipe between pages, tap what Knob 4 could highlight, drag lists ----
+
+// The page slide: the old page (moved to the top layer) slides out while the new one slides in
+static lv_obj_t *slideOld = nullptr;
+static int slideDir = 0;
+static const int SLIDE_MS = 240;
+
+static void slideStep(void *, int32_t v) {   // v: 0 -> SCREEN_W
+    if (slideOld) lv_obj_set_style_translate_x(slideOld, -slideDir * v, 0);
+    int32_t in = slideDir * (SCREEN_W - v);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(scr); i++) lv_obj_set_style_translate_x(lv_obj_get_child(scr, i), in, 0);
+}
+
+static void slideEnd(lv_anim_t *) {
+    if (slideOld) lv_obj_delete(slideOld);
+    slideOld = nullptr;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(scr); i++) lv_obj_set_style_translate_x(lv_obj_get_child(scr, i), 0, 0);
+}
+
+static void slideToPage(Page to, int dir) {
+    lv_anim_delete(&slideOld, nullptr);
+    if (slideOld) slideEnd(nullptr);
+    closeOverlay();
+    // Keep the old page's look: move its objects into a plain layer above the screen
+    slideOld = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(slideOld);
+    lv_obj_remove_flag(slideOld, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(slideOld, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(slideOld, SCREEN_W, SCREEN_H);
+    lv_obj_set_style_bg_color(slideOld, col(theme().bg), 0);
+    lv_obj_set_style_bg_opa(slideOld, LV_OPA_COVER, 0);
+    lv_obj_move_background(slideOld);
+    while (lv_obj_get_child_count(scr)) lv_obj_set_parent(lv_obj_get_child(scr, 0), slideOld);
+    page = to;
+    mode = MODE_NONE;
+    sel = 0;
+    slideDir = dir;
+    rebuild();   // the new page, on the screen under the old one
+    slideStep(nullptr, 0);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, &slideOld);
+    lv_anim_set_values(&a, 0, SCREEN_W);
+    lv_anim_set_duration(&a, SLIDE_MS);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_set_custom_exec_cb(&a, [](lv_anim_t *an, int32_t v) { slideStep(an->var, v); });
+    lv_anim_set_completed_cb(&a, slideEnd);
+    lv_anim_start(&a);
+    logState("swipe");
+}
+
+// Swipe: dir +1 = the finger moved left (next page), -1 = right (previous page, or back)
+static void touchSwipe(int dir) {
+    if (locked || controlsUp || timerAlert) return;
+    switch (mode) {
+        case MODE_NONE:
+        case MODE_HIGHLIGHT: {
+            // Pages in the strip's order; a swipe stops at the ends instead of wrapping around
+            int slot = 0;
+            for (int i = 0; i < PAGE_COUNT; i++) if (pageInSlot(i) == page) slot = i;
+            int next = slot + dir;
+            if (next < 0 || next >= PAGE_COUNT) return;
+            touchFirst = -1;
+            slideToPage((Page)pageInSlot(next), dir);
+            break;
+        }
+        case MODE_FORECAST:   // two views: either way switches, like turning Knob 4
+            forecastDays = !forecastDays;
+            rebuild();
+            break;
+        default:
+            if (dir < 0) mainHold();   // swiping right goes back
+            break;
+    }
+}
+
+static bool touchHit(const TouchTarget &t, int x, int y) {
+    const int slop = 4;   // a little extra round each target: fingers are wide
+    if (t.obj) {
+        lv_area_t a;
+        lv_obj_get_coords(t.obj, &a);
+        return x >= a.x1 - slop && x <= a.x2 + slop && y >= a.y1 - slop && y <= a.y2 + slop;
+    }
+    return x >= t.x - slop && x < t.x + t.w + slop && y >= t.y - slop && y < t.y + t.h + slop;
+}
+
+static void touchTap(int x, int y) {
+    if (controlsUp) return;
+    if (locked || timerAlert) {   // a tap anywhere is a Knob 4 press: wakes, unlocks, answers the alert
+        mainPress();
+        return;
+    }
+    const TouchTarget *hit = nullptr;
+    for (int i = touchTargetCount - 1; i >= 0 && !hit; i--)   // later targets are drawn on top
+        if (touchHit(touchTargets[i], x, y)) hit = &touchTargets[i];
+    if (!hit) return;
+    TouchTarget t = *hit;   // the rebuild below clears the list
+    Serial.printf("touch: tap %d,%d kind %d item %d\n", x, y, t.kind, t.idx);
+    switch (t.kind) {
+        case TT_SEL:
+            mode = MODE_HIGHLIGHT;
+            sel = t.idx;
+            mainPress();
+            break;
+        case TT_LIST:
+            listSel = t.idx;
+            mainPress();
+            break;
+        case TT_SOUND:
+            mode = MODE_HIGHLIGHT;
+            sel = t.idx;
+            startSound(t.idx);
+            rebuild();
+            break;
+        case TT_PRESS:
+            mainPress();
+            break;
+        case TT_BACK:
+            mainHold();
+            break;
+        case TT_HOME_STAT:
+            page = PAGE_MONITOR;
+            mode = MODE_FOCUS;
+            sel = t.idx;
+            rebuild();
+            break;
+        case TT_FORECAST:
+            if (page == PAGE_HOME && mode == MODE_NONE) {
+                pendingLockAt = 0;
+                mode = MODE_FORECAST;
+                forecastDays = false;
+                rebuild();
+            }
+            break;
+    }
+}
+
+// Lists that a finger drags: an open list, and the Settings rows
+static bool touchCanDrag() {
+    if (locked || controlsUp || timerAlert) return false;
+    return mode == MODE_LIST || (page == PAGE_SETTINGS && (mode == MODE_NONE || mode == MODE_HIGHLIGHT));
+}
+static int touchDragFirst() { return mode == MODE_LIST ? listFirst() : settingsFirst(); }
+static int touchDragMax() { return mode == MODE_LIST ? max(0, listCount() - VISIBLE_ROWS) : SET_COUNT - VISIBLE_ROWS; }
+
+// Polled from appUpdate. The XPT2046 has no interrupt line wired, so it's read every 20 ms.
+static void touchLoop() {
+    if (!touchActive()) return;
+    static uint32_t lastPoll = 0;
+    uint32_t now = millis();
+    if (now - lastPoll < 20) return;
+    lastPoll = now;
+    static bool down = false, dragging = false;
+    static int16_t x0, y0, lx, ly;
+    static uint32_t t0;
+    static int upCount = 0, dragBase = 0;
+    const int ROW = 46, TAP_MOVE = 14, SWIPE_MIN = 50;
+    int16_t x, y;
+    if (touchReadPoint(x, y)) {
+        upCount = 0;
+        lastInput = now;
+        if (!down) {
+            down = true;
+            dragging = false;
+            x0 = lx = x;
+            y0 = ly = y;
+            t0 = now;
+            return;
+        }
+        lx = x;
+        ly = y;
+        int dx = x - x0, dy = y - y0;
+        if (!dragging && abs(dy) > 16 && abs(dy) > abs(dx) && touchCanDrag()) {
+            dragging = true;
+            dragBase = touchDragFirst();
+        }
+        if (dragging) {
+            // The rows follow the finger, one row per row height moved
+            int steps = (-dy + (dy < 0 ? ROW / 2 : -ROW / 2)) / ROW;
+            int f = constrain(dragBase + steps, 0, touchDragMax());
+            if (f != touchDragFirst()) {
+                touchFirst = f;
+                rebuild();
+            }
+        }
+        return;
+    }
+    if (!down) return;
+    if (++upCount < 2) return;   // one empty reading can be a flicker of the panel, not a lift
+    down = false;
+    if (dragging || slideOld) return;
+    int dx = lx - x0, dy = ly - y0;
+    if (abs(dx) >= SWIPE_MIN && abs(dx) > 2 * abs(dy) && now - t0 < 900) {
+        touchSwipe(dx < 0 ? 1 : -1);
+    } else if (abs(dx) < TAP_MOVE && abs(dy) < TAP_MOVE && now - t0 < 800) {
+        touchTap(x0, y0);
+    }
 }
 
 static void handleEvent(const InputEvent &e) {
@@ -3793,6 +4070,8 @@ void appUpdate() {
     crumb(CR_INPUT);
     InputEvent e;
     while (inputPoll(e)) handleEvent(e);
+    crumb(CR_TOUCH);
+    touchLoop();
     crumb(CR_TIMERS);
 
     uint32_t now = millis();
