@@ -17,8 +17,11 @@ ESPRESSIF_VID = 0x303A
 HELLO_EVERY_S = 10
 
 
-def find_deck_port():
-    for p in list_ports.comports():
+def find_deck_port(preferred="auto"):
+    ports = list_ports.comports()
+    if preferred and preferred != "auto":
+        return preferred if any(p.device == preferred for p in ports) else None
+    for p in ports:
         if p.vid == ESPRESSIF_VID and p.serial_number and ":" not in p.serial_number:
             return p.device
     return None
@@ -27,7 +30,8 @@ def find_deck_port():
 class DeckLink:
     """Owns the serial port in a background thread. send() is safe from any thread."""
 
-    def __init__(self, on_line=None, log_deck=False):
+    def __init__(self, on_line=None, log_deck=False, port_setting=None):
+        self.port_setting = port_setting or (lambda: "auto")   # "auto" or a port name
         self.on_line = on_line          # called with each '!' line from the deck (without the '!')
         self.log_deck = log_deck        # also log the deck's debug lines
         self.port_name = None
@@ -91,7 +95,7 @@ class DeckLink:
 
     def _run(self):
         while not self._stop.is_set():
-            port = find_deck_port()
+            port = find_deck_port(self.port_setting())
             if not port:
                 time.sleep(1.0)
                 continue

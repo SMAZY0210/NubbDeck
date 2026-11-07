@@ -7,7 +7,9 @@ sound 12. A file named after a sound ("Bell.ogg") also fills that slot. MP3, WAV
 import logging
 import os
 import re
+import shutil
 import threading
+import time
 
 log = logging.getLogger("sounds")
 SLOTS = 12
@@ -120,6 +122,67 @@ class SoundBoard:
             sd.stop()
         except Exception:
             pass
+
+    # ---- for the settings window ----
+    @staticmethod
+    def outputs():
+        """Output device names (one entry per device, as Windows' sound settings list them)."""
+        try:
+            import sounddevice as sd
+            default_api = sd.default.hostapi if isinstance(sd.default.hostapi, int) else 0
+            names = []
+            for d in sd.query_devices():
+                if d["max_output_channels"] > 0 and d["hostapi"] == default_api and d["name"] not in names:
+                    names.append(d["name"])
+            return names
+        except Exception:
+            return []
+
+    def _slot_files(self, i):
+        out = []
+        for e in os.scandir(self.folder):
+            stem, ext = os.path.splitext(e.name)
+            if not e.is_file() or ext.lower() not in EXTENSIONS:
+                continue
+            m = re.match(r"^(\d{1,2})[\s._-]+", stem)
+            if (m and int(m.group(1)) == i + 1) or stem.lower() == DEFAULT_NAMES[i].lower():
+                out.append(e.path)
+        return out
+
+    def _put_away(self, path):
+        """Moves a file out of the way into 'Removed' (never deleted)."""
+        removed = os.path.join(self.folder, "Removed")
+        os.makedirs(removed, exist_ok=True)
+        target = os.path.join(removed, f"{int(time.time())} {os.path.basename(path)}")
+        shutil.move(path, target)
+
+    def assign(self, i, src):
+        """Copies a file in as sound i, named after the file ("3 Rimshot.mp3")."""
+        stem, ext = os.path.splitext(os.path.basename(src))
+        if ext.lower() not in EXTENSIONS:
+            raise ValueError("Use an MP3, WAV, OGG or FLAC file")
+        name = re.sub(r"^\d{1,2}[\s._-]+", "", stem).strip()[:14] or DEFAULT_NAMES[i]
+        for old in self._slot_files(i):
+            if os.path.abspath(old) != os.path.abspath(src):
+                self._put_away(old)
+        dest = os.path.join(self.folder, f"{i + 1} {name}{ext.lower()}")
+        if os.path.abspath(src) != os.path.abspath(dest):
+            shutil.copyfile(src, dest)
+        self.scan()
+
+    def clear(self, i):
+        for old in self._slot_files(i):
+            self._put_away(old)
+        self.scan()
+
+    def rename(self, i, name):
+        name = re.sub(r'[\\/:*?"<>|]', "", name).strip()[:14]
+        files = self._slot_files(i)
+        if not name or not files:
+            return
+        ext = os.path.splitext(files[0])[1]
+        os.replace(files[0], os.path.join(self.folder, f"{i + 1} {name}{ext}"))
+        self.scan()
 
     def names_line(self):
         """'snd d=<len,...> | <name> | <name> ...' for the deck (lengths in seconds, 0 = no file)."""

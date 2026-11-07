@@ -44,14 +44,19 @@ def setup_logging(verbose):
     sh = logging.StreamHandler(sys.stdout)
     sh.setFormatter(fmt)
     root.addHandler(sh)
+    for noisy in ("comtypes", "PIL", "asyncio", "pywebview"):   # their debug lines drown ours
+        logging.getLogger(noisy).setLevel(logging.INFO)
 
 
 class Companion:
     def __init__(self, log_deck=False):
-        self.link = DeckLink(on_line=self._on_deck_line, log_deck=log_deck)
-        self.media = MediaWatcher()
-        self.sounds = SoundBoard(os.path.join(data_dir(), "sounds"))
         self.settings = Settings(data_dir())
+        self.link = DeckLink(on_line=self._on_deck_line, log_deck=log_deck, port_setting=lambda: self.settings.get("port"))
+        self.media = MediaWatcher(self.settings)
+        self.sounds = SoundBoard(os.path.join(data_dir(), "sounds"), volume=self.settings.get("sound_volume"),
+                                 device=self.settings.get("sound_device"))
+        self.deck_keys = []              # the deck's saved keys, for the key editor
+        self._mopt_sent = False
         self.audio = AudioControl()
         self._knobs_sent = False
         self.profiles = ProfileWatcher(self.settings)
@@ -60,6 +65,7 @@ class Companion:
         self._cover_sent = None          # id of the cover the deck has (reset on reconnect)
         self._cover_busy = threading.Lock()
         self.stats = StatsReader()
+        self.stats.choice = self.settings.get("gpu")
         self.paused = False
         self.cpu = cpu_name()
         self._names_tick = 0
@@ -85,8 +91,20 @@ class Companion:
         b = self.link.battery
         return f"Connected over USB ({self.link.port_name})" + (f", battery {b}%" if b is not None else "")
 
+    def media_options_changed(self):
+        self._mopt_sent = False
+        self._cover_sent = None
+
     def _send_music(self):
+        if not self._mopt_sent:
+            self._mopt_sent = True
+            st = self.settings
+            self.link.send(f"mopt sounds={1 if st.get('music_sounds') else 0} lock={1 if st.get('music_lock') else 0}")
         t = self.media.track
+        if t is not None and not self.settings.get("music_cover"):
+            import copy
+            t = copy.copy(t)
+            t.cover = None
         self.link.send(track_line(t))
         if t is not None and t.cover and cover_id(t.cover) != self._cover_sent:
             self._send_cover(t.cover)
@@ -163,6 +181,24 @@ class Companion:
 
     def _on_deck_line(self, body):
         parts = body.split()
+        if parts and parts[0] == "key" and len(parts) > 1:
+            # "key <i> kind= mods= code= icon=<name> | label | text": a saved key, for the editor
+            head, _, rest = body.partition("|")
+            label, _, text = rest.partition("|")
+            f = dict(p.split("=", 1) for p in head.split()[2:] if "=" in p)
+            try:
+                i = int(parts[1])
+            except ValueError:
+                return
+            while len(self.deck_keys) <= i:
+                self.deck_keys.append(None)
+            self.deck_keys[i] = {"kind": int(f.get("kind", 0)), "mods": int(f.get("mods", 0)), "code": int(f.get("code", 0)),
+                                 "icon": f.get("icon", "None"), "label": label.strip(), "text": text.strip()}
+            return
+        if parts and parts[0] == "deck":
+            if not self.deck_keys:     # once per connection; "hi" repeats every 10 s
+                self.link.send("keysget")   # the saved keys, for the key editor
+            return
         if parts and parts[0] == "sound" and len(parts) > 1:
             # "sound <i>": a sound pressed on the deck (0-11). The deck hears back how long it lasts.
             try:
@@ -206,11 +242,13 @@ class Companion:
         next_t = time.monotonic()
         while not self._stop.is_set():
             next_t += 1.0
+            every = max(1, int(self.settings.get("stats_every") or 1))
             try:
                 s = self.stats.read()
                 self.last = s
                 if self.link.connected and not self.paused:
-                    self.link.send(stats_line(s))
+                    if self._names_tick % every == 0:
+                        self.link.send(stats_line(s))
                     if self._names_tick % 10 == 0:   # on connect, then every 10 s
                         self.link.send(names_line(self.cpu, s.get("gpuname")))
                     self._names_tick += 1
@@ -228,6 +266,8 @@ class Companion:
                     self._cover_sent = None
                     self._sounds_sent = None
                     self._knobs_sent = False
+                    self._mopt_sent = False
+                    self.deck_keys = []
             except Exception:
                 log.exception("stats failed")
             self._stop.wait(max(0.05, next_t - time.monotonic()))
@@ -253,7 +293,7 @@ def open_folder(path):
         subprocess.Popen(["open", path])
 
 
-def run_tray(app):
+def build_tray(app, open_window, quit_all):
     import pystray
 
     def status_item(_):
@@ -261,10 +301,6 @@ def run_tray(app):
 
     def toggle_pause(icon, item):
         app.paused = not app.paused
-
-    def quit_app(icon, item):
-        app.stop()
-        icon.stop()
 
     def knob_menu(k):
         def is_turn(turn, appname=None):
@@ -275,12 +311,6 @@ def run_tray(app):
 
         def pick(turn, appname=None):
             return lambda icon, item: app.set_knob(k, turn=turn, app=appname)
-
-        def is_press(press):
-            return lambda item: app.settings.knob(k).get("press", "default") == press
-
-        def set_press(press):
-            return lambda icon, item: app.set_knob(k, press=press)
 
         def items():
             apps = list(dict.fromkeys(app.audio.apps() + app.settings.data["recent_apps"]))
@@ -293,11 +323,6 @@ def run_tray(app):
             yield pystray.MenuItem("Volume of the app in front", pick("app", "front"), checked=is_turn("app", "front"), radio=True)
             for exe in apps:
                 yield pystray.MenuItem(f"Volume of {friendly(exe)}", pick("app", exe), checked=is_turn("app", exe), radio=True)
-            yield pystray.Menu.SEPARATOR
-            yield pystray.MenuItem("Press: the knob's own", set_press("default"), checked=is_press("default"), radio=True)
-            yield pystray.MenuItem("Press: mute", set_press("mute"), checked=is_press("mute"), radio=True)
-            yield pystray.MenuItem("Press: play / pause", set_press("play"), checked=is_press("play"), radio=True)
-            yield pystray.MenuItem("Press: nothing", set_press("none"), checked=is_press("none"), radio=True)
         return pystray.Menu(items)
 
     def keys_items():
@@ -310,16 +335,17 @@ def run_tray(app):
             yield pystray.MenuItem(f"Always {prof['name']}", setm(prof["name"]), checked=mode(prof["name"]), radio=True)
 
     knobs_menu = pystray.Menu(*[pystray.MenuItem(lambda item, k=k: f"Knob {k + 1}: {app.knob_label(k)}", knob_menu(k)) for k in range(3)])
-
     icon = pystray.Icon(APP_NAME, make_icon_image(False), APP_NAME, menu=pystray.Menu(
         pystray.MenuItem(status_item, None, enabled=False),
         pystray.Menu.SEPARATOR,
+        pystray.MenuItem("Open settings", lambda icon, item: open_window(), default=True),
         pystray.MenuItem("Knobs", knobs_menu),
         pystray.MenuItem(lambda item: "Keys: " + (app.profiles.current["name"] if app.profiles.current else "usual"), pystray.Menu(keys_items)),
         pystray.MenuItem("Pause stats", toggle_pause, checked=lambda item: app.paused),
         pystray.MenuItem("Stop sounds", lambda icon, item: app.sounds.stop()),
         pystray.MenuItem("Open sounds folder", lambda icon, item: open_folder(app.sounds.folder)),
-        pystray.MenuItem("Quit", quit_app),
+        pystray.Menu.SEPARATOR,
+        pystray.MenuItem("Quit", lambda icon, item: quit_all()),
     ))
 
     def refresher():
@@ -333,7 +359,42 @@ def run_tray(app):
             time.sleep(1.0)
 
     threading.Thread(target=refresher, daemon=True).start()
-    icon.run()
+    return icon
+
+
+def run_with_window(app, show_at_start=False):
+    """The settings window (hidden until asked for) and the tray icon. The window's loop runs
+    on the main thread; the tray runs in its own thread (fine on Windows)."""
+    import webview
+    from .window_api import WindowApi
+
+    api = WindowApi(app)
+    page = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui", "index.html")
+    window = webview.create_window(APP_NAME, page, js_api=api, width=1000, height=680, min_size=(820, 560),
+                                   hidden=not show_at_start, background_color="#0E1116")
+    api.attach(window)
+    quitting = {"now": False}
+
+    def on_closing():
+        if quitting["now"]:
+            return True
+        window.hide()        # closing the window only hides it; the app stays in the tray
+        return False
+    window.events.closing += on_closing
+
+    def open_window():
+        window.show()
+        window.restore()
+
+    def quit_all():
+        quitting["now"] = True
+        app.stop()
+        icon.stop()
+        window.destroy()
+
+    icon = build_tray(app, open_window, quit_all)
+    threading.Thread(target=icon.run, name="tray", daemon=True).start()
+    webview.start(private_mode=False, storage_path=os.path.join(data_dir(), "webview"))
 
 
 def main(argv=None):
@@ -341,6 +402,7 @@ def main(argv=None):
     ap.add_argument("--no-tray", action="store_true", help="run without the tray icon")
     ap.add_argument("--seconds", type=float, default=0, help="quit after this long (testing)")
     ap.add_argument("--deck-log", action="store_true", help="log the deck's own debug lines")
+    ap.add_argument("--show", action="store_true", help="open the settings window at start")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)
     setup_logging(args.verbose or args.deck_log)
@@ -355,7 +417,7 @@ def main(argv=None):
         else:
             if args.seconds:
                 threading.Timer(args.seconds, lambda: os._exit(0)).start()
-            run_tray(app)
+            run_with_window(app, show_at_start=args.show or not app.settings.get("start_hidden"))
     except KeyboardInterrupt:
         pass
     finally:

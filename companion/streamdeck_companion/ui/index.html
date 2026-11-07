@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>StreamdeckV2</title>
+<style>
+:root{--bg:#0E1116;--side:#11151B;--surface:#1A1F27;--line:#2A313B;--ink:#E8EAEE;--soft:#C5CCD6;--muted:#9AA4B1;--accent:#2E9BE8;--accent-bg:#1F3A52;--ok:#3CCB7F;--warn:#F2B544;--bad:#E5575B;--cover:#3A3550}
+html[data-theme=light]{--bg:#F5F7FA;--side:#ECEFF3;--surface:#FFFFFF;--line:#D5DBE3;--ink:#161A20;--soft:#39424E;--muted:#5D6874;--accent:#1673C1;--accent-bg:#D8E8F6;--ok:#1E8E55;--warn:#A86A00;--bad:#C2363B;--cover:#D9D3EA}
+@media (prefers-color-scheme: light){html[data-theme=system]{--bg:#F5F7FA;--side:#ECEFF3;--surface:#FFFFFF;--line:#D5DBE3;--ink:#161A20;--soft:#39424E;--muted:#5D6874;--accent:#1673C1;--accent-bg:#D8E8F6;--ok:#1E8E55;--warn:#A86A00;--bad:#C2363B;--cover:#D9D3EA}}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:"Segoe UI",system-ui,sans-serif;font-size:14px}
+body{display:flex}
+nav{width:208px;flex:none;background:var(--side);border-right:1px solid var(--line);padding:16px 10px;display:flex;flex-direction:column;gap:4px}
+nav .brand{display:flex;align-items:center;gap:10px;padding:4px 12px 14px;font-weight:600}
+nav button{height:40px;border:0;border-radius:8px;background:transparent;color:var(--soft);font:inherit;text-align:left;padding:0 12px;display:flex;align-items:center;gap:10px;cursor:pointer}
+nav button[aria-current=page]{background:var(--accent-bg);color:var(--ink)}
+nav button:hover{color:var(--ink)}
+nav .status{margin-top:auto;display:flex;align-items:center;gap:8px;padding:0 12px;font-size:12px;color:var(--muted)}
+.dot{width:8px;height:8px;border-radius:4px;background:var(--muted);flex:none}
+.dot.on{background:var(--ok)}
+main{flex:1;min-width:0;overflow:auto;padding:24px 28px;display:flex;flex-direction:column;gap:16px}
+main > section{display:flex;flex-direction:column;gap:16px}
+.card select{max-width:100%}
+.card label > select{width:100%}
+h1{margin:0;font-size:22px;font-weight:600}
+h2{margin:0;font-size:15px;font-weight:600}
+p{margin:0;line-height:1.45}
+.muted{color:var(--muted)}.small{font-size:12px}
+.card{background:var(--surface);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.grow{flex:1;min-width:0}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.big{font-size:26px}
+button.btn{height:36px;padding:0 14px;border:0;border-radius:8px;background:var(--line);color:var(--ink);font:inherit;cursor:pointer}
+button.btn.primary{background:var(--accent);color:#fff}
+button.btn.small{height:30px;padding:0 10px;font-size:12px}
+button.btn:disabled{opacity:.5;cursor:default}
+select,input[type=text]{height:36px;border-radius:8px;border:2px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;padding:0 8px}
+label.check{display:flex;align-items:center;gap:10px}
+input[type=checkbox],input[type=radio]{width:18px;height:18px;accent-color:var(--accent)}
+input[type=range]{accent-color:var(--accent)}
+.bar{height:6px;border-radius:3px;background:var(--line)}.bar>div{height:6px;border-radius:3px;background:var(--accent)}
+.cover{width:56px;height:56px;border-radius:8px;background:var(--cover);flex:none;object-fit:cover;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:20px}
+.cover.lg{width:96px;height:96px;border-radius:10px}
+.tile{background:var(--surface);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:6px;border:2px solid transparent}
+.tile.empty{background:var(--side);border:2px dashed var(--line)}
+.chip{height:30px;padding:0 12px;border-radius:15px;border:0;background:var(--line);color:var(--ink);font:inherit;font-size:12px;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--accent-bg);outline:2px solid var(--accent)}
+.keys{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.keys button{height:62px;border:2px solid transparent;border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;font-size:11px;cursor:pointer;overflow:hidden}
+.keys button b{display:block;color:var(--muted);font-weight:500}
+.keys button.usual{background:var(--side);border:1px dashed var(--line);color:var(--muted)}
+.keys button[aria-pressed=true]{border:2px solid var(--accent)}
+.list button{width:100%;min-height:50px;border:0;border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;text-align:left;padding:6px 12px;cursor:pointer;margin-bottom:6px}
+.list button[aria-current=true]{background:var(--accent-bg);outline:2px solid var(--accent)}
+.list small{display:block;color:var(--muted);font-size:11px}
+table{border-collapse:collapse;font-size:13px}td,th{padding:4px 10px 4px 0;text-align:left}th{color:var(--muted);font-weight:400}
+.msg{min-height:18px;font-size:12px}
+.msg.bad{color:var(--bad)}.msg.ok{color:var(--ok)}
+dialog{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:16px;width:420px}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<nav aria-label="Sections">
+  <div class="brand"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.75" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h2M11 9h2M15 9h2M7 13h2M11 13h2M15 13h2"/></svg>StreamdeckV2</div>
+  <button data-page="deck" aria-current="page">Deck</button>
+  <button data-page="stats">Stats</button>
+  <button data-page="sounds">Sounds</button>
+  <button data-page="music">Now playing</button>
+  <button data-page="keys">Keys per app</button>
+  <button data-page="knobs">Knobs</button>
+  <button data-page="options">Options</button>
+  <div class="status"><span class="dot" id="navDot"></span><span id="navStatus">Looking for the deck...</span></div>
+</nav>
+<main>
+  <!-- Deck -->
+  <section id="page-deck">
+    <div id="nodeck" class="card" hidden style="align-items:center;text-align:center;padding:40px 24px">
+      <h1>Looking for your deck</h1>
+      <p class="muted" style="max-width:460px">Plug the deck into this computer with its USB-C cable. It's found by itself, and the deck stops saying "PC not connected".</p>
+      <div class="row" style="justify-content:center"><span class="dot" style="background:var(--warn)"></span><span>Checking USB ports...</span></div>
+      <p class="small muted">Not finding it? Pick the port by hand in Options.</p>
+    </div>
+    <div id="deckview" style="display:flex;flex-direction:column;gap:16px">
+      <div class="row"><h1 class="grow">Deck</h1><span class="muted small" id="fw"></span></div>
+      <div class="grid3">
+        <div class="card"><span class="small muted">Connection</span><span class="big" style="font-size:18px" id="conn">-</span><span class="small muted">Bluetooth works too, for keys</span></div>
+        <div class="card"><span class="small muted">Deck battery</span><span style="font-size:18px" id="batt">-</span><div class="bar" id="battBox"><div id="battBar" style="width:0"></div></div></div>
+        <div class="card"><span class="small muted">Keys now</span><span style="font-size:18px" id="keysNow">-</span><span class="small muted" id="frontApp"></span></div>
+      </div>
+      <div class="card">
+        <div class="row"><h2 class="grow">Sending to the deck</h2><label class="check small"><input type="checkbox" id="pause"> Pause stats</label></div>
+        <div class="grid4">
+          <div><div class="small muted">CPU</div><div class="big" id="sCpu">-</div><div class="small muted" id="sCpuSub"></div></div>
+          <div><div class="small muted">GPU</div><div class="big" id="sGpu">-</div><div class="small muted" id="sGpuSub"></div></div>
+          <div><div class="small muted">RAM</div><div class="big" id="sRam">-</div><div class="small muted" id="sRamSub"></div></div>
+          <div><div class="small muted">Network</div><div class="big" id="sNet">-</div><div class="small muted" id="sNetSub"></div></div>
+        </div>
+      </div>
+      <div class="card" style="flex-direction:row;align-items:center;gap:14px">
+        <div class="cover" id="dCover">&#9835;</div>
+        <div class="grow"><div class="small muted" id="dSrc">Nothing playing</div><div style="font-size:16px" id="dTitle"></div><div class="muted" id="dArtist"></div></div>
+        <span class="muted small" id="dTime"></span>
+      </div>
+      <p class="small muted">The app stays in the tray when this window is closed.</p>
+    </div>
+  </section>
+
+  <!-- Stats -->
+  <section id="page-stats" hidden>
+    <h1>Stats</h1>
+    <div class="card">
+      <div class="row"><h2 class="grow">GPU shown on the deck</h2><span class="small muted" id="gpuCount"></span></div>
+      <div id="gpuList" style="display:flex;flex-direction:column;gap:8px"></div>
+      <label class="check"><input type="radio" name="gpu" value="busiest" id="gpuBusiest"> Show whichever GPU is busiest</label>
+    </div>
+    <div class="card">
+      <h2>What each kind of GPU can report</h2>
+      <table aria-label="GPU support"><tr><th>GPU</th><th>Load</th><th>Temperature</th><th>Memory</th></tr>
+        <tr><td>NVIDIA GeForce, RTX, Quadro</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+        <tr><td>AMD Radeon</td><td>Yes</td><td class="muted">Not yet</td><td>Yes</td></tr>
+        <tr><td>Intel Arc and built-in Intel</td><td>Yes</td><td class="muted">Not yet</td><td>Yes</td></tr>
+        <tr><td>Snapdragon (Adreno)</td><td>Yes</td><td class="muted">No</td><td>Shared</td></tr>
+        <tr><td>Apple M-series (macOS)</td><td class="muted">macOS version to come</td><td></td><td></td></tr>
+      </table>
+    </div>
+    <div class="grid3" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+      <div class="card"><h2>CPU temperature</h2><p class="small muted">Windows only lets a helper with administrator rights read it. That helper isn't built yet, so the deck shows CPU load and clock for now.</p></div>
+      <div class="card"><label for="every"><h2>Update the deck every</h2></label><select id="every"><option value="1">1 second</option><option value="2">2 seconds</option><option value="5">5 seconds</option></select></div>
+    </div>
+  </section>
+
+  <!-- Sounds -->
+  <section id="page-sounds" hidden>
+    <div class="row"><h1 class="grow">Sounds</h1><label for="out" class="muted">Play through</label><select id="out"></select></div>
+    <p class="muted">The 12 sounds on the deck's Sounds page. MP3, WAV, OGG and FLAC work. Files are copied into the sounds folder.</p>
+    <div class="grid4" id="soundGrid"></div>
+    <div class="msg" id="soundMsg"></div>
+    <div class="card" style="flex-direction:row;align-items:center;gap:14px">
+      <label for="vol">Sound volume</label><input id="vol" type="range" min="0" max="100" class="grow"><span id="volTxt" class="muted" style="width:40px"></span>
+      <button class="btn small" id="stopAll">Stop sounds</button><button class="btn small" id="openSounds">Open the folder</button>
+    </div>
+  </section>
+
+  <!-- Now playing -->
+  <section id="page-music" hidden>
+    <h1>Now playing</h1>
+    <div class="card" style="flex-direction:row;align-items:center;gap:16px">
+      <div class="cover lg" id="mCover">&#9835;</div>
+      <div class="grow"><div class="small muted" id="mSrc">Nothing playing</div><div style="font-size:18px" id="mTitle"></div><div class="muted" id="mArtist"></div>
+        <div class="row" style="margin-top:6px"><span class="small muted" id="mPos"></span><div class="bar grow"><div id="mBar" style="width:0"></div></div><span class="small muted" id="mDur"></span></div></div>
+    </div>
+    <div class="card"><h2>Where it comes from</h2>
+      <label class="check"><input type="radio" name="src" value="any" id="srcAny"> Whatever is playing (any app in Windows' media controls)</label>
+      <label class="check"><input type="radio" name="src" value="one" id="srcOne"> Only this app:</label>
+      <div class="row" id="srcApps" style="padding-left:28px"></div>
+    </div>
+    <div class="card"><h2>Show it on the deck</h2>
+      <label class="check"><input type="checkbox" id="mSounds"> On the Sounds page</label>
+      <label class="check"><input type="checkbox" id="mLock"> A line on the lock screen while music plays</label>
+      <label class="check"><input type="checkbox" id="mCoverOn"> Album cover on the deck (sent once per song; a note icon when there's none)</label>
+    </div>
+  </section>
+
+  <!-- Keys per app -->
+  <section id="page-keys" hidden>
+    <div style="display:flex;gap:16px;min-height:0">
+      <div style="width:220px;flex:none;display:flex;flex-direction:column;gap:6px">
+        <h1 style="margin-bottom:6px">Keys per app</h1>
+        <div class="list" id="profList"></div>
+        <button class="btn" id="addApp" style="border:2px dashed var(--line);background:transparent">Add an app</button>
+        <label class="check small" style="margin-top:8px"><input type="checkbox" id="autoSwitch"> Switch by itself</label>
+      </div>
+      <div class="grow" style="display:flex;flex-direction:column;gap:12px">
+        <div class="row"><div class="grow"><h2 id="profName">-</h2><span class="small muted" id="profSub"></span></div><button class="btn small" id="delProf">Remove this app</button></div>
+        <div class="keys" id="keyGrid" role="group" aria-label="The deck's 14 keys"></div>
+        <p class="small muted">Dashed keys aren't set for this app, so they do what they always do.</p>
+        <div class="card" id="keyEdit">
+          <h2 id="keyTitle">Key</h2>
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
+            <label class="small muted">Action<br><select id="kKind" style="width:100%"><option value="usual">Do what it always does</option><option value="preset">Ready-made action</option><option value="1">Keyboard shortcut</option><option value="2">Media key</option><option value="3">Type text</option><option value="0">Nothing</option></select></label>
+            <label class="small muted" id="kPresetBox">Ready-made action<br><select id="kPreset" style="width:100%"></select></label>
+            <div id="kShortBox" class="row" style="grid-column:1/3"><label class="check small"><input type="checkbox" id="mCtrl">Ctrl</label><label class="check small"><input type="checkbox" id="mShift">Shift</label><label class="check small"><input type="checkbox" id="mAlt">Alt</label><label class="check small"><input type="checkbox" id="mWin">Win</label><label class="small muted">then <select id="kKey"></select></label></div>
+            <label class="small muted" id="kMediaBox">Media key<br><select id="kMedia" style="width:100%"></select></label>
+            <label class="small muted" id="kTextBox">Text to type<br><input type="text" id="kText" maxlength="40" style="width:100%"></label>
+            <label class="small muted" id="kLabelBox">Label on the deck<br><input type="text" id="kLabel" maxlength="10" style="width:100%"></label>
+            <label class="small muted" id="kIconBox">Icon<br><select id="kIcon" style="width:100%"></select></label>
+          </div>
+          <div class="row"><button class="btn primary" id="kSave">Save key</button><div class="msg" id="keyMsg"></div></div>
+        </div>
+      </div>
+    </div>
+    <dialog id="appDialog"><h2>Add an app</h2><p class="small muted" style="margin:6px 0 10px">Apps with a window open now. Its keys switch on while it's in front.</p><div class="list" id="appList" style="max-height:320px;overflow:auto"></div><div class="row" style="justify-content:flex-end"><button class="btn" id="appCancel">Cancel</button></div></dialog>
+  </section>
+
+  <!-- Knobs -->
+  <section id="page-knobs" hidden>
+    <h1>Knobs</h1>
+    <p class="muted">What Knobs 1 to 3 do while this app is running. Knob 4 always runs the deck's screen.</p>
+    <div class="grid3" id="knobCards"></div>
+    <div class="card" style="background:var(--side)"><span class="small">The app list shows whatever is making sound now, plus apps you've picked before. A picked app that isn't playing sound waits until it does.</span><span class="small muted">When this app isn't running, the knobs go back to volume, scroll and zoom.</span></div>
+  </section>
+
+  <!-- Options -->
+  <section id="page-options" hidden>
+    <h1>Options</h1>
+    <div class="card">
+      <label class="check"><input type="checkbox" id="oStart"> Start with Windows</label>
+      <label class="check"><input type="checkbox" id="oHidden"> Start in the tray, without opening this window</label>
+    </div>
+    <div class="card"><h2>Connection</h2>
+      <label class="check"><input type="radio" name="port" value="auto" id="pAuto"> Find the deck by itself</label>
+      <div class="row"><label class="check"><input type="radio" name="port" value="fixed" id="pFixed"> Always use</label><select id="pSel" aria-label="Port"></select></div>
+    </div>
+    <div class="card"><h2>Look</h2>
+      <div class="row" role="radiogroup" aria-label="Window colours"><button class="chip" data-theme="dark">Dark</button><button class="chip" data-theme="light">Light</button><button class="chip" data-theme="system">Follow the system</button></div>
+    </div>
+    <div class="card" style="flex-direction:row;align-items:center"><div class="grow"><h2>About</h2><span class="small muted">StreamdeckV2 Companion. Settings are kept on this computer; nothing is sent online.</span></div><button class="btn" id="openLog">Open the log</button></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let api = null, page = "deck";
+const pct = v => v == null ? "-" : Math.round(v) + "%";
+const mmss = s => s >= 3600 ? `${Math.floor(s/3600)}:${String(Math.floor(s/60)%60).padStart(2,"0")}:${String(s%60).padStart(2,"0")}` : `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`;
+function el(tag, attrs = {}, ...kids) { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else if (v === true) e.setAttribute(k, ""); else if (v !== false && v != null) e.setAttribute(k, v); } for (const c of kids) e.append(c); return e; }
+
+// ---- navigation ----
+document.querySelectorAll("nav button[data-page]").forEach(b => b.addEventListener("click", () => show(b.dataset.page)));
+function show(p) {
+  page = p;
+  document.querySelectorAll("nav button[data-page]").forEach(b => b.dataset.page === p ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
+  document.querySelectorAll("main > section").forEach(s => s.hidden = s.id !== "page-" + p);
+  ({stats: loadStats, sounds: loadSounds, music: loadMusic, keys: loadKeys, knobs: loadKnobs, options: loadOptions})[p]?.();
+}
+
+// ---- Deck, refreshed every second ----
+async function tick() {
+  if (!api) return;
+  const s = await api.state();
+  $("navDot").classList.toggle("on", s.connected);
+  $("navStatus").textContent = s.connected ? "Connected over USB" : "Looking for the deck...";
+  $("nodeck").hidden = s.connected; $("deckview").hidden = !s.connected;
+  $("conn").textContent = s.connected ? `USB, ${s.port}` : "-";
+  $("fw").textContent = s.fw ? `Firmware ${s.fw}` : "";
+  $("batt").textContent = s.battery == null ? "On USB power" : s.battery + "%";
+  $("battBar").style.width = (s.battery || 0) + "%"; $("battBox").hidden = s.battery == null;
+  $("keysNow").textContent = s.keys_now || "Usual keys";
+  $("frontApp").textContent = s.front ? `${s.front} is in front` : "";
+  $("pause").checked = s.paused;
+  const st = s.stats || {};
+  $("sCpu").textContent = pct(st.cpu); $("sCpuSub").textContent = st.cpumhz ? (st.cpumhz / 1000).toFixed(1) + " GHz" : "";
+  $("sGpu").textContent = pct(st.gpu); $("sGpuSub").textContent = [st.gput != null ? st.gput + "°C" : null, st.gpuname].filter(Boolean).join(", ");
+  $("sRam").textContent = pct(st.ram); $("sRamSub").textContent = st.ramu != null ? `${st.ramu.toFixed(1)} of ${Math.round(st.ramt)} GB` : "";
+  $("sNet").textContent = st.down != null ? st.down.toFixed(1) + " MB/s" : "-"; $("sNetSub").textContent = st.up != null ? `down, ${st.up.toFixed(1)} MB/s up` : "";
+  for (const [c, src, ti, ar, tm] of [["dCover", "dSrc", "dTitle", "dArtist", "dTime"], ["mCover", "mSrc", "mTitle", "mArtist", null]]) {
+    const t = s.track;
+    setCover($(c), t && t.cover);
+    $(src).textContent = t ? (t.playing ? "Now playing, from " : "Paused, in ") + t.app : "Nothing playing";
+    $(ti).textContent = t ? t.title : ""; $(ar).textContent = t ? t.artist : "";
+    if (tm) $(tm).textContent = t && t.dur ? `${mmss(t.pos)} / ${mmss(t.dur)}` : "";
+  }
+  const t = s.track;
+  $("mPos").textContent = t ? mmss(t.pos) : ""; $("mDur").textContent = t && t.dur ? mmss(t.dur) : "";
+  $("mBar").style.width = t && t.dur ? (100 * t.pos / t.dur) + "%" : "0";
+}
+function setCover(box, url) {
+  if (url) { if (box.dataset.url !== url) { box.dataset.url = url; box.innerHTML = ""; box.append(el("img", {src: url, alt: "Album cover", style: "width:100%;height:100%;border-radius:inherit;object-fit:cover"})); } }
+  else if (box.dataset.url !== "") { box.dataset.url = ""; box.innerHTML = "&#9835;"; }
+}
+$("pause").addEventListener("change", e => api.set_paused(e.target.checked));
+
+// ---- Stats ----
+async function loadStats() {
+  const g = await api.gpus();
+  $("gpuCount").textContent = `${g.list.length} found on this PC`;
+  const list = $("gpuList"); list.innerHTML = "";
+  g.list.forEach(x => {
+    const sub = x.source === "nvml" ? "Load, temperature, memory and clock, from NVIDIA's driver" : "Load and memory, from Windows";
+    const val = [pct(x.load), x.temp != null ? x.temp + "°C" : null].filter(Boolean).join("  ");
+    const sel = g.choice === x.name || (g.choice === "auto" && x.shown);
+    list.append(el("label", {class: "check", style: `padding:10px 12px;border-radius:8px;border:2px solid ${sel ? "var(--accent)" : "var(--line)"}`},
+      el("input", {type: "radio", name: "gpu", value: x.name, checked: sel, onchange: () => api.set_gpu(x.name).then(loadStats)}),
+      el("span", {class: "grow"}, el("div", {}, x.name), el("div", {class: "small muted"}, sub)), el("span", {}, val)));
+  });
+  $("gpuBusiest").checked = g.choice === "busiest";
+  $("every").value = String(g.every);
+}
+$("gpuBusiest").addEventListener("change", () => api.set_gpu("busiest").then(loadStats));
+$("every").addEventListener("change", e => api.set_stats_every(+e.target.value));
+
+// ---- Sounds ----
+async function loadSounds(data) {
+  const d = data || await api.sounds();
+  $("soundMsg").textContent = d.error || ""; $("soundMsg").className = "msg" + (d.error ? " bad" : "");
+  const grid = $("soundGrid"); grid.innerHTML = "";
+  d.slots.forEach((s, i) => {
+    const has = !!s.file;
+    const name = el("input", {type: "text", value: s.name, maxlength: 14, "aria-label": `Sound ${i + 1} name`, style: "height:30px;font-size:13px", disabled: !has,
+      onchange: e => api.rename_sound(i, e.target.value).then(loadSounds)});
+    grid.append(el("div", {class: "tile" + (has ? "" : " empty")},
+      el("div", {class: "row small muted"}, `Sound ${i + 1}`), name,
+      el("span", {class: "small muted"}, has ? `${s.file}, ${mmss(Math.round(s.duration))}` : "No file yet"),
+      el("div", {class: "row"},
+        has ? el("button", {class: "btn small", onclick: () => api.play_sound(i)}, "Play") : "",
+        el("button", {class: "btn small", onclick: () => api.choose_sound(i).then(loadSounds)}, has ? "Change" : "Choose a file"),
+        has ? el("button", {class: "btn small", "aria-label": `Remove sound ${i + 1}`, onclick: () => api.clear_sound(i).then(loadSounds)}, "Remove") : "")));
+  });
+  const out = $("out"); out.innerHTML = "";
+  out.append(el("option", {value: ""}, "The system's default"));
+  d.outputs.forEach(o => out.append(el("option", {value: o, selected: o === d.output}, o)));
+  $("vol").value = Math.round(d.volume * 100); $("volTxt").textContent = $("vol").value + "%";
+}
+$("out").addEventListener("change", e => api.set_sound_output(e.target.value));
+$("vol").addEventListener("input", e => { $("volTxt").textContent = e.target.value + "%"; });
+$("vol").addEventListener("change", e => api.set_sound_volume(e.target.value / 100));
+$("stopAll").addEventListener("click", () => api.stop_sounds());
+$("openSounds").addEventListener("click", () => api.open_sounds_folder());
+
+// ---- Now playing ----
+async function loadMusic(data) {
+  const m = data || await api.media();
+  $("srcAny").checked = m.source === "any"; $("srcOne").checked = m.source !== "any";
+  const apps = [...new Set([...(m.apps || []), ...(m.source !== "any" ? [m.source] : []), "Spotify", "Chrome", "Opera GX"])];
+  const box = $("srcApps"); box.innerHTML = "";
+  apps.forEach(a => box.append(el("button", {class: "chip", "aria-pressed": String(m.source === a), onclick: () => api.set_media("media_source", a).then(loadMusic)}, a)));
+  $("mSounds").checked = m.sounds; $("mLock").checked = m.lock; $("mCoverOn").checked = m.cover;
+}
+$("srcAny").addEventListener("change", () => api.set_media("media_source", "any").then(loadMusic));
+$("mSounds").addEventListener("change", e => api.set_media("music_sounds", e.target.checked));
+$("mLock").addEventListener("change", e => api.set_media("music_lock", e.target.checked));
+$("mCoverOn").addEventListener("change", e => api.set_media("music_cover", e.target.checked));
+
+// ---- Keys per app ----
+const KEYS = []; for (const c of "abcdefghijklmnopqrstuvwxyz0123456789") KEYS.push([c.toUpperCase(), c.charCodeAt(0)]);
+for (let i = 1; i <= 12; i++) KEYS.push(["F" + i, 0xC1 + i]); for (let i = 13; i <= 24; i++) KEYS.push(["F" + i, 0xF0 + i - 13]);
+KEYS.push(["Enter", 0xB0], ["Esc", 0xB1], ["Backspace", 0xB2], ["Tab", 0xB3], ["Space", 32], ["Up", 0xDA], ["Down", 0xD9], ["Left", 0xD8], ["Right", 0xD7], ["Home", 0xD2], ["End", 0xD5], ["Page up", 0xD3], ["Page down", 0xD6], ["Insert", 0xD1], ["Delete", 0xD4], ["Print screen", 0xCE]);
+for (const c of "-=[];',./`\\") KEYS.push([c, c.charCodeAt(0)]);
+const MEDIA = [["Play / pause", 0xCD], ["Next track", 0xB5], ["Previous track", 0xB6], ["Stop", 0xB7], ["Mute", 0xE2], ["Volume up", 0xE9], ["Volume down", 0xEA]];
+const P = [["Copy", "Copy", "Copy", 1, 1, 99], ["Paste", "Paste", "Paste", 1, 1, 118], ["Cut", "Cut", "Cut", 1, 1, 120], ["Undo", "Undo", "Undo", 1, 1, 122], ["Redo", "Redo", "Redo", 1, 1, 121],
+  ["Save", "Save", "Save", 1, 1, 115], ["Find", "Find", "Eye", 1, 1, 102], ["New tab", "New tab", "Plus", 1, 1, 116], ["Close tab", "Close tab", "Cross", 1, 1, 119], ["Reopen closed tab", "Reopen", "Refresh", 1, 3, 116],
+  ["Refresh (F5)", "Refresh", "Loop", 1, 0, 0xC6], ["Screenshot (snip)", "Snip", "Image", 1, 10, 115], ["Show desktop", "Desktop", "Home", 1, 8, 100], ["Switch window", "Switch", "Shuffle", 1, 4, 0xB3],
+  ["Play / pause", "Play", "Play", 2, 0, 0xCD], ["Next track", "Next", "Next", 2, 0, 0xB5], ["Previous track", "Prev", "Previous", 2, 0, 0xB6], ["Mute sound", "Mute", "Mute", 2, 0, 0xE2]];
+const W = {Ctrl: 1, Shift: 2, Alt: 4, Win: 8};
+let K = null, curProf = null, curKey = 0;
+function opts(sel, list) { sel.innerHTML = ""; list.forEach(([n, v]) => sel.append(el("option", {value: v}, n))); }
+opts($("kKey"), KEYS); opts($("kMedia"), MEDIA); opts($("kPreset"), P.map((p, i) => [p[0], i]));
+async function loadKeys(data) {
+  K = data || await api.profiles();
+  opts($("kIcon"), K.icons.map(n => [n, n]));
+  if (!curProf || !K.profiles.some(p => p.name === curProf)) curProf = K.profiles[0]?.name || null;
+  const list = $("profList"); list.innerHTML = "";
+  K.profiles.forEach(p => list.append(el("button", {"aria-current": String(p.name === curProf), onclick: () => { curProf = p.name; loadKeys(K); }},
+    p.name, el("small", {}, p.exe + (K.current === p.name ? ", in front now" : "")))));
+  $("autoSwitch").checked = K.mode === "auto";
+  const prof = K.profiles.find(p => p.name === curProf);
+  $("keyEdit").hidden = !prof; $("delProf").hidden = !prof;
+  $("profName").textContent = prof ? prof.name : "No apps yet"; $("profSub").textContent = prof ? `Used while ${prof.exe} is the window in front` : "Add an app to give it its own keys.";
+  const grid = $("keyGrid"); grid.innerHTML = "";
+  for (let i = 0; i < 14; i++) {
+    const own = prof && prof.keys[String(i)], usual = K.deck_keys[i];
+    grid.append(el("button", {class: own ? "" : "usual", "aria-pressed": String(i === curKey), onclick: () => { curKey = i; loadKeys(K); }},
+      el("b", {}, String(i + 1)), own ? own.label || "-" : (usual ? usual.label : "-")));
+  }
+  if (prof) editKey(prof);
+}
+function editKey(prof) {
+  const own = prof.keys[String(curKey)];
+  $("keyTitle").textContent = `Key ${curKey + 1}`;
+  const k = own || {kind: "usual", mods: 0, code: 0, icon: "None", label: "", text: ""};
+  const p = own ? P.findIndex(x => x[3] === k.kind && x[4] === k.mods && x[5] === k.code) : -1;
+  $("kKind").value = !own ? "usual" : p >= 0 ? "preset" : String(k.kind);
+  if (p >= 0) $("kPreset").value = p;
+  for (const m in W) $("m" + m).checked = !!(k.mods & W[m]);
+  $("kKey").value = k.code; $("kMedia").value = k.code; $("kText").value = k.text || ""; $("kLabel").value = k.label || ""; $("kIcon").value = k.icon || "None";
+  kindShown(); $("keyMsg").textContent = "";
+}
+function kindShown() { const v = $("kKind").value; $("kPresetBox").hidden = v !== "preset"; $("kShortBox").hidden = v !== "1"; $("kMediaBox").hidden = v !== "2"; $("kTextBox").hidden = v !== "3"; $("kLabelBox").hidden = $("kIconBox").hidden = v === "usual"; }
+$("kKind").addEventListener("change", kindShown);
+$("kPreset").addEventListener("change", () => { const p = P[+$("kPreset").value]; $("kLabel").value = p[1]; $("kIcon").value = p[2]; });
+$("kSave").addEventListener("click", async () => {
+  const v = $("kKind").value;
+  if (v === "usual") { await api.clear_profile_key(curProf, curKey).then(loadKeys); $("keyMsg").textContent = "Key " + (curKey + 1) + " does what it always does."; $("keyMsg").className = "msg ok"; return; }
+  const k = {label: $("kLabel").value, icon: $("kIcon").value, mods: 0, code: 0, text: "", kind: 0};
+  if (v === "preset") { const p = P[+$("kPreset").value]; k.kind = p[3]; k.mods = p[4]; k.code = p[5]; }
+  else if (v === "1") { k.kind = 1; for (const m in W) if ($("m" + m).checked) k.mods |= W[m]; k.code = +$("kKey").value; }
+  else if (v === "2") { k.kind = 2; k.code = +$("kMedia").value; }
+  else if (v === "3") { k.kind = 3; k.text = $("kText").value; }
+  await api.set_profile_key(curProf, curKey, k).then(loadKeys);
+  $("keyMsg").textContent = "Saved. The deck uses it while this app is in front."; $("keyMsg").className = "msg ok";
+});
+$("autoSwitch").addEventListener("change", e => api.set_keys_mode(e.target.checked ? "auto" : "usual").then(loadKeys));
+$("delProf").addEventListener("click", () => { if (curProf && confirm(`Remove ${curProf}'s keys?`)) api.remove_profile(curProf).then(d => { curProf = null; loadKeys(d); }); });
+$("addApp").addEventListener("click", async () => {
+  const apps = await api.running_apps(); const list = $("appList"); list.innerHTML = "";
+  if (!apps.length) list.append(el("p", {class: "muted"}, "No app windows found."));
+  apps.forEach(a => list.append(el("button", {onclick: () => { $("appDialog").close(); api.add_profile(a.exe, a.name).then(d => { curProf = a.name; loadKeys(d); }); }}, a.name, el("small", {}, a.exe))));
+  $("appDialog").showModal();
+});
+$("appCancel").addEventListener("click", () => $("appDialog").close());
+
+// ---- Knobs ----
+const TURNS = [["sysvol", "Whole PC volume"], ["app", "One app's volume"], ["mic", "Microphone level"], ["scroll", "Scroll"], ["zoom", "Zoom"], ["tracks", "Previous / next track"]];
+const PRESSES = [["default", "The knob's own (mute, middle click, reset zoom)"], ["mute", "Mute"], ["play", "Play / pause"], ["none", "Nothing"]];
+async function loadKnobs(data) {
+  const d = data || await api.knobs();
+  const box = $("knobCards"); box.innerHTML = "";
+  d.knobs.forEach((k, i) => {
+    const turn = el("select", {"aria-label": `Knob ${i + 1} turn`, onchange: e => api.set_knob(i, e.target.value, k.press, e.target.value === "app" ? (k.app || "front") : null).then(loadKnobs)});
+    TURNS.forEach(([v, n]) => (d.windows || !["app"].includes(v)) && turn.append(el("option", {value: v, selected: k.turn === v}, n)));
+    const press = el("select", {"aria-label": `Knob ${i + 1} press`, onchange: e => api.set_knob(i, k.turn, e.target.value, k.app).then(loadKnobs)});
+    PRESSES.forEach(([v, n]) => press.append(el("option", {value: v, selected: k.press === v}, n)));
+    const card = el("section", {class: "card", "aria-label": `Knob ${i + 1}`, style: i === 1 ? "" : ""},
+      el("div", {class: "row"}, el("h2", {class: "grow"}, `Knob ${i + 1}`), el("span", {class: "small muted"}, k.label)),
+      el("label", {class: "small muted"}, "Turn", el("br"), turn));
+    if (k.turn === "app") {
+      const chips = el("div", {class: "row", role: "radiogroup", "aria-label": `App for knob ${i + 1}`});
+      [{exe: "front", name: "App in front"}, ...d.apps].forEach(a => chips.append(el("button", {class: "chip", "aria-pressed": String((k.app || "").toLowerCase() === a.exe.toLowerCase()),
+        onclick: () => api.set_knob(i, "app", k.press, a.exe).then(loadKnobs)}, a.name)));
+      card.append(chips);
+    }
+    card.append(el("label", {class: "small muted"}, "Press", el("br"), press));
+    box.append(card);
+  });
+}
+
+// ---- Options ----
+async function loadOptions(data) {
+  const o = data || await api.options();
+  $("oStart").checked = o.start_with_os; $("oHidden").checked = o.start_hidden;
+  $("pAuto").checked = o.port === "auto"; $("pFixed").checked = o.port !== "auto";
+  const sel = $("pSel"); sel.innerHTML = ""; const want = o.port !== "auto" ? o.port : o.current; o.ports.forEach(p => sel.append(el("option", {value: p, selected: p === want}, p)));
+  document.querySelectorAll("[data-theme]").forEach(b => b.matches("button") && b.setAttribute("aria-pressed", String(b.dataset.theme === o.theme)));
+  document.documentElement.dataset.theme = o.theme;
+}
+$("oStart").addEventListener("change", e => api.set_option("start_with_os", e.target.checked).then(loadOptions));
+$("oHidden").addEventListener("change", e => api.set_option("start_hidden", e.target.checked));
+$("pAuto").addEventListener("change", () => api.set_option("port", "auto").then(loadOptions));
+$("pFixed").addEventListener("change", () => $("pSel").value && api.set_option("port", $("pSel").value).then(loadOptions));
+$("pSel").addEventListener("change", e => $("pFixed").checked && api.set_option("port", e.target.value));
+document.querySelectorAll("button[data-theme]").forEach(b => b.addEventListener("click", () => api.set_option("theme", b.dataset.theme).then(loadOptions)));
+$("openLog").addEventListener("click", () => api.open_log());
+
+// ---- start ----
+function ready() {
+  api = window.pywebview.api;
+  api.options().then(o => document.documentElement.dataset.theme = o.theme);
+  tick(); setInterval(tick, 1000);
+}
+if (window.pywebview && window.pywebview.api) ready(); else window.addEventListener("pywebviewready", ready);
+</script>
+</body>
+</html>

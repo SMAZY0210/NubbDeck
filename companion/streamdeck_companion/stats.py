@@ -188,8 +188,64 @@ class StatsReader:
         self._net_t = time.monotonic()
         self.nvidia = NvidiaGpus()
         self.winload = WindowsGpuLoad() if IS_WINDOWS else None
-        self.other_names = [n for n in windows_adapter_names() if not any(n in g.name or g.name in n for g in self.nvidia.gpus)] if IS_WINDOWS else []
+        self.choice = "auto"   # settings "gpu": "auto", "busiest" or a GPU's name
+        self.gpus = self._list_gpus()
         self.cpu_freq_counter = self._cpu_perf_counter()
+
+    def _list_gpus(self):
+        """Every GPU: NVIDIA's through NVML, the rest (and any NVML misses) through Windows."""
+        gpus = list(self.nvidia.gpus)
+        if not IS_WINDOWS:
+            return gpus
+        try:
+            from .dxgi import adapters
+            found = adapters()
+        except Exception:
+            found = []
+        if self.winload:
+            self.winload.update()
+        seen = {g.name for g in gpus}
+        # The same card can be listed twice (a remote-desktop display, say): keep the one with counters
+        counted = set(self.winload.load_by_adapter) if self.winload else set()
+        found.sort(key=lambda a: a["luid"] not in counted)
+        for a in found:
+            if a["name"] in seen:
+                for g in gpus:
+                    if g.name == a["name"] and not hasattr(g, "luid"):
+                        g.luid = a["luid"]
+                continue
+            seen.add(a["name"])
+            g = Gpu(a["name"], "windows")
+            g.luid = a["luid"]
+            g.vram_total = a["vram_gb"] or None
+            gpus.append(g)
+        if not gpus:
+            for n in windows_adapter_names():
+                gpus.append(Gpu(n, "windows"))
+        log.info("GPUs: %s", [(g.name, g.source) for g in gpus])
+        return gpus
+
+    def _update_gpus(self):
+        self.nvidia.update()
+        if self.winload:
+            self.winload.update()
+            for g in self.gpus:
+                luid = getattr(g, "luid", None)
+                if g.source == "windows" and luid:
+                    g.load = self.winload.load_by_adapter.get(luid, 0.0)
+                    g.vram_used = self.winload.vram_by_adapter.get(luid)
+
+    def gpu(self):
+        """The GPU shown on the deck, as chosen in Stats (by default an NVIDIA card first)."""
+        self._update_gpus()
+        if not self.gpus:
+            return Gpu("GPU", "windows")
+        if self.choice == "busiest":
+            return max(self.gpus, key=lambda g: g.load or 0)
+        for g in self.gpus:
+            if g.name == self.choice:
+                return g
+        return self.gpus[0]
 
     def _cpu_perf_counter(self):
         # psutil's cpu_freq() on Windows is the base clock; "% Processor Performance" scales it to now
@@ -216,20 +272,6 @@ class StatsReader:
             except Exception:
                 pass
         return base
-
-    def gpu(self):
-        """The GPU shown on the deck: the first NVIDIA card, else the busiest adapter Windows reports."""
-        self.nvidia.update()
-        if self.nvidia.gpus:
-            return self.nvidia.gpus[0]
-        g = Gpu(self.other_names[0] if self.other_names else "GPU", "windows")
-        if self.winload:
-            self.winload.update()
-            if self.winload.load_by_adapter:
-                busiest = max(self.winload.load_by_adapter, key=self.winload.load_by_adapter.get)
-                g.load = self.winload.load_by_adapter[busiest]
-                g.vram_used = self.winload.vram_by_adapter.get(busiest)
-        return g
 
     def read(self):
         now = time.monotonic()

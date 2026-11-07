@@ -300,6 +300,7 @@ struct Music {
 };
 static Music music;
 static bool musicDirty = false;      // the shown track changed: redraw what shows it
+static bool musicOnSoundsOn = true, musicOnLockOn = true;   // where the PC app wants it shown
 static const int COVER_PX = 120;
 static uint8_t *coverPixels = nullptr, *coverIncoming = nullptr;   // RGB565, in PSRAM
 static lv_image_dsc_t coverDsc;
@@ -1150,12 +1151,12 @@ static lv_obj_t *musicPill(lv_obj_t *parent) {
     return p;
 }
 
-static bool musicOnLock() { return musicActive() && music.playing; }
+static bool musicOnLock() { return musicOnLockOn && musicActive() && music.playing; }
 
 static void buildSounds() {
     const ThemeColors &th = theme();
     statusBar("Sounds", true);
-    if (mode == MODE_NONE && musicActive()) {
+    if (mode == MODE_NONE && musicActive() && musicOnSoundsOn) {
         buildSoundsWithMusic();
         return;
     }
@@ -3411,6 +3412,19 @@ static void handlePcLine(char *line) {
             coverAskedAt = millis();
         }
         coverInId[0] = 0;
+    } else if (!strcmp(cmd, "mopt")) {
+        // "mopt sounds=1 lock=1": where the music shows
+        for (char *kv = strtok_r(nullptr, " ", &save); kv; kv = strtok_r(nullptr, " ", &save)) {
+            if (!strncmp(kv, "sounds=", 7)) musicOnSoundsOn = kv[7] == '1';
+            else if (!strncmp(kv, "lock=", 5)) musicOnLockOn = kv[5] == '1';
+        }
+        musicDirty = true;
+    } else if (!strcmp(cmd, "keysget")) {
+        // the saved keys, for the PC app's key editor: "!key <i> kind= mods= code= icon=<name> | label | text"
+        for (int i = 0; i < KEY_COUNT; i++) {
+            const KeyCfg &k = hidKeyConfig(i);
+            Serial.printf("!key %d kind=%u mods=%u code=%u icon=%s | %s | %s\n", i, k.kind, k.mods, k.code, hidIconName(k.icon), k.label, k.text);
+        }
     } else if (!strcmp(cmd, "kp")) {
         // "kp | <name>": a key set starts ("kp |" alone: back to the usual keys); 'kk' lines follow
         char *f = text ? text : (char *)"";

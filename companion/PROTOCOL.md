@@ -61,3 +61,11 @@ app sends stats every second, which keeps the link up.
 | `@ke` | PC to deck | The set is complete: the deck shows its name in the status bar and a "Keys switched" note. |
 
 The deck sends the keys itself, as before; when the app goes, it drops the set.
+
+## Phase 6: the settings window
+
+| Line | Direction | Meaning |
+|---|---|---|
+| `@mopt sounds=1 lock=1` | PC to deck | Where the music shows: on the Sounds page, and as a line on the lock screen. On connect and when changed in the window. |
+| `@keysget` | PC to deck | Send the saved keys, for the window's key editor. Once per connection. |
+| `!key <i> kind=<k> mods=<m> code=<c> icon=<name> \| <label> \| <text>` | deck to PC | One saved key (0-13), the same fields as `@kk`. |

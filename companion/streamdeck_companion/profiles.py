@@ -78,6 +78,10 @@ class ProfileWatcher:
     def mode(self):
         return self.settings.data.get("keys_mode", "auto")
 
+    def refresh(self):
+        """A set was edited: send it again."""
+        self._decide(force=True)
+
     def set_mode(self, mode):
         self.settings.data["keys_mode"] = mode
         self.settings.save()

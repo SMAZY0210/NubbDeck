@@ -44,6 +44,7 @@ class Track:
         self.duration = 0.0
         self.at = time.monotonic()
         self.cover = None        # RGB565 bytes, COVER_SIZE x COVER_SIZE, or None
+        self.cover_url = None    # the same cover as a PNG data URL, for the settings window
 
     @property
     def key(self):
@@ -54,13 +55,22 @@ class Track:
         return min(p, self.duration) if self.duration else p
 
 
-def to_rgb565(image_bytes):
+def square(image_bytes):
     from PIL import Image
     img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
     w, h = img.size
     side = min(w, h)   # centre square: video thumbnails are wide
     img = img.crop(((w - side) // 2, (h - side) // 2, (w - side) // 2 + side, (h - side) // 2 + side))
-    img = img.resize((COVER_SIZE, COVER_SIZE), Image.LANCZOS)
+    return img.resize((COVER_SIZE, COVER_SIZE), Image.LANCZOS)
+
+
+def png_url(img):
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def to_rgb565(img):
     out = bytearray(COVER_SIZE * COVER_SIZE * 2)
     i = 0
     for r, g, b in img.getdata():
@@ -74,8 +84,10 @@ def to_rgb565(image_bytes):
 class MediaWatcher:
     """Polls the current media session once a second in its own thread."""
 
-    def __init__(self):
+    def __init__(self, settings=None):
+        self.settings = settings
         self.track = None          # Track, or None when nothing is playing or paused
+        self.apps = []             # friendly names of the apps with a media session now
         self.ok = platform.system() == "Windows"
         self._stop = threading.Event()
 
@@ -99,7 +111,16 @@ class MediaWatcher:
         cover = None
         while not self._stop.is_set():
             try:
-                session = manager.get_current_session()
+                source = self.settings.get("media_source") if self.settings else "any"
+                try:
+                    sessions = list(manager.get_sessions())
+                except Exception:
+                    sessions = []
+                self.apps = list(dict.fromkeys(friendly_app(x.source_app_user_model_id) for x in sessions))
+                if source and source != "any":
+                    session = next((x for x in sessions if friendly_app(x.source_app_user_model_id) == source), None)
+                else:
+                    session = manager.get_current_session()
                 if session is None:
                     self.track = None
                 else:
@@ -126,7 +147,7 @@ class MediaWatcher:
                     if t.key != cover_key:
                         cover_key = t.key
                         cover = await self._cover(props.thumbnail)
-                    t.cover = cover
+                    t.cover, t.cover_url = cover if cover else (None, None)
                     self.track = t if t.title else None
             except Exception as e:
                 log.debug("media read failed: %s", e)
@@ -145,7 +166,8 @@ class MediaWatcher:
             buf = Buffer(size)
             await stream.read_async(buf, size, InputStreamOptions.READ_AHEAD)
             data = bytes(memoryview(buf)[:buf.length])
-            return to_rgb565(data)
+            img = square(data)
+            return to_rgb565(img), png_url(img)
         except Exception as e:
             log.debug("no cover: %s", e)
             return None

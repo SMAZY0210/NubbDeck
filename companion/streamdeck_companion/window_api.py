@@ -1,0 +1,275 @@
+"""What the settings window (ui/index.html) can ask the app. Every method returns plain data."""
+import logging
+import os
+import platform
+import sys
+
+from .audio import friendly
+from .profiles import IGNORED
+from .sounds import DEFAULT_NAMES
+
+log = logging.getLogger("window")
+IS_WINDOWS = platform.system() == "Windows"
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+# The deck's key icons, by name (src/hal/usb_hid.cpp ICONS)
+ICONS = ["None", "Copy", "Paste", "Cut", "Undo", "Redo", "Save", "Image", "Folder", "Home", "Lock", "Eye", "Play", "Pause",
+         "Previous", "Next", "Stop", "Mute", "Volume", "Quiet", "Mic", "Video", "Tick", "Cross", "List", "Settings",
+         "Keyboard", "Refresh", "Plus", "Minus", "Edit", "Trash", "Upload", "Download", "Bell", "Mail", "Call", "Wi-Fi",
+         "Power", "Bolt", "File", "Up", "Down", "Shuffle", "Loop", "Warning", "Location", "Bluetooth"]
+
+
+def visible_apps():
+    """Programs with a window on screen now: [{exe, name}]."""
+    if not IS_WINDOWS:
+        return []
+    import psutil
+    import win32gui
+    import win32process
+    found = {}
+
+    def each(hwnd, _):
+        if win32gui.IsWindowVisible(hwnd) and win32gui.GetWindowText(hwnd):
+            try:
+                _, pid = win32process.GetWindowThreadProcessId(hwnd)
+                exe = psutil.Process(pid).name()
+                if exe.lower() not in IGNORED and exe.lower() != "applicationframehost.exe":
+                    found.setdefault(exe, friendly(exe))
+            except Exception:
+                pass
+        return True
+    win32gui.EnumWindows(each, None)
+    return sorted(({"exe": e, "name": n} for e, n in found.items()), key=lambda a: a["name"].lower())
+
+
+class WindowApi:
+    def __init__(self, app):
+        self._app = app
+        self._window = None
+
+    def attach(self, window):
+        self._window = window
+
+    # ---- Deck ----
+    def state(self):
+        a = self._app
+        s = a.last or {}
+        t = a.media.track
+        return {
+            "connected": a.link.connected,
+            "port": a.link.port_name,
+            "battery": a.link.battery,
+            "fw": a.link.info.get("fw"),
+            "keys_now": a.profiles.current["name"] if a.profiles.current else None,
+            "front": friendly(a.profiles.front) if a.profiles.front else None,
+            "front_exe": a.profiles.front,
+            "stats": {k: s.get(k) for k in ("cpu", "cput", "cpumhz", "gpu", "gput", "gpumhz", "gpuw", "ram", "ramu", "ramt",
+                                             "down", "up", "vramu", "vramt", "gpuname")},
+            "cpuname": a.cpu,
+            "track": None if t is None else {"app": t.app, "title": t.title, "artist": t.artist, "album": t.album,
+                                             "playing": t.playing, "pos": int(t.position_now()), "dur": int(t.duration),
+                                             "cover": t.cover_url},
+            "paused": a.paused,
+        }
+
+    def set_paused(self, on):
+        self._app.paused = bool(on)
+        return True
+
+    # ---- Stats ----
+    def gpus(self):
+        a = self._app
+        shown = a.stats.gpu()
+        return {"choice": a.settings.get("gpu"), "every": a.settings.get("stats_every"),
+                "list": [{"name": g.name, "source": g.source, "load": g.load, "temp": g.temp, "vram": g.vram_used,
+                          "vram_total": g.vram_total, "shown": g is shown} for g in a.stats.gpus]}
+
+    def set_gpu(self, choice):
+        self._app.settings.set("gpu", choice)
+        self._app.stats.choice = choice
+        return self.gpus()
+
+    def set_stats_every(self, seconds):
+        self._app.settings.set("stats_every", max(1, min(5, int(seconds))))
+        return True
+
+    # ---- Sounds ----
+    def sounds(self):
+        b = self._app.sounds
+        return {"slots": [{"name": s.name, "file": os.path.basename(s.path) if s.path else None, "duration": round(s.duration, 1),
+                           "default_name": DEFAULT_NAMES[i]} for i, s in enumerate(b.slots)],
+                "outputs": b.outputs(), "output": self._app.settings.get("sound_device"),
+                "volume": self._app.settings.get("sound_volume"), "folder": b.folder}
+
+    def choose_sound(self, i):
+        import webview
+        picked = self._window.create_file_dialog(webview.FileDialog.OPEN if hasattr(webview, "FileDialog") else webview.OPEN_DIALOG,
+                                                 file_types=("Sound files (*.mp3;*.wav;*.ogg;*.flac)",))
+        if not picked:
+            return self.sounds()
+        path = picked[0] if isinstance(picked, (list, tuple)) else picked
+        try:
+            self._app.sounds.assign(int(i), path)
+        except Exception as e:
+            return {"error": str(e), **self.sounds()}
+        return self.sounds()
+
+    def clear_sound(self, i):
+        self._app.sounds.clear(int(i))
+        return self.sounds()
+
+    def rename_sound(self, i, name):
+        self._app.sounds.rename(int(i), name)
+        return self.sounds()
+
+    def play_sound(self, i):
+        return self._app.sounds.play(int(i))
+
+    def stop_sounds(self):
+        self._app.sounds.stop()
+        return True
+
+    def set_sound_volume(self, v):
+        v = max(0.0, min(1.0, float(v)))
+        self._app.settings.set("sound_volume", v)
+        self._app.sounds.volume = v
+        return True
+
+    def set_sound_output(self, name):
+        name = name or None
+        self._app.settings.set("sound_device", name)
+        self._app.sounds.device = name
+        return True
+
+    def open_sounds_folder(self):
+        from .app import open_folder
+        open_folder(self._app.sounds.folder)
+        return True
+
+    # ---- Now playing ----
+    def media(self):
+        st = self._app.settings
+        return {"source": st.get("media_source"), "apps": self._app.media.apps,
+                "sounds": st.get("music_sounds"), "lock": st.get("music_lock"), "cover": st.get("music_cover")}
+
+    def set_media(self, key, value):
+        if key not in ("media_source", "music_sounds", "music_lock", "music_cover"):
+            return False
+        self._app.settings.set(key, value)
+        self._app.media_options_changed()
+        return self.media()
+
+    # ---- Keys per app ----
+    def profiles(self):
+        a = self._app
+        return {"profiles": a.profiles.profiles(), "mode": a.profiles.mode(), "deck_keys": a.deck_keys, "icons": ICONS,
+                "current": a.profiles.current["name"] if a.profiles.current else None}
+
+    def running_apps(self):
+        return visible_apps()
+
+    def add_profile(self, exe, name=None):
+        profs = self._app.profiles.profiles()
+        if not any((p.get("exe") or "").lower() == exe.lower() for p in profs):
+            profs.append({"name": (name or friendly(exe))[:22], "exe": exe, "keys": {}})
+            self._app.settings.set("profiles", profs)
+        return self.profiles()
+
+    def remove_profile(self, name):
+        profs = [p for p in self._app.profiles.profiles() if p.get("name") != name]
+        self._app.settings.set("profiles", profs)
+        self._app.profiles.refresh()
+        return self.profiles()
+
+    def set_profile_key(self, name, key, cfg):
+        for p in self._app.profiles.profiles():
+            if p.get("name") == name:
+                clean = {"kind": int(cfg.get("kind", 0)), "mods": int(cfg.get("mods", 0)) & 15, "code": int(cfg.get("code", 0)),
+                         "icon": cfg.get("icon") if cfg.get("icon") in ICONS else "None",
+                         "label": str(cfg.get("label", ""))[:10], "text": str(cfg.get("text", ""))[:40]}
+                p.setdefault("keys", {})[str(int(key))] = clean
+        self._app.settings.save()
+        self._app.profiles.refresh()
+        return self.profiles()
+
+    def clear_profile_key(self, name, key):
+        for p in self._app.profiles.profiles():
+            if p.get("name") == name:
+                p.get("keys", {}).pop(str(int(key)), None)
+        self._app.settings.save()
+        self._app.profiles.refresh()
+        return self.profiles()
+
+    def set_keys_mode(self, mode):
+        self._app.profiles.set_mode(mode)
+        return self.profiles()
+
+    # ---- Knobs ----
+    def knobs(self):
+        a = self._app
+        return {"knobs": [dict(a.settings.knob(k), label=a.knob_label(k)) for k in range(3)],
+                "apps": [{"exe": e, "name": friendly(e)} for e in dict.fromkeys(a.audio.apps() + a.settings.data["recent_apps"])],
+                "windows": IS_WINDOWS}
+
+    def set_knob(self, k, turn, press, app=None):
+        self._app.set_knob(int(k), turn=turn, press=press, app=app)
+        return self.knobs()
+
+    # ---- Options ----
+    def options(self):
+        from serial.tools import list_ports
+        st = self._app.settings
+        return {"start_with_os": self._autostart(), "start_hidden": st.get("start_hidden"), "port": st.get("port"),
+                "ports": [p.device for p in list_ports.comports()], "current": self._app.link.port_name, "theme": st.get("theme"), "windows": IS_WINDOWS}
+
+    def set_option(self, key, value):
+        if key == "start_with_os":
+            self._set_autostart(bool(value))
+        elif key in ("start_hidden", "port", "theme"):
+            self._app.settings.set(key, value)
+        return self.options()
+
+    def open_log(self):
+        from .app import data_dir, open_folder
+        path = os.path.join(data_dir(), "companion.log")
+        if IS_WINDOWS:
+            os.startfile(path)
+        else:
+            open_folder(data_dir())
+        return True
+
+    def _command(self):
+        exe = sys.executable
+        if IS_WINDOWS and exe.lower().endswith("python.exe"):
+            exe = exe[:-10] + "pythonw.exe"   # no console window at sign-in
+        run = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "run.pyw")
+        return f'"{exe}" "{run}"'
+
+    def _autostart(self):
+        if not IS_WINDOWS:
+            return False
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+                winreg.QueryValueEx(k, "StreamdeckV2")
+                return True
+        except OSError:
+            return False
+
+    def _set_autostart(self, on):
+        if not IS_WINDOWS:
+            return
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+            if on:
+                winreg.SetValueEx(k, "StreamdeckV2", 0, winreg.REG_SZ, self._command())
+            else:
+                try:
+                    winreg.DeleteValue(k, "StreamdeckV2")
+                except OSError:
+                    pass
+
+    def hide(self):
+        if self._window:
+            self._window.hide()
+        return True

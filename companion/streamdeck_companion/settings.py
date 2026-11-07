@@ -16,6 +16,17 @@ DEFAULTS = {
         {"turn": "zoom", "press": "default", "app": None},
     ],
     "recent_apps": ["Discord.exe", "Spotify.exe", "chrome.exe", "opera.exe"],
+    "gpu": "auto",               # "auto" (an NVIDIA card first), "busiest", or a GPU's name
+    "stats_every": 1,            # seconds between updates to the deck
+    "sound_volume": 0.8,
+    "sound_device": None,        # an output's name, or None for the system's default
+    "media_source": "any",       # "any", or a program name ("Spotify.exe")
+    "music_sounds": True,        # show the music on the deck's Sounds page
+    "music_lock": True,          # a song line on the lock screen
+    "music_cover": True,         # send album covers
+    "start_hidden": True,        # start in the tray without opening the window
+    "port": "auto",              # "auto", or a port name ("COM8")
+    "theme": "dark",             # "dark", "light" or "system"
 }
 
 
@@ -27,13 +38,20 @@ class Settings:
         try:
             with open(self.path, encoding="utf-8") as f:
                 saved = json.load(f)
-            self.data.update({k: v for k, v in saved.items() if k in DEFAULTS})
+            self.data.update(saved)   # everything saved, including keys DEFAULTS doesn't list (key sets)
         except FileNotFoundError:
             pass
         except Exception as e:
             log.warning("settings unreadable, using defaults: %s", e)
         knobs = self.data.get("knobs") or []
         self.data["knobs"] = [dict(DEFAULTS["knobs"][i], **(knobs[i] if i < len(knobs) else {})) for i in range(3)]
+
+    def get(self, key):
+        return self.data.get(key, DEFAULTS.get(key))
+
+    def set(self, key, value):
+        self.data[key] = value
+        self.save()
 
     def save(self):
         with self._lock:
