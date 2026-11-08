@@ -171,14 +171,19 @@ static void pressMods(uint8_t bits) {
     if (bits & MOD_WIN) pressModifier(KEY_LEFT_GUI);
 }
 
+// Bluetooth is the backup: it sends only while USB isn't set up. A PC on USB that is also paired
+// over Bluetooth would otherwise get every key twice (Paste pasting twice, volume moving 2 steps).
+static bool viaBle() { return !hidReady(); }
+
 static void tapMedia(uint16_t code) {
     media.press(code);
     delay(8);
     media.release();
-    bleMedia(code);
+    if (viaBle()) bleMedia(code);
 }
 
 static void bleShortcut(uint8_t mods, uint16_t code) {
+    if (!viaBle()) return;
     uint8_t usage = 0;
     if (code && !bleUsageFor(code, usage, mods)) return;
     bleTap(mods, usage);
@@ -200,12 +205,12 @@ void hidKey(int key) {
             break;
         case KK_TEXT:
             keyboard.print(k.text);
-            bleText(k.text);
+            if (viaBle()) bleText(k.text);
             break;
         default:
             break;
     }
-    const char *to = hidReady() && bleConnected() ? " (USB and Bluetooth)" : hidReady() ? "" : bleConnected() ? " (Bluetooth)" : " (nothing connected)";
+    const char *to = hidReady() ? "" : bleConnected() ? " (Bluetooth)" : " (nothing connected)";
     Serial.printf("hid: key %d -> %s%s\n", key + 1, k.label[0] ? k.label : "(no label)", to);
 }
 
@@ -231,7 +236,7 @@ void hidKnobAction(KnobTurnFn fn, int delta) {
             break;
         case KT_SCROLL:   // scroll whatever is under the mouse; clockwise scrolls down
             mouse.move(0, 0, (int8_t)constrain(-delta, -127, 127));
-            bleWheel((int8_t)constrain(-delta, -127, 127));
+            if (viaBle()) bleWheel((int8_t)constrain(-delta, -127, 127));
             break;
         case KT_ZOOM:   // zoom: Ctrl + wheel
             pressModifier(KEY_LEFT_CTRL);
@@ -239,11 +244,13 @@ void hidKnobAction(KnobTurnFn fn, int delta) {
             mouse.move(0, 0, (int8_t)constrain(delta, -127, 127));
             delay(4);
             keyboard.releaseAll();
-            bleHold(MOD_CTRL);
-            delay(8);
-            bleWheel((int8_t)constrain(delta, -127, 127));
-            delay(8);
-            bleRelease();
+            if (viaBle()) {
+                bleHold(MOD_CTRL);
+                delay(8);
+                bleWheel((int8_t)constrain(delta, -127, 127));
+                delay(8);
+                bleRelease();
+            }
             break;
     }
 }
@@ -256,7 +263,7 @@ void hidKnobPressAction(KnobPressFn fn) {
         case KPF_PC: break;
         case KPF_MIDDLE:
             mouse.click(MOUSE_MIDDLE);
-            bleClick(4);
+            if (viaBle()) bleClick(4);
             break;
         case KPF_ZOOMRESET: {   // reset zoom: Ctrl+0
             pressModifier(KEY_LEFT_CTRL);
