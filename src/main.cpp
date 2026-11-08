@@ -7,6 +7,7 @@
 #include "hal/sd_card.h"
 #include "hal/usb_hid.h"
 #include "hal/crumbs.h"
+#include "hal/tls_mem.h"
 #include "ui/theme.h"
 #include "ui/icons.h"
 #include "ui/app.h"
@@ -14,6 +15,7 @@
 #include "safe_serial.h"   // Serial that never waits (see the header)
 
 void setup() {
+    tlsMemBegin();   // before any HTTPS: its big buffers go to PSRAM
     hidBegin();   // keyboard, media keys and mouse wheel over USB, next to the serial port
     Serial.begin(115200);
     delay(300);
