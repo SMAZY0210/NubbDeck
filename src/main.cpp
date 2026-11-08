@@ -8,6 +8,7 @@
 #include "hal/usb_hid.h"
 #include "hal/crumbs.h"
 #include "hal/tls_mem.h"
+#include "hal/mem_marks.h"
 #include "ui/theme.h"
 #include "ui/icons.h"
 #include "ui/app.h"
@@ -21,12 +22,17 @@ void setup() {
     delay(300);
     Serial.printf("PSRAM: %u KB free\n", ESP.getFreePsram() / 1024);
     crumbsBegin();
+    memMark("start");
 
     lv_display_t *disp = displayBegin();
+    memMark("display, LVGL, touch");
     sdBegin();
+    memMark("SD card");
     iconsBegin();
     themeBegin(disp);
+    memMark("icons, theme");
     inputBegin();
+    memMark("input");
 #if TOUCH_ENABLED && TOUCH_TEST_MODE
     touchTestShow();
 #else

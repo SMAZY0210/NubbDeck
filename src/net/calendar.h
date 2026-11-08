@@ -27,7 +27,8 @@ struct CalData {
 };
 
 void calBegin();
-void calRefresh();                       // fetch soon (after Wi-Fi connects)
+void calRefresh();                // fetch soon (after Wi-Fi connects)
+uint32_t calStackSpare();   // stack bytes never used so far (serial 'H')
 bool calLinked();
 String calHost();                        // the link's host, for showing (never the secret path)
 bool calSetUrl(const String &url, String &problem);   // https:// or webcal://

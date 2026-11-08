@@ -39,6 +39,7 @@ struct WeatherData {
 void weatherBegin();
 void weatherSetLocation(float lat, float lon, bool fahrenheit);   // clears the old data and fetches again
 void weatherRefresh();                // fetch soon, for example right after Wi-Fi connects
+uint32_t weatherStackSpare();   // stack bytes never used so far (serial 'H')
 WeatherData weatherGet();
 uint32_t weatherVersion();            // goes up every time new data arrives
 WeatherKind weatherKind(int code, bool day);

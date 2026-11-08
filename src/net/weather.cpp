@@ -215,3 +215,6 @@ uint32_t aqiColor(int a) {
     if (a <= 300) return 0xA371F7;
     return 0x8E1B3B;
 }
+
+// Bytes of the task's stack never used so far (for sizing it; serial 'H')
+uint32_t weatherStackSpare() { return task ? (uint32_t)uxTaskGetStackHighWaterMark(task) : 0; }

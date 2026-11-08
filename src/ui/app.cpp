@@ -18,6 +18,7 @@
 #include "../hal/ble_hid.h"
 #include "../hal/display.h"
 #include "../hal/crumbs.h"
+#include "../hal/mem_marks.h"
 #include <mbedtls/base64.h>
 #include "../net/regions.h"
 #include "../net/weather.h"
@@ -4012,6 +4013,15 @@ static void pollSerial() {
             case 'c': disableLoopWDT(); touchCalibrate(); enableLoopWDT(); rebuild(); break;
             case 'R': crumbsPrint(); break;
             case 'M': appPrintLoad(); break;
+            case 'H':
+                memMarksPrint();
+                Serial.printf("mem: bluetooth %s, %s; stack never used: weather %u, calendar %u bytes (of 12288)\n", bleEnabled() ? "on" : "off",
+                              bleConnected() ? "connected" : "not connected", (unsigned)weatherStackSpare(), (unsigned)calStackSpare());
+                break;
+            case 'T':   // test: Bluetooth off or on (not saved), to see what its connection costs
+                bleSetEnabled(!bleEnabled());
+                memMark(bleEnabled() ? "test: Bluetooth on" : "test: Bluetooth off");
+                break;
             case '!': Serial.println("test: restarting"); Serial.flush(); delay(100); ESP.restart(); break;
             case 'f':   // fast-forward: the running phase ends in 3 s
                 if (!timerRunning) timerStartPause();
@@ -4118,16 +4128,21 @@ void appBegin() {
         cpuHistory[i] = 30;
         gpuHistory[i] = 60;
     }
+    memMark("prefs");
     bleBegin(bluetoothOn);
+    memMark("Bluetooth stack");
     weatherBegin();
     calBegin();
+    memMark("weather, calendar tasks");
     wifiBegin();
+    memMark("Wi-Fi started");
     applyRegion();
     scr = themeScreen(nullptr);
     lv_screen_load(scr);
     lastInput = millis();
     lockScreen();   // boots into the sleeping robot; one Knob 4 press wakes it
     rebuild();
+    memMark("first screen");
     logState("start");
 }
 
@@ -4176,6 +4191,7 @@ void appUpdate() {
             calRefresh();
         }
         crumb(CR_NET_LOG);
+        memMark(connected ? "Wi-Fi connected" : "Wi-Fi lost");
         logNet(connected ? "wifi up" : "wifi down");
         if (!controlsUp) rebuild();
     }

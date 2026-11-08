@@ -649,3 +649,6 @@ void calSelfTest() {
     for (int i = 0; i < occCount; i++)
         Serial.printf("calendar test:   +%ld min, %ld min long: %s\n", (long)(occ[i].start - now) / 60, (long)(occ[i].end - occ[i].start) / 60, occ[i].title);
 }
+
+// Bytes of the task's stack never used so far (for sizing it; serial 'H')
+uint32_t calStackSpare() { return task ? (uint32_t)uxTaskGetStackHighWaterMark(task) : 0; }

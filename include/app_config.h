@@ -35,7 +35,7 @@
 #define REGION_DEFAULT_CITY "Dhaka"
 
 // LVGL draw buffers: two strips of this many lines, in internal DMA-capable RAM
-#define LV_BUF_LINES 40
+#define LV_BUF_LINES 20
 
 // Theme: dark, one accent
 #define THEME_ACCENT  0x2E9BE8

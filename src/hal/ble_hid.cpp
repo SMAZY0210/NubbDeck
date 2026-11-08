@@ -1,4 +1,5 @@
 #include "ble_hid.h"
+#include "mem_marks.h"
 #include <Arduino.h>
 #include <NimBLEDevice.h>
 #include <NimBLEHIDDevice.h>
@@ -48,6 +49,7 @@ class ServerCallbacks : public NimBLEServerCallbacks {
     }
 
     void onDisconnect(NimBLEServer *s) override {
+        memMark("Bluetooth dropped");
         linkUp = false;
         secure = false;
         connHandle = 0xFFFF;
@@ -55,6 +57,7 @@ class ServerCallbacks : public NimBLEServerCallbacks {
     }
 
     void onAuthenticationComplete(ble_gap_conn_desc *desc) override {
+        memMark("Bluetooth connected");
         if (!desc->sec_state.encrypted) {
             Serial.println("ble: encryption failed, disconnecting");
             server->disconnect(desc->conn_handle);
