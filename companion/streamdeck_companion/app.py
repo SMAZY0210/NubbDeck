@@ -401,7 +401,11 @@ def build_tray(app, open_window, quit_all):
                 icon.title = f"{APP_NAME}: {app.status_text()}"
             time.sleep(1.0)
 
-    threading.Thread(target=refresher, daemon=True).start()
+    def ready(icon):
+        # pystray's setup hook: the tray window exists now, so the refresher may change the icon
+        icon.visible = True
+        threading.Thread(target=refresher, name="tray-refresh", daemon=True).start()
+    icon.ready = ready
     return icon
 
 
@@ -436,8 +440,15 @@ def run_with_window(app, show_at_start=False):
         window.destroy()
 
     icon = build_tray(app, open_window, quit_all)
-    threading.Thread(target=icon.run, name="tray", daemon=True).start()
-    webview.start(private_mode=False, storage_path=os.path.join(data_dir(), "webview"))
+
+    def start_tray():
+        # Runs once the window's GUI loop is up (webview.start runs it in its own thread). Starting the
+        # tray earlier raced webview's start-up (it loads .NET through pythonnet) with the tray window
+        # being created, and once in a while the process aborted inside CreateWindowEx.
+        threading.current_thread().name = "tray"
+        icon.run(setup=icon.ready)
+
+    webview.start(start_tray, private_mode=False, storage_path=os.path.join(data_dir(), "webview"))
 
 
 def main(argv=None):
