@@ -277,6 +277,9 @@ struct Stats {
     float cpu = 0, gpu = 0, ram = 0, cpuTemp = -1, gpuTemp = -1, down = 0, up = 0;
     float ramUsed = -1, ramTotal = -1, cpuMhz = -1, gpuMhz = -1, cpuW = -1, gpuW = -1, vramUsed = -1, vramTotal = -1;
     char cpuName[48] = "", gpuName[48] = "", cpuShort[24] = "", gpuShort[24] = "";
+    // A game drawing on the PC (PresentMon, through the PC app); gameFps < 0: none
+    float gameFps = -1, gameFt = -1, gameLow = -1, gameAvg = -1, gameHz = -1;
+    char gameName[44] = "";
 };
 static Stats stats;
 static uint32_t pcLastMs = 0;   // when the last line from the PC app arrived (0 = never)
@@ -314,6 +317,7 @@ static uint32_t coverAskedAt = 0;
 static bool pcConnected() { return pcLastMs && millis() - pcLastMs < 4000; }
 static const int HISTORY = 60;
 static uint8_t cpuHistory[HISTORY], gpuHistory[HISTORY];
+static uint16_t fpsHistory[HISTORY];   // the game's frame rate, one point a second
 
 static float batteryVolts = 0;
 
@@ -322,6 +326,8 @@ static lv_obj_t *scr;
 static lv_obj_t *wClock, *wClockAmPm, *wDate, *wStatusClock, *wStatusWifi, *wBattery;
 static lv_obj_t *wCpuVal, *wGpuVal, *wRamVal, *wCpuSub, *wGpuSub, *wRamBar, *wCpuBar, *wGpuBar;
 static lv_obj_t *wCpuArc, *wGpuArc, *wNetDown, *wNetUp, *wRamText;
+static lv_obj_t *wGameFps, *wGameFpsUnit, *wGameName, *wGameArc, *wGameHz, *wGameFt, *wGameLow, *wGameAvg, *wGameGpu, *wFpsChart;
+static lv_chart_series_t *wFpsSeries;
 static lv_obj_t *wChart;
 static lv_chart_series_t *wCpuSeries, *wGpuSeries;
 static lv_obj_t *wPlayName, *wPlayBar, *wPlayTime;
@@ -598,6 +604,8 @@ static void clearRefs() {
     wClock = wClockAmPm = wDate = wStatusClock = wStatusWifi = wBattery = nullptr;
     wCpuVal = wGpuVal = wRamVal = wCpuSub = wGpuSub = wRamBar = wCpuBar = wGpuBar = nullptr;
     wCpuArc = wGpuArc = wNetDown = wNetUp = wRamText = nullptr;
+    wGameFps = wGameFpsUnit = wGameName = wGameArc = wGameHz = wGameFt = wGameLow = wGameAvg = wGameGpu = wFpsChart = nullptr;
+    wFpsSeries = nullptr;
     wChart = nullptr;
     wCpuSeries = wGpuSeries = nullptr;
     wPlayName = wPlayBar = wPlayTime = nullptr;
@@ -1014,6 +1022,31 @@ static void makeChart(lv_obj_t *parent, int x, int y, int w, int h, bool cpu, bo
     }
 }
 
+// A game is drawing on the PC (PresentMon sees it); Monitor's Network card shows it instead
+static bool gameActive() { return pcConnected() && stats.gameFps >= 0; }
+
+// A small game controller, drawn from boxes (the deck has no icon for it): body, d-pad, buttons
+static void gamepadIcon(lv_obj_t *parent, int x, int y, uint32_t color) {
+    lv_obj_t *b = box(parent, x, y, 18, 12, 0, 6);
+    lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_color(b, col(color), 0);
+    lv_obj_set_style_border_width(b, 2, 0);
+    box(b, 2, 4, 5, 2, color, 0);   // d-pad: across
+    box(b, 3, 3, 2, 4, color, 0);   //        and down
+    box(b, 10, 3, 2, 2, color, 1);  // two buttons
+    box(b, 12, 5, 2, 2, color, 1);
+}
+
+static void buildGameCard(lv_obj_t *n) {
+    const ThemeColors &th = theme();
+    gamepadIcon(n, 10, 11, th.muted);
+    wGameName = text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 34, 8, stats.gameName);
+    oneLine(wGameName);
+    lv_obj_set_width(wGameName, 104);
+    wGameFps = text(n, F28, th.ok, LV_ALIGN_TOP_LEFT, 10, 30, "");
+    wGameFpsUnit = text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 0, 0, "fps");
+}
+
 static void buildMonitor() {
     const ThemeColors &th = theme();
     bool hl = mode == MODE_HIGHLIGHT;
@@ -1029,10 +1062,14 @@ static void buildMonitor() {
 
     lv_obj_t *n = card(scr, 324, 88, 148, 72, hl && sel == MON_NET);
     tapTarget(n, TT_SEL, MON_NET);
-    text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 8, 14, "Down");
-    wNetDown = text(n, F14, th.ink, LV_ALIGN_TOP_RIGHT, -8, 14, "");
-    text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 8, 40, "Up");
-    wNetUp = text(n, F14, th.ink, LV_ALIGN_TOP_RIGHT, -8, 40, "");
+    if (gameActive()) {
+        buildGameCard(n);
+    } else {
+        text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 8, 14, "Down");
+        wNetDown = text(n, F14, th.ink, LV_ALIGN_TOP_RIGHT, -8, 14, "");
+        text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 8, 40, "Up");
+        wNetUp = text(n, F14, th.ink, LV_ALIGN_TOP_RIGHT, -8, 40, "");
+    }
 
     lv_obj_t *c = card(scr, 8, 168, 464, 144, hl && sel == MON_CHART);
     tapTarget(c, TT_SEL, MON_CHART);
@@ -1128,6 +1165,41 @@ static void buildMonitorFocus() {
         wRamText = text(c, F28, th.ink, LV_ALIGN_TOP_RIGHT, -16, 100, "");
         wRamBar = bar(c, 16, 196, 426, 12, 0, col(th.ok));
         backHint(c, 16, -10);
+    } else if (sel == MON_NET && gameActive()) {
+        // Like the CPU and GPU detail views: the ring fills against the screen's refresh rate
+        wGameArc = arc(c, 12, 12, 192, 14, 0, col(th.ok));
+        wGameFps = text(c, F40, th.ok, LV_ALIGN_TOP_LEFT, 0, 0, "");
+        wGameFpsUnit = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 0, 0, "fps");
+        wGameHz = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 12, 182, "");
+        lv_obj_set_width(wGameHz, 192);
+        lv_obj_set_style_text_align(wGameHz, LV_TEXT_ALIGN_CENTER, 0);
+        gamepadIcon(c, 228, 8, th.ink);
+        wGameName = text(c, F20, th.ink, LV_ALIGN_TOP_LEFT, 254, 2, stats.gameName);
+        oneLine(wGameName);
+        lv_obj_set_width(wGameName, 196);
+        statLine(c, 32, "Frame time", wGameFt);
+        statLine(c, 58, "1% low", wGameLow);
+        statLine(c, 84, "Average, 1 min", wGameAvg);
+        statLine(c, 110, "GPU", wGameGpu);
+        text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 228, 140, "Last 60 s");
+        text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -12, 140, "PresentMon");
+        wFpsChart = lv_chart_create(c);
+        lv_obj_remove_flag(wFpsChart, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_pos(wFpsChart, 228, 162);
+        lv_obj_set_size(wFpsChart, 220, 84);
+        lv_obj_set_style_bg_opa(wFpsChart, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(wFpsChart, 0, 0);
+        lv_obj_set_style_pad_all(wFpsChart, 0, 0);
+        lv_obj_set_style_radius(wFpsChart, 0, 0);
+        lv_obj_set_style_line_color(wFpsChart, col(th.line), LV_PART_MAIN);
+        lv_chart_set_type(wFpsChart, LV_CHART_TYPE_LINE);
+        lv_chart_set_point_count(wFpsChart, HISTORY);
+        lv_chart_set_div_line_count(wFpsChart, 3, 0);
+        lv_obj_set_style_size(wFpsChart, 0, 0, LV_PART_INDICATOR);
+        lv_obj_set_style_line_width(wFpsChart, 2, LV_PART_ITEMS);
+        wFpsSeries = lv_chart_add_series(wFpsChart, col(th.ok), LV_CHART_AXIS_PRIMARY_Y);
+        for (int i = 0; i < HISTORY; i++) lv_chart_set_next_value(wFpsChart, wFpsSeries, fpsHistory[i]);
+        backHint(c, 12, -10);
     } else if (sel == MON_NET) {
         text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, 16, 14, "Network");
         text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, 16, 64, LV_SYMBOL_DOWN " Down");
@@ -2426,6 +2498,51 @@ static void refreshWifiStatus() {
     }
 }
 
+// The game's numbers, on the Game card and in the game detail view
+static void refreshGame() {
+    if (!wGameFps) return;
+    const ThemeColors &th = theme();
+    bool on = gameActive();
+    int fps = on ? (int)lroundf(stats.gameFps) : 0;
+    if (on) lv_label_set_text_fmt(wGameFps, "%d", fps);
+    else lv_label_set_text(wGameFps, "--");
+    if (wGameName) lv_label_set_text(wGameName, stats.gameName);
+    float hz = stats.gameHz > 0 ? stats.gameHz : 60;
+    if (wGameArc) {
+        int pct = on ? (int)LV_MIN(100.0f, stats.gameFps * 100 / hz) : 0;
+        lv_arc_set_value(wGameArc, pct);
+        lv_obj_update_layout(wGameFps);
+        lv_obj_align_to(wGameFps, wGameArc, LV_ALIGN_CENTER, 0, -8);
+        lv_obj_align_to(wGameFpsUnit, wGameFps, LV_ALIGN_OUT_BOTTOM_MID, 0, -4);
+    } else if (wGameFpsUnit) {
+        lv_obj_update_layout(wGameFps);
+        lv_obj_align_to(wGameFpsUnit, wGameFps, LV_ALIGN_OUT_RIGHT_BOTTOM, 6, -5);
+    }
+    if (wGameHz) {
+        if (stats.gameHz > 0) lv_label_set_text_fmt(wGameHz, "of %d Hz", (int)lroundf(stats.gameHz));
+        else lv_label_set_text(wGameHz, "");
+    }
+    auto num = [&](lv_obj_t *l, float v, const char *fmt) {
+        if (!l) return;
+        if (on && v >= 0) lv_label_set_text_fmt(l, fmt, (int)lroundf(v));
+        else lv_label_set_text(l, "--");
+    };
+    if (wGameFt) {
+        if (on && stats.gameFt >= 0) lv_label_set_text_fmt(wGameFt, "%d.%d ms", (int)stats.gameFt, (int)(stats.gameFt * 10) % 10);
+        else lv_label_set_text(wGameFt, "--");
+    }
+    num(wGameLow, stats.gameLow, "%d fps");
+    if (wGameLow) lv_obj_set_style_text_color(wGameLow, col(th.warn), 0);
+    num(wGameAvg, stats.gameAvg, "%d fps");
+    num(wGameGpu, stats.gpu, "%d%%");
+    if (wGameGpu) lv_obj_set_style_text_color(wGameGpu, loadColor(stats.gpu), 0);
+    if (wFpsChart) {   // scale to the screen's refresh rate, or higher if the game goes past it
+        int top = (int)hz;
+        for (int i = 0; i < HISTORY; i++) top = LV_MAX(top, fpsHistory[i]);
+        lv_chart_set_range(wFpsChart, LV_CHART_AXIS_PRIMARY_Y, 0, top + top / 10);
+    }
+}
+
 static void refreshValues() {
     refreshClock();
     refreshWifiStatus();
@@ -2510,6 +2627,7 @@ static void refreshValues() {
     };
     net(wNetDown, stats.down);
     net(wNetUp, stats.up);
+    refreshGame();
     refreshTimerView();
     if (playing >= 0 && wPlayBar) {
         float elapsed = (millis() - playStart) / 1000.0f;
@@ -3666,17 +3784,18 @@ static void handlePcLine(char *line) {
     } else if (!strcmp(cmd, "hi")) {
         Serial.printf("!deck 1 fw=%s batt=%d\n", buildId(), batteryVolts < 2.5f ? -1 : batteryPercent());
     } else if (!strcmp(cmd, "s")) {
-        float hc[10], hg[10];
-        int nc = 0, ng = 0;
+        float hc[10], hg[10], hf[10];
+        int nc = 0, ng = 0, nf = 0;
+        bool wasGame = gameActive();
+        stats.gameFps = stats.gameFt = stats.gameLow = stats.gameAvg = stats.gameHz = -1;   // a line without them: no game
         for (char *kv = strtok_r(nullptr, " ", &save); kv; kv = strtok_r(nullptr, " ", &save)) {
             char *eq = strchr(kv, '=');
             if (!eq) continue;
             *eq = 0;
             const char *k = kv;
-            if (!strcmp(k, "hc") || !strcmp(k, "hg")) {   // "12,15,9": the graph's samples, oldest first
-                bool isCpu = k[1] == 'c';
-                float *dst = isCpu ? hc : hg;
-                int &n = isCpu ? nc : ng;
+            if (!strcmp(k, "hc") || !strcmp(k, "hg") || !strcmp(k, "hf")) {   // "12,15,9": the graph's samples, oldest first
+                float *dst = k[1] == 'c' ? hc : k[1] == 'g' ? hg : hf;
+                int &n = k[1] == 'c' ? nc : k[1] == 'g' ? ng : nf;
                 for (char *p = eq + 1; *p && n < 10; ) {
                     char *comma = strchr(p, ',');
                     if (comma) *comma = 0;
@@ -3695,6 +3814,11 @@ static void handlePcLine(char *line) {
             else if (!strcmp(k, "gpumhz")) stats.gpuMhz = v;
             else if (!strcmp(k, "gpuw")) stats.gpuW = v;
             else if (!strcmp(k, "cpuw")) stats.cpuW = v;
+            else if (!strcmp(k, "fps")) stats.gameFps = v;
+            else if (!strcmp(k, "ft")) stats.gameFt = v;
+            else if (!strcmp(k, "low")) stats.gameLow = v;
+            else if (!strcmp(k, "avg")) stats.gameAvg = v;
+            else if (!strcmp(k, "hz")) stats.gameHz = v;
             else if (!strcmp(k, "ram")) stats.ram = v;
             else if (!strcmp(k, "ramu")) stats.ramUsed = v;
             else if (!strcmp(k, "ramt")) stats.ramTotal = v;
@@ -3703,6 +3827,15 @@ static void handlePcLine(char *line) {
             else if (!strcmp(k, "vramu")) stats.vramUsed = v;
             else if (!strcmp(k, "vramt")) stats.vramTotal = v;
         }
+        strlcpy(stats.gameName, stats.gameFps >= 0 && text ? text : "", sizeof(stats.gameName));
+        if (stats.gameFps >= 0 && !wasGame) memset(fpsHistory, 0, sizeof(fpsHistory));   // a new game: a fresh graph
+        for (int i = 0; i < nf; i++) {
+            memmove(fpsHistory, fpsHistory + 1, (HISTORY - 1) * sizeof(fpsHistory[0]));
+            fpsHistory[HISTORY - 1] = hf[i] >= 0 ? (uint16_t)LV_MIN(hf[i] + 0.5f, 9999.0f) : 0;
+            if (wFpsChart && wFpsSeries) lv_chart_set_next_value(wFpsChart, wFpsSeries, fpsHistory[HISTORY - 1]);
+        }
+        // The Network card turns into the Game card (and back) when a game starts or stops
+        if (gameActive() != wasGame && page == PAGE_MONITOR && !locked && !controlsUp) rebuild();
         if (nc > 0) {   // each second's sample becomes one point, so none is missed or doubled
             for (int i = 0; i < nc; i++) pushHistory(hc[i], i < ng ? hg[i] : stats.gpu);
             pcHistoryAt = millis();

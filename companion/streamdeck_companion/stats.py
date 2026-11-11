@@ -331,8 +331,16 @@ def stats_line(s):
              f"vramu={f(s.get('vramu'), 1)}", f"vramt={f(s.get('vramt'), 0)}"]
     hist = s.get("hist")
     if hist:   # the graph's points: one per second since the last line, oldest first
-        parts.append("hc=" + ",".join(f(c) for c, _ in hist))
-        parts.append("hg=" + ",".join(f(g) for _, g in hist))
+        parts.append("hc=" + ",".join(f(h[0]) for h in hist))
+        parts.append("hg=" + ",".join(f(h[1]) for h in hist))
+    game = s.get("game")
+    if game:   # a game drawing (RivaTuner): its frame rate, frame time, 1% low, 1 min average, the screen's Hz
+        parts += [f"fps={f(game['fps'])}", f"ft={f(game.get('ft'), 1)}", f"low={f(game.get('low'))}",
+                  f"avg={f(game.get('avg'))}", f"hz={f(game.get('hz'))}"]
+        if hist:
+            parts.append("hf=" + ",".join(f(h[2]) if len(h) > 2 else "-" for h in hist))
+        return "s " + " ".join(parts) + " | " + game["name"].replace("|", "/")[:40]
+    parts.append("fps=-")
     return "s " + " ".join(parts)
 
 

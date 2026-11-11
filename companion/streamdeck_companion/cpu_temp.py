@@ -104,6 +104,9 @@ class CpuTemp:
         self.reason = ""
         self.temp = None
         self.watts = None
+        self.game_report = None   # the game in front's frame timing (PresentMon, in the helper)
+        self.frames_problem = None
+        self._game_at = 0.0
         self.sensor = None
         self.cpu = None
         self._at = 0.0
@@ -116,6 +119,12 @@ class CpuTemp:
         """Degrees, or None when there's no fresh reading."""
         if self.state == "reading" and time.monotonic() - self._at < 5:
             return self.temp
+        return None
+
+    def game(self):
+        """The helper's latest frame timing for the game in front, or None (stale after 3 s)."""
+        if self.game_report and time.monotonic() - self._game_at < 3:
+            return self.game_report
         return None
 
     def power(self):
@@ -295,6 +304,13 @@ class CpuTemp:
             self._fail("stopped", msg["error"])
             return
         self.cpu = msg.get("cpu") or self.cpu
+        if "game" in msg:
+            self.game_report = msg.get("game")
+            self._game_at = time.monotonic()
+            if msg.get("frames_problem") != self.frames_problem:
+                self.frames_problem = msg.get("frames_problem")
+                if self.frames_problem:
+                    log.info("game frame rate: %s", self.frames_problem)
         self.sensor = msg.get("sensor")
         if msg.get("temp") is None:
             self.state = "no_value"

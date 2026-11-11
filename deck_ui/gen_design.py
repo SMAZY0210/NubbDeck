@@ -937,6 +937,59 @@ files_touch = {
  "TouchTimer.dc.html": ("Timer: tap a control to use it", touch_timer),
 }
 
+
+# ---- PC games: frame rate from PresentMon, through the PC app ----
+fps_pts = [138,142,141,139,144,143,140,96,120,137,141,142,145,143,139,140,142,144,141,138,140,143,142,141]
+
+def game_card(hl=False):
+    """Monitor's Network card while a game is running: just the game and its frame rate. The 1% low,
+    frame time and graph are one tap away, in the game detail view."""
+    b = f"border: 3px solid {ACC}; " if hl else ""
+    return card(324, 88, 148, 72, f'<div style="height: 100%; box-sizing: border-box; padding: 8px 10px; display: flex; flex-direction: column; justify-content: space-between">'
+                f'<div style="display:flex; align-items: center; gap: 6px; min-width: 0">{icon("game", 16, MUTED, 2)}'
+                f'<span style="font-size: 14px; line-height: 17px; color: {MUTED}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Cyberpunk 2077</span></div>'
+                f'<div style="display:flex; align-items: baseline; gap: 6px">{t("142",28,OK)}{t("fps",14,MUTED)}</div></div>', b)
+
+def monitor_game(hl=None):
+    base = monitor_board(hl)
+    i = base.index('Down')                     # swap the Network card for the Game card
+    start = base.rfind('<div style="position: absolute; left: 324px; top: 88px', 0, i)
+    depth, j = 0, start
+    while True:                                # find the end of that card's outer div
+        if base.startswith('<div', j):
+            depth += 1
+        elif base.startswith('</div>', j):
+            depth -= 1
+            if depth == 0:
+                j += len('</div>')
+                break
+        j += 1
+    return base[:start] + game_card(hl == "net") + base[j:]
+
+fps_chart = (f'<svg width="240" height="84" viewBox="0 0 240 84" role="img" aria-label="Frame rate, last 60 seconds" style="display:block">'
+             f'<path d="M0 21H240M0 42H240M0 63H240" stroke="{LINE}" stroke-width="1"/>'
+             f'<path d="{path([v * 100 // 160 for v in fps_pts],240,84)}" fill="none" stroke="{OK}" stroke-width="2"/></svg>')
+# Game detail: laid out like the CPU and GPU detail views. The arc fills against the monitor's
+# refresh rate, so a full ring means the game keeps up with the screen.
+game_focus = card(8, 8, 464, 304, f'<div style="height: 100%; box-sizing: border-box; padding: 12px; display: flex; gap: 16px">'
+                  f'<div style="display: flex; flex-direction: column; align-items: center; flex: none; width: 192px">'
+                  f'{arc(99, 192, 14, OK, t("142", 40, OK) + t("fps", 14, MUTED))}'
+                  f'{t("of 144 Hz", 14, MUTED, "margin-top: -14px")}'
+                  f'<div style="flex: 1"></div></div>'
+                  f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px">'
+                  f'<div style="display:flex; align-items: center; gap: 8px; min-width: 0">{icon("game", 18, INK, 2)}'
+                  f'<span style="font-size: 20px; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Cyberpunk 2077</span></div>'
+                  f'{statline("Frame time","7.0 ms")}{statline("1% low","98 fps",WARN)}{statline("Average, 1 min","139 fps")}{statline("GPU","97%",HIGH)}'
+                  f'<div style="flex: 1"></div><div style="display:flex; justify-content: space-between">{t("Last 60 s",14,MUTED)}{t("PresentMon",12,MUTED)}</div>{fps_chart}</div></div>',
+                  f"border: 3px solid {ACC}") + back_chip(58, 264)
+
+monitor_game_plain = monitor_game()
+monitor_game_hl = monitor_game("net")
+
+files_games = {
+ "MonitorGame.dc.html": ("Monitor: a game running (the Network card shows its frame rate)", monitor_game_plain),
+ "MonitorGameFocus.dc.html": ("Game detail: frame rate, frame time, 1% low", game_focus),
+}
 files = {
  "Main.dc.html": ("Device layout", 1046, 693, device),
  "Style.dc.html": ("Style and layout", 1240, 480, style),
@@ -1025,6 +1078,8 @@ files = {
 }
 for fn, (ti, body) in files_touch.items():
     files[fn] = (ti, 480, 320, body)
+for fn, (ti, body) in files_games.items():
+    files[fn] = (ti, 480, 320, body)
 os.makedirs(OUT, exist_ok=True)
 for fn, (ti, w, h, body) in files.items():
     with open(os.path.join(OUT, fn), "w", encoding="utf-8", newline="\n") as fh:
@@ -1072,8 +1127,10 @@ for y, names in ((10780, ["LockTwo", "LockTwoStacked", "LockTwoNextDay", "LockTw
         boards[fn + ".dc.html"] = dict(x=i * 560, y=y, w=480, h=320, title=files[fn + ".dc.html"][0])
 for i, fn in enumerate(files_touch):
     boards[fn] = dict(x=i * 560, y=12880, w=480, h=320, title=files[fn][0])
+for i, fn in enumerate(files_games):
+    boards[fn] = dict(x=i * 560, y=13580, w=480, h=320, title=files[fn][0])
 canvas = {"v": 3, "createdOnFiles": {"v": 1, "at": "2026-11-06T00:00:00Z"}, "title": "StreamdeckV2 UI Design", "launch": {"view": "canvas"}, "pages": [], "boards": boards, "order": list(boards),
- "notes": {"pages": {"x": 0, "y": 800, "text": "Lock screen and pages", "kind": "title1", "maxW": 2720}, "states": {"x": 0, "y": 1500, "text": "Shown only when needed", "kind": "title1", "maxW": 3280}, "highlight": {"x": 0, "y": 2200, "text": "Knob 4 highlighter and focus", "kind": "title1", "maxW": 3280}, "themes": {"x": 0, "y": 2900, "text": "Themes", "kind": "title1", "maxW": 3280}, "weather": {"x": 0, "y": 4040, "text": "Weather, region and Wi-Fi", "kind": "title1", "maxW": 4870}, "timer": {"x": 0, "y": 5240, "text": "Timer (Pomodoro)", "kind": "title1", "maxW": 3840}, "robot": {"x": 0, "y": 5940, "text": "Robot face", "kind": "title1", "maxW": 2160}, "sleep": {"x": 0, "y": 6640, "text": "Night sleep", "kind": "title1", "maxW": 3280}, "forecast": {"x": 0, "y": 7340, "text": "Forecast (Home, press Knob 4 twice; press once or hold to go back)", "kind": "title1", "maxW": 2160}, "reactions": {"x": 0, "y": 8040, "text": "Robot reactions", "kind": "title1", "maxW": 2160}, "timers": {"x": 0, "y": 8740, "text": "More timers (press the timer's title to pick one)", "kind": "title1", "maxW": 3840}, "calendar": {"x": 0, "y": 9440, "text": "Calendar (replaces the usage cards once linked)", "kind": "title1", "maxW": 3190}, "lockclocks": {"x": 0, "y": 10540, "text": "Two clocks on the lock screen (optional: Settings, Lock screen clocks)", "kind": "title1", "maxW": 3840}, "worldmany": {"x": 0, "y": 11240, "text": "World clocks: choose how many, scroll with Knob 4", "kind": "title1", "maxW": 2160}, "companion": {"x": 0, "y": 11940, "text": "With the PC companion app: music, keys per app, real stats", "kind": "title1", "maxW": 3840}, "touch": {"x": 0, "y": 12640, "text": "Touch: swipe between pages, tap anything Knob 4 can highlight", "kind": "title1", "maxW": 2720}}, "designSystems": []}
+ "notes": {"pages": {"x": 0, "y": 800, "text": "Lock screen and pages", "kind": "title1", "maxW": 2720}, "states": {"x": 0, "y": 1500, "text": "Shown only when needed", "kind": "title1", "maxW": 3280}, "highlight": {"x": 0, "y": 2200, "text": "Knob 4 highlighter and focus", "kind": "title1", "maxW": 3280}, "themes": {"x": 0, "y": 2900, "text": "Themes", "kind": "title1", "maxW": 3280}, "weather": {"x": 0, "y": 4040, "text": "Weather, region and Wi-Fi", "kind": "title1", "maxW": 4870}, "timer": {"x": 0, "y": 5240, "text": "Timer (Pomodoro)", "kind": "title1", "maxW": 3840}, "robot": {"x": 0, "y": 5940, "text": "Robot face", "kind": "title1", "maxW": 2160}, "sleep": {"x": 0, "y": 6640, "text": "Night sleep", "kind": "title1", "maxW": 3280}, "forecast": {"x": 0, "y": 7340, "text": "Forecast (Home, press Knob 4 twice; press once or hold to go back)", "kind": "title1", "maxW": 2160}, "reactions": {"x": 0, "y": 8040, "text": "Robot reactions", "kind": "title1", "maxW": 2160}, "timers": {"x": 0, "y": 8740, "text": "More timers (press the timer's title to pick one)", "kind": "title1", "maxW": 3840}, "calendar": {"x": 0, "y": 9440, "text": "Calendar (replaces the usage cards once linked)", "kind": "title1", "maxW": 3190}, "lockclocks": {"x": 0, "y": 10540, "text": "Two clocks on the lock screen (optional: Settings, Lock screen clocks)", "kind": "title1", "maxW": 3840}, "worldmany": {"x": 0, "y": 11240, "text": "World clocks: choose how many, scroll with Knob 4", "kind": "title1", "maxW": 2160}, "companion": {"x": 0, "y": 11940, "text": "With the PC companion app: music, keys per app, real stats", "kind": "title1", "maxW": 3840}, "touch": {"x": 0, "y": 12640, "text": "Touch: swipe between pages, tap anything Knob 4 can highlight", "kind": "title1", "maxW": 2720}, "games": {"x": 0, "y": 13340, "text": "PC games: frame rate on Monitor (PresentMon, through the PC app)", "kind": "title1", "maxW": 1040}}, "designSystems": []}
 with open(os.path.join(OUT, "canvas.json"), "w", encoding="utf-8", newline="\n") as fh:
     json.dump(canvas, fh, indent=1)
 print("wrote", len(files) + 1, "files")

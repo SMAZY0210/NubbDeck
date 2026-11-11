@@ -94,17 +94,27 @@ def main():
         send({"error": f"library: {e}"})
         return 4
     log.info("reading %s", ", ".join(h.Name for h in cpus))
+    # The game in front's frame timing, from PresentMon (it needs these administrator rights too)
+    from .present_frames import PresentFrames
+    frames = PresentFrames()
+    frames.start()
     try:
         while True:
             temp, sensor, cpu = read(cpus, SensorType)
             w = power(cpus, SensorType)
+            try:
+                game = frames.report()
+            except Exception:
+                log.exception("frame report")
+                game = None
             send({"temp": None if temp is None else round(temp, 1), "sensor": sensor, "cpu": cpu,
-                  "watts": None if w is None else round(w, 1)})
+                  "watts": None if w is None else round(w, 1), "game": game, "frames_problem": frames.problem})
             time.sleep(1.0)
     except OSError:
         log.info("the app closed the link; quitting")
     finally:
         computer.Close()
+        frames.stop()
     return 0
 
 

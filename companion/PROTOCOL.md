@@ -73,3 +73,5 @@ The deck sends the keys itself, as before; when the app goes, it drops the set.
 | `!load ifree=<b> itotal=<b> imin=<b> iblk=<b> pfree=<b> ptotal=<b> pmin=<b> busy=<%> worst=<ms> up=<s> \| <page>` | deck to PC | Internal RAM free, total, lowest since start and biggest block; PSRAM free, total and lowest (bytes); how busy the UI core's main loop was since the last ask, and its longest pass; seconds since start; the page shown. |
 
 The stats line `@s` also carries `cpuw=<W>` (CPU package power, from the admin helper) and `hc=<a,b,...> hg=<a,b,...>`: the CPU and GPU load for each second since the last line, oldest first. The deck adds one graph point per value.
+
+While a game is drawing (PresentMon, run by the admin helper), `@s` also carries `fps=<n> ft=<ms> low=<n> avg=<n> hz=<n> hf=<a,b,...>` (frame rate, frame time, 1% low over the last 1024 frames, 1 minute average, the screen's refresh rate, one frame rate per second for the graph) and ends with `| <game name>`. Without a game it carries `fps=-`, and Monitor shows Network again.

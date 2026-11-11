@@ -716,6 +716,20 @@
    "w": 480,
    "h": 320,
    "title": "Timer: tap a control to use it"
+  },
+  "MonitorGame.dc.html": {
+   "x": 0,
+   "y": 13580,
+   "w": 480,
+   "h": 320,
+   "title": "Monitor: a game running (the Network card shows its frame rate)"
+  },
+  "MonitorGameFocus.dc.html": {
+   "x": 560,
+   "y": 13580,
+   "w": 480,
+   "h": 320,
+   "title": "Game detail: frame rate, frame time, 1% low"
   }
  },
  "order": [
@@ -819,7 +833,9 @@
   "TouchTap.dc.html",
   "TouchBack.dc.html",
   "TouchList.dc.html",
-  "TouchTimer.dc.html"
+  "TouchTimer.dc.html",
+  "MonitorGame.dc.html",
+  "MonitorGameFocus.dc.html"
  ],
  "notes": {
   "pages": {
@@ -933,6 +949,13 @@
    "text": "Touch: swipe between pages, tap anything Knob 4 can highlight",
    "kind": "title1",
    "maxW": 2720
+  },
+  "games": {
+   "x": 0,
+   "y": 13340,
+   "text": "PC games: frame rate on Monitor (PresentMon, through the PC app)",
+   "kind": "title1",
+   "maxW": 1040
   }
  },
  "designSystems": []

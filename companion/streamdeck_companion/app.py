@@ -18,6 +18,7 @@ from .sounds import SoundBoard
 from .audio import AudioControl, Target, friendly
 from .settings import Settings
 from .profiles import ProfileWatcher, profile_lines
+from .games import GameFrames
 from .stats import StatsReader, cpu_name, names_line, stats_line
 from .cpu_temp import CpuTemp
 
@@ -68,7 +69,8 @@ class Companion:
         self._mopt_sent = False
         self.audio = AudioControl()
         self._knobs_sent = False
-        self._hist = []           # (cpu, gpu) each second since the last stats line
+        self._hist = []           # (cpu, gpu, fps) each second since the last stats line
+        self.games = GameFrames()
         self.profiles = ProfileWatcher(self.settings)
         self._profile_sent = None        # ProfileWatcher.version the deck has
         self._sounds_sent = None         # SoundBoard.version the deck has
@@ -275,10 +277,15 @@ class Companion:
                 s = self.stats.read()
                 s["cput"] = self.cputemp.value()
                 s["cpuw"] = self.cputemp.power()
+                try:
+                    s["game"] = self.games.read(self.cputemp.game())   # None unless PresentMon sees a game drawing
+                except Exception:
+                    log.exception("game frame rate")
+                    s["game"] = None
                 self.last = s
                 if self.link.connected and not self.paused:
                     # Read every second; the graph gets each second even when lines go out less often
-                    self._hist.append((s["cpu"], s["gpu"]))
+                    self._hist.append((s["cpu"], s["gpu"], (s["game"] or {}).get("fps")))
                     del self._hist[:-10]
                     if self._names_tick % every == 0:
                         s["hist"] = list(self._hist)
