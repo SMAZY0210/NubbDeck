@@ -21,6 +21,8 @@ from .profiles import ProfileWatcher, profile_lines
 from .games import GameFrames
 from .stats import StatsReader, cpu_name, names_line, stats_line
 from .cpu_temp import CpuTemp
+from .remote import LinkSwitch, RemoteLink, new_identity, protect
+from . import remote_input
 
 APP_NAME = "StreamdeckV2"
 log = logging.getLogger("app")
@@ -59,7 +61,10 @@ def setup_logging(verbose):
 class Companion:
     def __init__(self, log_deck=False):
         self.settings = Settings(data_dir())
-        self.link = DeckLink(on_line=self._on_deck_line, log_deck=log_deck, port_setting=lambda: self.settings.get("port"))
+        # USB when the deck is plugged in, else the internet relay (remote.py)
+        self.remote = RemoteLink(self.settings, on_line=self._on_deck_line)
+        self.link = LinkSwitch(DeckLink(on_line=self._on_deck_line, log_deck=log_deck, port_setting=lambda: self.settings.get("port")),
+                               self.remote)
         self.media = MediaWatcher(self.settings)
         self.sounds = SoundBoard(os.path.join(data_dir(), "sounds"), volume=self.settings.get("sound_volume"),
                                  device=self.settings.get("sound_device"))
@@ -104,7 +109,8 @@ class Companion:
         if not self.link.connected:
             return "Looking for the deck..."
         b = self.link.battery
-        return f"Connected over USB ({self.link.port_name})" + (f", battery {b}%" if b is not None else "")
+        where = "over the internet" if self.link.via == "internet" else f"over USB ({self.link.port_name})"
+        return f"Connected {where}" + (f", battery {b}%" if b is not None else "")
 
     def media_options_changed(self):
         self._mopt_sent = False
@@ -121,7 +127,8 @@ class Companion:
             t = copy.copy(t)
             t.cover = None
         self.link.send(track_line(t))
-        if t is not None and t.cover and cover_id(t.cover) != self._cover_sent:
+        # Covers are big (hundreds of lines): only over USB, not through the relay
+        if t is not None and t.cover and cover_id(t.cover) != self._cover_sent and self.link.via == "usb":
             self._send_cover(t.cover)
 
     def _send_cover(self, rgb565):
@@ -195,8 +202,43 @@ class Companion:
         self.settings.set_knob(k, **changes)
         self._knobs_sent = False   # the next tick sends the new setup
 
+    # ---- from anywhere ----
+    def remote_send_to_deck(self, new_key=False):
+        """Gives the plugged-in deck the relay details and the secret key (over USB only).
+        new_key: a fresh id and key, so a deck that has the old ones can't connect any more."""
+        if self.link.via != "usb":
+            return False, "Plug the deck in by USB first: the details only travel over the cable."
+        st = self.settings
+        if new_key or not st.get("remote_id") or not st.get("remote_key"):
+            rid, key = new_identity()
+            st.set("remote_id", rid)
+            st.set("remote_key", protect(key))
+        cfg = self.remote.config()
+        if not (cfg["host"] and cfg["user"] and cfg["password"]):
+            return False, "Fill in the relay's address, username and password first."
+        import base64
+        b64 = lambda v: base64.b64encode(str(v).encode("utf-8")).decode()   # any character survives the trip
+        self.link.send(f"remote on=1 port={cfg['port']} id={cfg['id']} key={cfg['key']} "
+                       f"host={b64(cfg['host'])} user={b64(cfg['user'])} pass={b64(cfg['password'])}")
+        st.set("remote_on", True)
+        st.set("remote_sent", time.strftime("%d %b %Y"))
+        self.remote.reconnect()
+        log.info("relay details sent to the deck%s", " (new key)" if new_key else "")
+        return True, "The deck has the details."
+
+    def remote_turn_off(self):
+        self.settings.set("remote_on", False)
+        if self.link.via == "usb":
+            self.link.send("remote on=0")
+        self.remote.reconnect()
+
     def _on_deck_line(self, body):
         parts = body.split()
+        if parts and parts[0] in ("rkey", "rknob", "rknobpress"):
+            # A deck away from the PC: press its key or knob action here (remote_input.py)
+            head, _, text = body.partition("|")
+            remote_input.handle(head.split(), text.strip(), self.audio)
+            return
         if parts and parts[0] == "key" and len(parts) > 1:
             # "key <i> kind= mods= code= icon=<name> | label | text": a saved key, for the editor
             head, _, rest = body.partition("|")

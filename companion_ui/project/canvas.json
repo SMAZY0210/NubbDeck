@@ -100,6 +100,13 @@
    "w": 960,
    "h": 800,
    "title": "Deck page: inside the deck (memory, load)"
+  },
+  "RemoteSetup.dc.html": {
+   "x": 0,
+   "y": 5400,
+   "w": 960,
+   "h": 760,
+   "title": "Options: use the deck from anywhere"
   }
  },
  "order": [
@@ -115,7 +122,8 @@
   "Knobs.dc.html",
   "CpuTempSetup.dc.html",
   "CpuTempStates.dc.html",
-  "DeckInside.dc.html"
+  "DeckInside.dc.html",
+  "RemoteSetup.dc.html"
  ],
  "notes": {
   "window": {
@@ -150,6 +158,13 @@
    "x": 0,
    "y": 4080,
    "text": "The deck's own memory and load",
+   "kind": "title1",
+   "maxW": 960
+  },
+  "remote": {
+   "x": 0,
+   "y": 5140,
+   "text": "From anywhere: set-up for the internet link",
    "kind": "title1",
    "maxW": 960
   }

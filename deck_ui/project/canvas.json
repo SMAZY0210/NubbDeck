@@ -730,6 +730,41 @@
    "w": 480,
    "h": 320,
    "title": "Game detail: frame rate, frame time, 1% low"
+  },
+  "RemoteHome.dc.html": {
+   "x": 0,
+   "y": 14280,
+   "w": 480,
+   "h": 320,
+   "title": "Home, away from the PC: a globe for the internet link"
+  },
+  "RemoteSettings.dc.html": {
+   "x": 560,
+   "y": 14280,
+   "w": 480,
+   "h": 320,
+   "title": "Settings: the From anywhere row"
+  },
+  "RemoteOn.dc.html": {
+   "x": 1120,
+   "y": 14280,
+   "w": 480,
+   "h": 320,
+   "title": "From anywhere: connected"
+  },
+  "RemotePcOff.dc.html": {
+   "x": 1680,
+   "y": 14280,
+   "w": 480,
+   "h": 320,
+   "title": "From anywhere: relay fine, PC not reached"
+  },
+  "RemoteOff.dc.html": {
+   "x": 2240,
+   "y": 14280,
+   "w": 480,
+   "h": 320,
+   "title": "From anywhere: not set up yet"
   }
  },
  "order": [
@@ -835,7 +870,12 @@
   "TouchList.dc.html",
   "TouchTimer.dc.html",
   "MonitorGame.dc.html",
-  "MonitorGameFocus.dc.html"
+  "MonitorGameFocus.dc.html",
+  "RemoteHome.dc.html",
+  "RemoteSettings.dc.html",
+  "RemoteOn.dc.html",
+  "RemotePcOff.dc.html",
+  "RemoteOff.dc.html"
  ],
  "notes": {
   "pages": {
@@ -956,6 +996,13 @@
    "text": "PC games: frame rate on Monitor (PresentMon, through the PC app)",
    "kind": "title1",
    "maxW": 1040
+  },
+  "remote": {
+   "x": 0,
+   "y": 14040,
+   "text": "From anywhere: the deck reaches the PC over the internet (encrypted, through a relay)",
+   "kind": "title1",
+   "maxW": 2720
   }
  },
  "designSystems": []

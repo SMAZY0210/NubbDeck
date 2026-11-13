@@ -990,6 +990,54 @@ files_games = {
  "MonitorGame.dc.html": ("Monitor: a game running (the Network card shows its frame rate)", monitor_game_plain),
  "MonitorGameFocus.dc.html": ("Game detail: frame rate, frame time, 1% low", game_focus),
 }
+
+# ---- From anywhere: the deck reaches the PC over the internet, through a relay ----
+def status_remote(title, pg, state="on"):
+    """The status bar while the PC is reached over the internet: a globe in place of the PC mark
+    (accent when connected, red when the PC can't be reached)."""
+    base = status(title, pg)
+    globe = icon("globe", 22, ACC if state == "on" else HIGH)
+    return base.replace(icon("pc", 24, INK), globe, 1)
+
+def remote_card(state):
+    """Settings, From anywhere: what the link is doing and what to do about it."""
+    if state == "on":
+        tag, tc = "Connected", OK
+        head = "Your PC is reached over the internet"
+        lines = [("Relay", "eu.hivemq.cloud"), ("Round trip", "84 ms"), ("Keys", "pressed by the PC app")]
+        foot = "Plugged in by USB, the deck uses the cable instead."
+    elif state == "pc_off":
+        tag, tc = "PC not reached", HIGH
+        head = "The relay answers, but your PC doesn't"
+        lines = [("Relay", "eu.hivemq.cloud"), ("PC last seen", "12 min ago"), ("Keys", "not sent")]
+        foot = "Check the PC is on and the StreamdeckV2 app is running."
+    else:
+        tag, tc = "Not set up", MUTED
+        head = "Use the deck away from your PC"
+        lines = [("1", "Make a free relay account (HiveMQ Cloud)"), ("2", "Type its details in the PC app, Options"),
+                 ("3", "Plug the deck in once: the PC app sends them")]
+        foot = "Messages are encrypted with a key only your deck and PC know."
+    rows = "".join(f'<div style="display:flex; gap: 12px; align-items: baseline">{t(a, 14, MUTED, "width: 96px; flex: none")}{t(b, 14 if state == "off" else 20)}</div>' for a, b in lines)
+    pill = f'<span style="padding: 2px 10px; border-radius: 10px; background: {SURF if state == "off" else BG}; border: 1px solid {tc}; color: {tc}; font-size: 14px; line-height: 18px">{tag}</span>'
+    return card(8, 36, 464, 276, f'<div style="height: 100%; box-sizing: border-box; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px">'
+                f'<div style="display:flex; align-items: center; gap: 10px">{icon("globe", 28, ACC if state == "on" else (HIGH if state == "pc_off" else MUTED))}{t("From anywhere", 20)}<div style="flex:1"></div>{pill}</div>'
+                f'{t(head, 14, INK)}<div style="display:flex; flex-direction: column; gap: 10px">{rows}</div><div style="flex: 1"></div>'
+                f'{t(foot, 14, MUTED, "white-space: normal")}</div>')
+
+REMOTE_ROWS = [("Wi-Fi", "HomeNet"), ("From anywhere", "On, connected"), ("Region", "Dhaka, Bangladesh"), ("Temperature", "°C"), ("Touch", "Recalibrate"), ("About", "v2")]
+remote_settings = status_remote("Settings", 4) + setrows(REMOTE_ROWS, hl=1)
+remote_on = back_status("From anywhere") + remote_card("on")
+remote_pcoff = back_status("From anywhere") + remote_card("pc_off")
+remote_off = back_status("From anywhere") + remote_card("off")
+remote_home = home.replace(icon("pc", 24, INK), icon("globe", 22, ACC), 1)   # Home as usual, with the globe
+
+files_remote = {
+ "RemoteHome.dc.html": ("Home, away from the PC: a globe for the internet link", remote_home),
+ "RemoteSettings.dc.html": ("Settings: the From anywhere row", remote_settings),
+ "RemoteOn.dc.html": ("From anywhere: connected", remote_on),
+ "RemotePcOff.dc.html": ("From anywhere: relay fine, PC not reached", remote_pcoff),
+ "RemoteOff.dc.html": ("From anywhere: not set up yet", remote_off),
+}
 files = {
  "Main.dc.html": ("Device layout", 1046, 693, device),
  "Style.dc.html": ("Style and layout", 1240, 480, style),
@@ -1080,6 +1128,8 @@ for fn, (ti, body) in files_touch.items():
     files[fn] = (ti, 480, 320, body)
 for fn, (ti, body) in files_games.items():
     files[fn] = (ti, 480, 320, body)
+for fn, (ti, body) in files_remote.items():
+    files[fn] = (ti, 480, 320, body)
 os.makedirs(OUT, exist_ok=True)
 for fn, (ti, w, h, body) in files.items():
     with open(os.path.join(OUT, fn), "w", encoding="utf-8", newline="\n") as fh:
@@ -1129,8 +1179,10 @@ for i, fn in enumerate(files_touch):
     boards[fn] = dict(x=i * 560, y=12880, w=480, h=320, title=files[fn][0])
 for i, fn in enumerate(files_games):
     boards[fn] = dict(x=i * 560, y=13580, w=480, h=320, title=files[fn][0])
+for i, fn in enumerate(files_remote):
+    boards[fn] = dict(x=i * 560, y=14280, w=480, h=320, title=files[fn][0])
 canvas = {"v": 3, "createdOnFiles": {"v": 1, "at": "2026-11-06T00:00:00Z"}, "title": "StreamdeckV2 UI Design", "launch": {"view": "canvas"}, "pages": [], "boards": boards, "order": list(boards),
- "notes": {"pages": {"x": 0, "y": 800, "text": "Lock screen and pages", "kind": "title1", "maxW": 2720}, "states": {"x": 0, "y": 1500, "text": "Shown only when needed", "kind": "title1", "maxW": 3280}, "highlight": {"x": 0, "y": 2200, "text": "Knob 4 highlighter and focus", "kind": "title1", "maxW": 3280}, "themes": {"x": 0, "y": 2900, "text": "Themes", "kind": "title1", "maxW": 3280}, "weather": {"x": 0, "y": 4040, "text": "Weather, region and Wi-Fi", "kind": "title1", "maxW": 4870}, "timer": {"x": 0, "y": 5240, "text": "Timer (Pomodoro)", "kind": "title1", "maxW": 3840}, "robot": {"x": 0, "y": 5940, "text": "Robot face", "kind": "title1", "maxW": 2160}, "sleep": {"x": 0, "y": 6640, "text": "Night sleep", "kind": "title1", "maxW": 3280}, "forecast": {"x": 0, "y": 7340, "text": "Forecast (Home, press Knob 4 twice; press once or hold to go back)", "kind": "title1", "maxW": 2160}, "reactions": {"x": 0, "y": 8040, "text": "Robot reactions", "kind": "title1", "maxW": 2160}, "timers": {"x": 0, "y": 8740, "text": "More timers (press the timer's title to pick one)", "kind": "title1", "maxW": 3840}, "calendar": {"x": 0, "y": 9440, "text": "Calendar (replaces the usage cards once linked)", "kind": "title1", "maxW": 3190}, "lockclocks": {"x": 0, "y": 10540, "text": "Two clocks on the lock screen (optional: Settings, Lock screen clocks)", "kind": "title1", "maxW": 3840}, "worldmany": {"x": 0, "y": 11240, "text": "World clocks: choose how many, scroll with Knob 4", "kind": "title1", "maxW": 2160}, "companion": {"x": 0, "y": 11940, "text": "With the PC companion app: music, keys per app, real stats", "kind": "title1", "maxW": 3840}, "touch": {"x": 0, "y": 12640, "text": "Touch: swipe between pages, tap anything Knob 4 can highlight", "kind": "title1", "maxW": 2720}, "games": {"x": 0, "y": 13340, "text": "PC games: frame rate on Monitor (PresentMon, through the PC app)", "kind": "title1", "maxW": 1040}}, "designSystems": []}
+ "notes": {"pages": {"x": 0, "y": 800, "text": "Lock screen and pages", "kind": "title1", "maxW": 2720}, "states": {"x": 0, "y": 1500, "text": "Shown only when needed", "kind": "title1", "maxW": 3280}, "highlight": {"x": 0, "y": 2200, "text": "Knob 4 highlighter and focus", "kind": "title1", "maxW": 3280}, "themes": {"x": 0, "y": 2900, "text": "Themes", "kind": "title1", "maxW": 3280}, "weather": {"x": 0, "y": 4040, "text": "Weather, region and Wi-Fi", "kind": "title1", "maxW": 4870}, "timer": {"x": 0, "y": 5240, "text": "Timer (Pomodoro)", "kind": "title1", "maxW": 3840}, "robot": {"x": 0, "y": 5940, "text": "Robot face", "kind": "title1", "maxW": 2160}, "sleep": {"x": 0, "y": 6640, "text": "Night sleep", "kind": "title1", "maxW": 3280}, "forecast": {"x": 0, "y": 7340, "text": "Forecast (Home, press Knob 4 twice; press once or hold to go back)", "kind": "title1", "maxW": 2160}, "reactions": {"x": 0, "y": 8040, "text": "Robot reactions", "kind": "title1", "maxW": 2160}, "timers": {"x": 0, "y": 8740, "text": "More timers (press the timer's title to pick one)", "kind": "title1", "maxW": 3840}, "calendar": {"x": 0, "y": 9440, "text": "Calendar (replaces the usage cards once linked)", "kind": "title1", "maxW": 3190}, "lockclocks": {"x": 0, "y": 10540, "text": "Two clocks on the lock screen (optional: Settings, Lock screen clocks)", "kind": "title1", "maxW": 3840}, "worldmany": {"x": 0, "y": 11240, "text": "World clocks: choose how many, scroll with Knob 4", "kind": "title1", "maxW": 2160}, "companion": {"x": 0, "y": 11940, "text": "With the PC companion app: music, keys per app, real stats", "kind": "title1", "maxW": 3840}, "touch": {"x": 0, "y": 12640, "text": "Touch: swipe between pages, tap anything Knob 4 can highlight", "kind": "title1", "maxW": 2720}, "games": {"x": 0, "y": 13340, "text": "PC games: frame rate on Monitor (PresentMon, through the PC app)", "kind": "title1", "maxW": 1040}, "remote": {"x": 0, "y": 14040, "text": "From anywhere: the deck reaches the PC over the internet (encrypted, through a relay)", "kind": "title1", "maxW": 2720}}, "designSystems": []}
 with open(os.path.join(OUT, "canvas.json"), "w", encoding="utf-8", newline="\n") as fh:
     json.dump(canvas, fh, indent=1)
 print("wrote", len(files) + 1, "files")

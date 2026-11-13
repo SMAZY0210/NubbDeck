@@ -26,7 +26,10 @@ DEFAULTS = {
     "music_cover": True,         # send album covers
     "start_hidden": True,        # start in the tray without opening the window
     "port": "auto",              # "auto", or a port name ("COM8")
-    "cpu_temp": "off",           # "off", "ask" (each start) or "task" (a Windows task, asks once)
+    "cpu_temp": "off",
+    # From anywhere: the MQTT relay (password and key kept encrypted for this Windows user)
+    "remote_on": False, "remote_host": "", "remote_port": 8883, "remote_user": "", "remote_pass": "",
+    "remote_id": "", "remote_key": "", "remote_sent": "",   # remote_sent: when the deck last got them           # "off", "ask" (each start) or "task" (a Windows task, asks once)
     "theme": "dark",             # "dark", "light" or "system"
 }
 

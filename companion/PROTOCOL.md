@@ -75,3 +75,21 @@ The deck sends the keys itself, as before; when the app goes, it drops the set.
 The stats line `@s` also carries `cpuw=<W>` (CPU package power, from the admin helper) and `hc=<a,b,...> hg=<a,b,...>`: the CPU and GPU load for each second since the last line, oldest first. The deck adds one graph point per value.
 
 While a game is drawing (PresentMon, run by the admin helper), `@s` also carries `fps=<n> ft=<ms> low=<n> avg=<n> hz=<n> hf=<a,b,...>` (frame rate, frame time, 1% low over the last 1024 frames, 1 minute average, the screen's refresh rate, one frame rate per second for the graph) and ends with `| <game name>`. Without a game it carries `fps=-`, and Monitor shows Network again.
+
+## From anywhere (the internet relay)
+
+The same lines travel through an MQTT relay when the deck isn't on USB: topics `sdv2/<id>/d2p`
+(deck to PC) and `sdv2/<id>/p2d` (PC to deck). Each message is AES-256-GCM: a 12-byte nonce, then
+the ciphertext and tag of an 8-byte big-endian millisecond timestamp followed by the line. The
+direction (`d2p` / `p2d`) is the associated data. The receiver drops anything not newer than the
+last message it accepted, or more than a minute off its clock. See `remote.py` and `src/net/remote.cpp`.
+
+| Line | Direction | Meaning |
+|---|---|---|
+| `@remote on=1 port=<n> id=<16 hex> key=<64 hex> host=<b64> user=<b64> pass=<b64>` | PC to deck | The relay details and the key. Accepted over USB only, never through the relay. `@remote on=0` turns it off. |
+| `@ping <ms>` / `!pong <ms>` | both | Round trip through the relay, every 15 s; the PC then sends `@rtt <ms>` for the deck's screen. |
+| `!rkey kind=<k> mods=<m> code=<c> \| <text>` | deck to PC | Away from the PC: a key the deck would have typed (shortcut, media, text); the PC app presses it. |
+| `!rknob fn=volume\|scroll\|zoom\|tracks d=<n>` | deck to PC | Away from the PC: a knob's own action. |
+| `!rknobpress fn=mute\|middle\|zoomreset\|play` | deck to PC | Away from the PC: a knob press. |
+
+Album covers are sent over USB only.

@@ -28,6 +28,9 @@ static const int KEY_COUNT = 14;
 
 void hidBegin();                       // also loads the saved key actions
 bool hidReady();                       // the PC has set the deck up as a keyboard
+// Away from the PC (From anywhere): while USB isn't set up and active() says the PC app is
+// reachable over the internet, keys and the knobs' own actions go to it as '!rkey'/'!rknob' lines
+void hidSetRemote(bool (*active)(), void (*send)(const char *line));
 KeyAction hidKeyAction(int key);       // key 0..13
 void hidKey(int key);                  // run that key's action
 void hidKnobTurn(int knob, int delta); // knobs 0..2 (Knob 4 drives the screen), their built-in jobs

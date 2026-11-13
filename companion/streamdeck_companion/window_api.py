@@ -257,6 +257,62 @@ class WindowApi:
         return self.knobs()
 
     # ---- Options ----
+    # ---- From anywhere (Options) ----
+    def remote_info(self):
+        a, st = self._app, self._app.settings
+        r = a.remote
+        return {"on": bool(st.get("remote_on")), "host": st.get("remote_host") or "", "port": int(st.get("remote_port") or 8883),
+                "user": st.get("remote_user") or "", "has_password": bool(st.get("remote_pass")),
+                "sent": st.get("remote_sent") or "", "state": r.state, "problem": r.problem, "rtt": r.rtt_ms,
+                "deck_here": a.link.via == "usb", "via": a.link.via}
+
+    def remote_save(self, host, port, user, password):
+        """Keeps the relay details (the password only if a new one was typed)."""
+        from .remote import protect
+        st = self._app.settings
+        st.set("remote_host", (host or "").strip())
+        st.set("remote_port", int(port or 8883))
+        st.set("remote_user", (user or "").strip())
+        if password:
+            st.set("remote_pass", protect(password))
+        self._app.remote.reconnect()
+        return self.remote_info()
+
+    def remote_test(self, host, port, user, password):
+        from .remote import unprotect
+        pw = password or unprotect(self._app.settings.get("remote_pass"))
+        if not (host and user and pw):
+            return {"ok": False, "msg": "Fill in the address, username and password."}
+        ok, msg = self._app.remote.test(host.strip(), int(port or 8883), user.strip(), pw)
+        return {"ok": ok, "msg": msg}
+
+    def remote_send(self):
+        ok, msg = self._app.remote_send_to_deck()
+        return {"ok": ok, "msg": msg}
+
+    def remote_new_key(self):
+        """A fresh key: the deck that has the old one stops working at once (a lost deck, say)."""
+        from .remote import new_identity, protect
+        a = self._app
+        if a.link.via == "usb":
+            ok, msg = a.remote_send_to_deck(new_key=True)
+            return {"ok": ok, "msg": "New key made and given to the deck." if ok else msg}
+        rid, key = new_identity()
+        a.settings.set("remote_id", rid)
+        a.settings.set("remote_key", protect(key))
+        a.settings.set("remote_sent", "")
+        a.remote.reconnect()
+        return {"ok": True, "msg": "New key made. The old one no longer works; plug the deck in and send it the new one."}
+
+    def remote_off(self):
+        self._app.remote_turn_off()
+        return self.remote_info()
+
+    def open_relay_site(self):
+        import webbrowser
+        webbrowser.open("https://console.hivemq.cloud/")
+        return True
+
     def options(self):
         from serial.tools import list_ports
         st = self._app.settings

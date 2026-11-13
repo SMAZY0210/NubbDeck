@@ -28,7 +28,7 @@ void crumbsUsb(uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
 static const char *NAMES[] = {"?", "loop", "serial", "wifi", "keysweb", "ble", "input", "timers", "robot tick", "refresh",
                               "stats", "lvgl", "lvgl done", "rebuild", "rebuild done", "overlay", "toast", "alert", "calendar",
                               "weather ui", "night", "robot face", "battery", "ble change", "world", "event", "net time", "net log",
-                              "portal", "keys saved", "touch"};
+                              "portal", "keys saved", "touch", "remote"};
 
 void crumb(uint8_t id) {
     uint32_t p = pos;

@@ -175,6 +175,15 @@ static void pressMods(uint8_t bits) {
 // over Bluetooth would otherwise get every key twice (Paste pasting twice, volume moving 2 steps).
 static bool viaBle() { return !hidReady(); }
 
+static bool (*remoteActive)() = nullptr;
+static void (*remoteSend)(const char *) = nullptr;
+void hidSetRemote(bool (*active)(), void (*send)(const char *)) {
+    remoteActive = active;
+    remoteSend = send;
+}
+// USB isn't set up but the PC app is reachable over the internet: it presses the keys instead
+static bool viaRemote() { return !hidReady() && remoteActive && remoteSend && remoteActive(); }
+
 static void tapMedia(uint16_t code) {
     media.press(code);
     delay(8);
@@ -192,6 +201,13 @@ static void bleShortcut(uint8_t mods, uint16_t code) {
 void hidKey(int key) {
     if (key < 0 || key >= KEY_COUNT) return;
     const KeyCfg &k = activeKey(key);
+    if (viaRemote() && k.kind != KK_NONE) {
+        char line[96];
+        snprintf(line, sizeof(line), "!rkey kind=%u mods=%u code=%u | %s\n", k.kind, k.mods, k.code, k.kind == KK_TEXT ? k.text : "");
+        remoteSend(line);
+        Serial.printf("hid: key %d -> %s (through the PC app, over the internet)\n", key + 1, k.label[0] ? k.label : "(no label)");
+        return;
+    }
     switch (k.kind) {
         case KK_SHORTCUT:
             pressMods(k.mods);
@@ -225,6 +241,13 @@ void hidKnobPress(int k) {
 
 void hidKnobAction(KnobTurnFn fn, int delta) {
     if (delta == 0) return;
+    if (viaRemote() && fn != KT_PC) {
+        static const char *NAMES[] = {"volume", "scroll", "zoom", "tracks"};
+        char line[48];
+        snprintf(line, sizeof(line), "!rknob fn=%s d=%d\n", NAMES[fn], delta);
+        remoteSend(line);
+        return;
+    }
     switch (fn) {
         case KT_TRACKS:   // one track per click: clockwise is next
             for (int i = 0; i < abs(delta); i++) tapMedia(delta > 0 ? CONSUMER_CONTROL_SCAN_NEXT : CONSUMER_CONTROL_SCAN_PREVIOUS);
@@ -256,6 +279,13 @@ void hidKnobAction(KnobTurnFn fn, int delta) {
 }
 
 void hidKnobPressAction(KnobPressFn fn) {
+    if (viaRemote() && fn != KPF_NONE && fn != KPF_PC) {
+        static const char *NAMES[] = {"mute", "middle", "zoomreset", "play"};
+        char line[48];
+        snprintf(line, sizeof(line), "!rknobpress fn=%s\n", NAMES[fn]);
+        remoteSend(line);
+        return;
+    }
     switch (fn) {
         case KPF_MUTE: tapMedia(CONSUMER_CONTROL_MUTE); break;
         case KPF_PLAY: tapMedia(CONSUMER_CONTROL_PLAY_PAUSE); break;

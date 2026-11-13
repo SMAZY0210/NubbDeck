@@ -19,6 +19,7 @@
 #include "../hal/display.h"
 #include "../hal/crumbs.h"
 #include "../hal/mem_marks.h"
+#include "../net/remote.h"
 #include <mbedtls/base64.h>
 #include "../net/regions.h"
 #include "../net/weather.h"
@@ -43,7 +44,7 @@ static const uint32_t SUN_COLOR = 0xF2B544, WATER_COLOR = 0x2E9BE8;
 // ---- State ----
 
 enum Page { PAGE_HOME, PAGE_MONITOR, PAGE_SOUNDS, PAGE_TIMER, PAGE_SETTINGS, PAGE_COUNT };
-enum Mode { MODE_NONE, MODE_HIGHLIGHT, MODE_FOCUS, MODE_LIST, MODE_WIFI, MODE_KEYS, MODE_PAIR, MODE_FORECAST };
+enum Mode { MODE_NONE, MODE_HIGHLIGHT, MODE_FOCUS, MODE_LIST, MODE_WIFI, MODE_KEYS, MODE_PAIR, MODE_FORECAST, MODE_REMOTE };
 enum ListKind { LIST_THEME, LIST_CLOCK, LIST_COUNTRY, LIST_CITY, LIST_UNIT, LIST_FOCUS, LIST_BREAK, LIST_ROBOT, LIST_BLE, LIST_SLEEP,
                 LIST_TIMER, LIST_COUNTDOWN, LIST_WORLD, LIST_WORLD_COUNT, LIST_LOCKCLK, LIST_LOCKLAYOUT };
 
@@ -315,6 +316,35 @@ static int coverInChunks = 0;
 static uint64_t coverInGot = 0;      // one bit per chunk received
 static uint32_t coverAskedAt = 0;
 static bool pcConnected() { return pcLastMs && millis() - pcLastMs < 4000; }
+
+// ---- From anywhere: the PC app on USB, else through the internet relay (net/remote.cpp) ----
+static uint32_t pcUsbMs = 0;          // the last '@' line that came over USB
+static bool lineFromRemote = false;   // the line being handled came through the relay
+static bool usbPcAlive() { return pcUsbMs && millis() - pcUsbMs < 4000; }
+// The relay carries the PC app's lines: not on USB, and the relay is connected
+static bool remoteLinkActive() {
+    RemoteState r = remoteState();
+    return !usbPcAlive() && (r == RS_RELAY_UP || r == RS_CONNECTED);
+}
+static void pcSendLine(const char *line) {
+    Serial.print(line);
+    if (remoteLinkActive()) {
+        char b[600];
+        strlcpy(b, line, sizeof(b));
+        size_t n = strlen(b);
+        while (n && (b[n - 1] == '\n' || b[n - 1] == '\r')) b[--n] = 0;
+        remoteSend(b);
+    }
+}
+static void pcPrintf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void pcPrintf(const char *fmt, ...) {
+    char b[600];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(b, sizeof(b), fmt, ap);
+    va_end(ap);
+    pcSendLine(b);
+}
 static const int HISTORY = 60;
 static uint8_t cpuHistory[HISTORY], gpuHistory[HISTORY];
 static uint16_t fpsHistory[HISTORY];   // the game's frame rate, one point a second
@@ -638,11 +668,25 @@ static void timerPill(lv_obj_t *parent, const lv_font_t *font, int h) {
 }
 
 // sub: a muted word after the title. dots/activeDot: draw these dots instead of the page dots.
+// A small globe, drawn from boxes (the fonts have none): the PC is reached over the internet
+static lv_obj_t *globeIcon(lv_obj_t *parent, uint32_t color) {
+    lv_obj_t *g = box(parent, 0, 0, 16, 16, 0, 8);
+    lv_obj_set_style_bg_opa(g, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_color(g, col(color), 0);
+    lv_obj_set_style_border_width(g, 2, 0);
+    lv_obj_t *m = box(g, 4, 0, 8, 16, 0, 4);   // the meridian
+    lv_obj_set_style_bg_opa(m, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_color(m, col(color), 0);
+    lv_obj_set_style_border_width(m, 1, 0);
+    box(g, 0, 7, 16, 2, color, 0);             // the equator
+    return g;
+}
+
 static void statusBar(const char *title, bool showClock, const char *sub = nullptr, int dots = 0, int activeDot = 0) {
     const ThemeColors &th = theme();
     // Lists and the other screens a Knob 4 hold leaves get a Back button for touch, before the title
     int tx = 8;
-    if (touchActive() && !locked && (mode == MODE_LIST || mode == MODE_WIFI || mode == MODE_KEYS || mode == MODE_PAIR || mode == MODE_FOCUS)) {
+    if (touchActive() && !locked && (mode == MODE_LIST || mode == MODE_WIFI || mode == MODE_KEYS || mode == MODE_PAIR || mode == MODE_FOCUS || mode == MODE_REMOTE)) {
         lv_obj_t *b = box(scr, 8, 3, 38, 28, th.bg, 14);
         lv_obj_set_style_border_color(b, col(th.line), 0);
         lv_obj_set_style_border_width(b, 1, 0);
@@ -669,7 +713,13 @@ static void statusBar(const char *title, bool showClock, const char *sub = nullp
     wStatusWifi = text(scr, F14, wifiConnected() ? th.ink : th.muted, LV_ALIGN_TOP_RIGHT, -80, 9, LV_SYMBOL_WIFI);
     if (bleConnected()) wStatusBt = text(scr, F14, th.ink, LV_ALIGN_TOP_RIGHT, -100, 9, LV_SYMBOL_BLUETOOTH);
     // "PC": the companion app is connected (muted when it isn't)
-    wStatusPc = text(scr, F14, pcConnected() ? th.ink : th.muted, LV_ALIGN_TOP_RIGHT, -130, 9, "PC");
+    RemoteState rs = remoteState();
+    if (!usbPcAlive() && (rs == RS_CONNECTED || rs == RS_RELAY_UP || rs == RS_ERROR)) {
+        wStatusPc = globeIcon(scr, rs == RS_CONNECTED ? th.accent : th.high);   // blue: reached; red: not
+        lv_obj_align(wStatusPc, LV_ALIGN_TOP_RIGHT, -130, 9);
+    } else {
+        wStatusPc = text(scr, F14, pcConnected() ? th.ink : th.muted, LV_ALIGN_TOP_RIGHT, -130, 9, "PC");
+    }
     if (keysProfile[0]) {   // keys for the app in front: its name, by the PC mark
         char kb[40];
         snprintf(kb, sizeof(kb), LV_SYMBOL_KEYBOARD " %s", keysProfile);
@@ -1726,6 +1776,83 @@ static int settingsFirst() {
     return mode == MODE_HIGHLIGHT ? constrain(sel - 2, 0, SET_COUNT - VISIBLE_ROWS) : 0;
 }
 
+// The From anywhere row's value
+static const char *remoteRowText() {
+    switch (remoteState()) {
+        case RS_OFF: return "Not set up";
+        case RS_WAITING: return usbPcAlive() ? "On, using the cable" : "On, waiting for Wi-Fi";
+        case RS_CONNECTING: return "On, connecting";
+        case RS_RELAY_UP: return "On, PC not reached";
+        case RS_CONNECTED: return "On, connected";
+        default: return "Relay refused";
+    }
+}
+
+// Settings, From anywhere: what the internet link is doing (set up from the PC app)
+static void buildRemoteScreen() {
+    const ThemeColors &th = theme();
+    lv_obj_t *c = card(scr, 8, 36, 464, 276);
+    RemoteState rs = remoteState();
+    bool ok = rs == RS_CONNECTED, bad = rs == RS_RELAY_UP || rs == RS_ERROR;
+    uint32_t tone = ok ? th.accent : bad ? th.high : th.muted;
+    lv_obj_t *g = globeIcon(c, tone);
+    lv_obj_set_pos(g, 16, 18);
+    text(c, F20, th.ink, LV_ALIGN_TOP_LEFT, 42, 12, "From anywhere");
+    const char *tag = rs == RS_OFF ? "Not set up" : ok ? "Connected" : rs == RS_RELAY_UP ? "PC not reached"
+                    : rs == RS_ERROR ? "Relay refused" : rs == RS_CONNECTING ? "Connecting" : "Standing by";
+    lv_obj_t *pill = text(c, F14, ok ? th.ok : bad ? th.high : th.muted, LV_ALIGN_TOP_RIGHT, -16, 15, tag);
+    (void)pill;
+    auto row = [&](int y, const char *name, const char *value) {
+        text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, y + 4, name);
+        lv_obj_t *v = text(c, F20, th.ink, LV_ALIGN_TOP_LEFT, 128, y, value);
+        oneLine(v);
+        lv_obj_set_width(v, 316);
+    };
+    char buf[48];
+    if (rs == RS_OFF) {
+        text(c, F14, th.ink, LV_ALIGN_TOP_LEFT, 16, 54, "Use the deck away from your PC");
+        const char *steps[3] = {"Make a free relay account (HiveMQ Cloud)", "Type its details in the PC app, Options",
+                                "Plug the deck in once: the PC app sends them"};
+        for (int i = 0; i < 3; i++) {
+            char n[4];
+            snprintf(n, sizeof(n), "%d", i + 1);
+            text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 88 + i * 30, n);
+            lv_obj_t *v = text(c, F14, th.ink, LV_ALIGN_TOP_LEFT, 44, 88 + i * 30, steps[i]);
+            oneLine(v);
+            lv_obj_set_width(v, 400);
+        }
+        lv_obj_t *f = text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 16, -14, "Messages are encrypted with a key only your deck and PC know.");
+        oneLine(f);
+        lv_obj_set_width(f, 432);
+        return;
+    }
+    const char *head = ok ? "Your PC is reached over the internet" : rs == RS_RELAY_UP ? "The relay answers, but your PC doesn't"
+                     : rs == RS_ERROR ? "The relay refused the deck's details" : rs == RS_CONNECTING ? "Connecting to the relay"
+                     : usbPcAlive() ? "Plugged in: the cable is used instead" : "Waiting for Wi-Fi";
+    text(c, F14, th.ink, LV_ALIGN_TOP_LEFT, 16, 54, head);
+    row(84, "Relay", remoteHost());
+    if (ok) {
+        if (remoteRtt() >= 0) snprintf(buf, sizeof(buf), "%d ms", remoteRtt());
+        else snprintf(buf, sizeof(buf), "--");
+        row(116, "Round trip", buf);
+        row(148, "Keys", "pressed by the PC app");
+    } else if (rs == RS_RELAY_UP) {
+        uint32_t ago = remotePcAgoS();
+        if (ago == UINT32_MAX) snprintf(buf, sizeof(buf), "not yet");
+        else if (ago < 120) snprintf(buf, sizeof(buf), "%u s ago", (unsigned)ago);
+        else snprintf(buf, sizeof(buf), "%u min ago", (unsigned)(ago / 60));
+        row(116, "PC last seen", buf);
+        row(148, "Keys", "not sent");
+    }
+    const char *foot = ok ? "Plugged in by USB, the deck uses the cable instead."
+                     : rs == RS_RELAY_UP ? "Check the PC is on and the StreamdeckV2 app is running."
+                     : rs == RS_ERROR ? "Check the relay details in the PC app, then send them again."
+                     : "The relay is used when the deck isn't plugged into the PC.";
+    lv_obj_t *f = text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 16, -14, foot);
+    oneLine(f);
+    lv_obj_set_width(f, 432);
+}
+
 static void buildSettings() {
     if (mode == MODE_PAIR) {
         statusBar("Pair Bluetooth", true);
@@ -1740,6 +1867,11 @@ static void buildSettings() {
     if (mode == MODE_WIFI) {
         statusBar("Wi-Fi setup", true);
         buildWifiSetup();
+        return;
+    }
+    if (mode == MODE_REMOTE) {
+        statusBar("From anywhere", true);
+        buildRemoteScreen();
         return;
     }
     if (mode == MODE_LIST) {
@@ -1797,7 +1929,7 @@ static void buildSettings() {
         {"Wi-Fi", wifiBuf},
         {"Region", regionBuf},
         {"Temperature", useFahrenheit ? DEG "F" : DEG "C"},
-        {"PC server", "Not set up"},
+        {"From anywhere", remoteRowText()},
         {"Touch", "Recalibrate"},
         {"About", "Timer build"},
     };
@@ -2998,6 +3130,7 @@ static const char *modeName() {
         case MODE_FOCUS: return "focus";
         case MODE_LIST: return "list";
         case MODE_WIFI: return "wifi";
+        case MODE_REMOTE: return "remote";
         case MODE_KEYS: return "keys";
         case MODE_PAIR: return "pair";
         case MODE_FORECAST: return forecastDays ? "forecast-days" : "forecast-hours";
@@ -3119,7 +3252,7 @@ static void startSound(int i) {
     }
     playing = i;
     playStart = millis();
-    Serial.printf("!sound %d\n", i);
+    pcPrintf("!sound %d\n", i);
 }
 
 static void openList(ListKind k, int current) {
@@ -3272,6 +3405,8 @@ static void mainPress() {
                 openList(LIST_COUNTRY, regionCountryIdx);
             } else if (sel == SET_UNIT) {
                 openList(LIST_UNIT, useFahrenheit ? 1 : 0);
+            } else if (sel == SET_SERVER) {
+                mode = MODE_REMOTE;
             } else if (sel == SET_TOUCH) {
                 disableLoopWDT();   // calibration waits for taps
                 touchCalibrate();
@@ -3462,6 +3597,10 @@ static void mainHold() {
             break;
         case MODE_WIFI:
             wifiStopPortal();
+            mode = MODE_HIGHLIGHT;
+            rebuild();
+            break;
+        case MODE_REMOTE:
             mode = MODE_HIGHLIGHT;
             rebuild();
             break;
@@ -3710,7 +3849,7 @@ static void handleEvent(const InputEvent &e) {
                 }
             } else {
                 KnobTurnFn fn = knobTurnFn(e.index);
-                if (fn == KT_PC) Serial.printf("!knob %d %d\n", e.index, e.delta);   // the PC answers with the level
+                if (fn == KT_PC) pcPrintf("!knob %d %d\n", e.index, e.delta);   // the PC answers with the level
                 else hidKnobAction(fn, e.delta);
                 if (!locked && !controlsUp && !timerAlert) showKnobReadout(e.index, e.delta);
             }
@@ -3728,7 +3867,7 @@ static void handleEvent(const InputEvent &e) {
         case INPUT_KNOB_PRESS:
             Serial.printf("input: knob %d press\n", e.index + 1);
             if (e.index == KNOB_MAIN) mainPress();
-            else if (knobPressFn(e.index) == KPF_PC) Serial.printf("!knobpress %d\n", e.index);
+            else if (knobPressFn(e.index) == KPF_PC) pcPrintf("!knobpress %d\n", e.index);
             else hidKnobPressAction(knobPressFn(e.index));
             break;
         case INPUT_KNOB_HOLD:
@@ -3779,10 +3918,21 @@ static void handlePcLine(char *line) {
     char *save = nullptr;
     char *cmd = strtok_r(line, " ", &save);
     if (!cmd) return;
-    if (!strcmp(cmd, "load")) {   // the PC app's window asks how the deck is doing
+    if (!strcmp(cmd, "remote")) {   // the relay details and key: only ever accepted over the cable
+        if (!lineFromRemote) {
+            remoteConfigure(save ? save : "");
+            if (page == PAGE_SETTINGS && !locked) rebuild();
+        }
+    } else if (!strcmp(cmd, "ping")) {   // the PC app measures the round trip through the relay
+        char *t = strtok_r(nullptr, " ", &save);
+        pcPrintf("!pong %s\n", t ? t : "0");
+    } else if (!strcmp(cmd, "rtt")) {
+        char *t = strtok_r(nullptr, " ", &save);
+        if (t) remoteSetRtt(atoi(t));
+    } else if (!strcmp(cmd, "load")) {   // the PC app's window asks how the deck is doing
         sendLoad();
     } else if (!strcmp(cmd, "hi")) {
-        Serial.printf("!deck 1 fw=%s batt=%d\n", buildId(), batteryVolts < 2.5f ? -1 : batteryPercent());
+        pcPrintf("!deck 1 fw=%s batt=%d\n", buildId(), batteryVolts < 2.5f ? -1 : batteryPercent());
     } else if (!strcmp(cmd, "s")) {
         float hc[10], hg[10], hf[10];
         int nc = 0, ng = 0, nf = 0;
@@ -3886,7 +4036,7 @@ static void handlePcLine(char *line) {
         if (music.known && strcmp(music.coverId, "0") && strcmp(music.coverId, coverShown) && strcmp(music.coverId, coverInId) &&
             millis() - coverAskedAt > 5000) {
             coverAskedAt = millis();
-            Serial.printf("!coverneed %s\n", music.coverId);
+            pcPrintf("!coverneed %s\n", music.coverId);
         }
     } else if (!strcmp(cmd, "cv")) {
         // "cv id=<id> w=120 h=120 n=<chunks>": a cover follows in n 'cd' lines
@@ -3940,7 +4090,7 @@ static void handlePcLine(char *line) {
             musicDirty = true;
             Serial.printf("pc: cover %s\n", coverShown);
         } else if (id[0]) {
-            Serial.printf("!coverneed %s\n", id);
+            pcPrintf("!coverneed %s\n", id);
             coverAskedAt = millis();
         }
         coverInId[0] = 0;
@@ -3955,7 +4105,7 @@ static void handlePcLine(char *line) {
         // the saved keys, for the PC app's key editor: "!key <i> kind= mods= code= icon=<name> | label | text"
         for (int i = 0; i < KEY_COUNT; i++) {
             const KeyCfg &k = hidKeyConfig(i);
-            Serial.printf("!key %d kind=%u mods=%u code=%u icon=%s | %s | %s\n", i, k.kind, k.mods, k.code, hidIconName(k.icon), k.label, k.text);
+            pcPrintf("!key %d kind=%u mods=%u code=%u icon=%s | %s | %s\n", i, k.kind, k.mods, k.code, hidIconName(k.icon), k.label, k.text);
         }
     } else if (!strcmp(cmd, "kp")) {
         // "kp | <name>": a key set starts ("kp |" alone: back to the usual keys); 'kk' lines follow
@@ -4112,7 +4262,11 @@ static void pollSerial() {
         if (len >= 0) {
             if (c == '\n' || c == '\r') {
                 line[len] = 0;
-                if (len) handlePcLine(line);
+                if (len) {
+                    pcUsbMs = millis();
+                    if (!pcUsbMs) pcUsbMs = 1;
+                    handlePcLine(line);
+                }
                 len = -1;
             } else if (len < (int)sizeof(line) - 1) {
                 line[len++] = c;
@@ -4227,7 +4381,7 @@ void appLoopTime(uint32_t busyUs, uint32_t totalUs) {
 // (bytes, percent, ms, seconds). Like 'M', it starts the busy count afresh.
 static void sendLoad() {
     float busy = loadTotalUs ? 100.0f * loadBusyUs / loadTotalUs : -1;
-    Serial.printf("!load ifree=%u itotal=%u imin=%u iblk=%u pfree=%u ptotal=%u pmin=%u busy=%.1f worst=%u up=%u | %s\n",
+    pcPrintf("!load ifree=%u itotal=%u imin=%u iblk=%u pfree=%u ptotal=%u pmin=%u busy=%.1f worst=%u up=%u | %s\n",
                   (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_total_size(MALLOC_CAP_INTERNAL),
                   (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
                   (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_total_size(MALLOC_CAP_SPIRAM),
@@ -4264,6 +4418,8 @@ void appBegin() {
     memMark("prefs");
     bleBegin(bluetoothOn);
     memMark("Bluetooth stack");
+    remoteBegin();
+    hidSetRemote([]() { return remoteLinkActive(); }, pcSendLine);
     weatherBegin();
     calBegin();
     memMark("weather, calendar tasks");
@@ -4291,6 +4447,26 @@ void appUpdate() {
     crumb(CR_INPUT);
     InputEvent e;
     while (inputPoll(e)) handleEvent(e);
+    crumb(CR_REMOTE);
+    {
+        static char rl[1024];
+        while (remotePoll(rl, sizeof(rl))) {
+            if (rl[0] != '@') continue;
+            remoteHeardPc();
+            lineFromRemote = true;
+            handlePcLine(rl + 1);
+            lineFromRemote = false;
+        }
+        // The relay only when the PC app isn't on USB (and not in the first seconds after start,
+        // before a plugged-in PC app has had time to say hello)
+        static RemoteState shown = RS_OFF;
+        remoteLoop(millis() > 8000 && !usbPcAlive());
+        RemoteState now = remoteState();
+        if (now != shown) {   // the status bar's globe and the From anywhere screen follow it
+            shown = now;
+            if (!locked && !controlsUp) rebuild();
+        }
+    }
     crumb(CR_TOUCH);
     touchLoop();
     crumb(CR_TIMERS);
@@ -4518,7 +4694,7 @@ void appUpdate() {
         static int battTick = 0;
         if (pcNow && ++battTick >= 10) {
             battTick = 0;
-            Serial.printf("!batt %d\n", batteryVolts < 2.5f ? -1 : batteryPercent());
+            pcPrintf("!batt %d\n", batteryVolts < 2.5f ? -1 : batteryPercent());
         }
         refreshValues();
         refreshPairStatus();   // the pairing countdown
