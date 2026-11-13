@@ -17,15 +17,45 @@ from .media import MediaWatcher, cover_id, cover_lines, track_line
 from .sounds import SoundBoard
 from .audio import AudioControl, Target, friendly
 from .settings import Settings
-from .profiles import ProfileWatcher, profile_lines
+from .profiles import ProfileWatcher, profile_lines, app_title
 from .games import GameFrames
 from .stats import StatsReader, cpu_name, names_line, stats_line
 from .cpu_temp import CpuTemp
 from .remote import LinkSwitch, RemoteLink, new_identity, protect
 from . import remote_input
+from .notify import NotificationCenter
 
 APP_NAME = "StreamdeckV2"
 log = logging.getLogger("app")
+
+
+def _clean(s, n):
+    return " ".join((s or "").replace("|", "/").split())[:n]
+
+
+def sched_line(cmd, i, e):
+    """'sk <i> on= h= m= days= cd= kind= mods= code= key= | name | text' (PROTOCOL.md)."""
+    return (f"{cmd} {i} on={1 if e.get('on', True) else 0} h={int(e.get('h', 0))} m={int(e.get('m', 0))} "
+            f"days={int(e.get('days', 127))} cd={1 if e.get('cd', True) else 0} kind={int(e.get('kind', 0))} "
+            f"mods={int(e.get('mods', 0))} code={int(e.get('code', 0))} key={int(e.get('key', -1))} "
+            f"| {_clean(e.get('name'), 23)} | {(e.get('text') or '').replace('|', '/').replace(chr(10), ' ')[:40]}")
+
+
+def parse_sched(body):
+    head, _, rest = body.partition("|")
+    name, _, text = rest.partition("|")
+    f = {}
+    for kv in head.split()[2:]:
+        k, _, v = kv.partition("=")
+        try:
+            f[k] = int(v)
+        except ValueError:
+            pass
+    if "h" not in f or "m" not in f:
+        return None
+    return {"on": bool(f.get("on", 1)), "h": f["h"], "m": f["m"], "days": f.get("days", 127), "cd": bool(f.get("cd", 1)),
+            "kind": f.get("kind", 0), "mods": f.get("mods", 0), "code": f.get("code", 0), "key": f.get("key", -1),
+            "name": name.strip(), "text": text[1:] if text.startswith(" ") else text}
 _crash_file = None
 
 
@@ -66,6 +96,9 @@ class Companion:
         self.link = LinkSwitch(DeckLink(on_line=self._on_deck_line, log_deck=log_deck, port_setting=lambda: self.settings.get("port")),
                                self.remote)
         self.media = MediaWatcher(self.settings)
+        self.notes = NotificationCenter(self.settings, send=lambda line: self.link.connected and self.link.send(line),
+                                        game_active=lambda: bool(self.last and self.last.get("game")))
+        self._nopt_sent = False
         self.sounds = SoundBoard(os.path.join(data_dir(), "sounds"), volume=self.settings.get("sound_volume"),
                                  device=self.settings.get("sound_device"))
         self.deck_keys = []              # the deck's saved keys, for the key editor
@@ -73,7 +106,13 @@ class Companion:
         self._load_asked = 0.0
         self._mopt_sent = False
         self.audio = AudioControl()
+        self.audio.recent_wanted = lambda: any(self.settings.knob(k)["turn"] in ("recent", "background") for k in range(3))
         self._knobs_sent = False
+        self.sched = None                # the deck's scheduled keys (None until it has told us)
+        self._sk_buf = []
+        self._sk_asked = False
+        self._front_sent = None          # the app the deck was last told is in front
+        self._profile_at = 0.0           # when a key set last went to the deck
         self._hist = []           # (cpu, gpu, fps) each second since the last stats line
         self.games = GameFrames()
         self.profiles = ProfileWatcher(self.settings)
@@ -93,6 +132,7 @@ class Companion:
     def start(self):
         self.link.start()
         self.media.start()
+        self.notes.start()
         self.profiles.start()
         threading.Thread(target=self._stats_loop, name="stats", daemon=True).start()
         threading.Thread(target=self._keys_loop, name="keys", daemon=True).start()
@@ -101,6 +141,7 @@ class Companion:
     def stop(self):
         self._stop.set()
         self.cputemp.stop()
+        self.notes.stop()
         self.profiles.stop()
         self.media.stop()
         self.link.stop()
@@ -157,6 +198,10 @@ class Companion:
         c = self.settings.knob(k)
         if c["turn"] == "app":
             return "App in front" if c.get("app") == "front" else friendly(c.get("app"))
+        if c["turn"] == "recent":
+            return "Recent apps"
+        if c["turn"] == "background":
+            return "Background app"
         return self.TURN_LABELS.get(c["turn"], c["turn"])
 
     def knobs_line(self):
@@ -164,10 +209,12 @@ class Companion:
         turns, presses = [], []
         for k in range(3):
             c = self.settings.knob(k)
-            pc = c["turn"] in ("sysvol", "mic", "app")
+            pc = c["turn"] in ("sysvol", "mic", "app", "recent", "background")
             turns.append("pc" if pc else c["turn"])
             press = c.get("press", "default")
-            if press == "mute":
+            if press == "next":
+                presses.append("pc")
+            elif press == "mute":
                 presses.append("pc" if pc else "mute")
             elif press == "play":
                 presses.append("play")
@@ -186,16 +233,24 @@ class Companion:
             return Target("mic")
         if c["turn"] == "app":
             return Target("front") if c.get("app") == "front" else Target("app", c.get("app"))
+        if c["turn"] in ("recent", "background"):
+            return Target(c["turn"], knob=k)
         return None
 
     def _knob(self, k, delta, toggle):
         target = self._knob_target(k)
         if target is None:
             return
+        if target.kind in ("recent", "background") and toggle and self.settings.knob(k).get("press", "default") in ("default", "next"):
+            target.step, toggle = True, False   # the press steps to the next recent app
 
         def reply(pct, muted, name):
             log.info("knob %d %+d (%s): %s%% %s", k + 1, delta, target.kind, pct, name)
-            self.link.send(f"lvl {k} {pct if pct is not None else -1} mute={1 if muted else 0} | {name}")
+            extra, why = "", ""
+            if target.info and target.info[0]:
+                extra = f" n={target.info[0]} i={target.info[1]}"
+                why = " | " + target.info[2].replace("|", "/")
+            self.link.send(f"lvl {k} {pct if pct is not None else -1} mute={1 if muted else 0}{extra} | {name}{why}")
         self.audio.request(target, delta=delta, toggle_mute=toggle, reply=reply)
 
     def set_knob(self, k, **changes):
@@ -234,6 +289,10 @@ class Companion:
 
     def _on_deck_line(self, body):
         parts = body.split()
+        if parts and parts[0] == "media" and len(parts) > 1:
+            # "media play|next|prev": the deck's music buttons, on the song it shows
+            self.media.control(parts[1])
+            return
         if parts and parts[0] in ("rkey", "rknob", "rknobpress"):
             # A deck away from the PC: press its key or knob action here (remote_input.py)
             head, _, text = body.partition("|")
@@ -267,7 +326,40 @@ class Companion:
             f["at"] = time.monotonic()
             self.deck_load = f
             return
+        if parts and parts[0] == "sk" and len(parts) > 1:
+            # "sk <i> on= h= m= days= cd= kind= mods= code= key= | name | text": one of the deck's scheduled keys
+            e = parse_sched(body)
+            if e is not None:
+                self._sk_buf.append(e)
+            return
+        if parts and parts[0] == "ske":
+            # "ske <n>": that was the whole list
+            try:
+                n = int(parts[1]) if len(parts) > 1 else len(self._sk_buf)
+            except ValueError:
+                n = len(self._sk_buf)
+            self.sched, self._sk_buf = self._sk_buf[:n], []
+            self.settings.set("sched_keys", self.sched)
+            log.info("deck has %d scheduled keys", len(self.sched))
+            return
+        if parts and parts[0] == "skrun" and len(parts) > 2:
+            # "skrun <i> ran|missed": a scheduled key's time came
+            lst = self.sched or self.settings.get("sched_keys") or []
+            try:
+                i = int(parts[1])
+            except ValueError:
+                return
+            last = dict(self.settings.get("sched_last") or {})
+            last[str(i)] = {"r": parts[2], "t": time.strftime("%Y-%m-%dT%H:%M"),
+                            "name": lst[i].get("name", "") if 0 <= i < len(lst) else ""}
+            self.settings.set("sched_last", last)
+            log.info("scheduled key %d %s", i, parts[2])
+            return
         if parts and parts[0] == "deck":
+            if not self._sk_asked:
+                self._sk_asked = True
+                self._sk_buf = []
+                self.link.send("skget")      # the deck's scheduled keys, for the window
             if not self.deck_keys:     # once per connection; "hi" repeats every 10 s
                 self.link.send("keysget")   # the saved keys, for the key editor
             return
@@ -303,12 +395,62 @@ class Companion:
     def _keys_loop(self):
         while not self._stop.is_set():
             if self.link.connected and self._profile_sent != self.profiles.version:
+                first = self._profile_sent is None
                 self._profile_sent = self.profiles.version
-                for line in profile_lines(self.profiles.current):
+                lines = profile_lines(self.profiles.current)
+                if not first and self.profiles.current is not None:
+                    self._profile_at = time.monotonic()   # its own keys: the deck says "Keys switched"
+                elif not first and self._front_cards_on() and self.profiles.mode() == "auto":
+                    lines[-1] = "ke quiet"   # back to the usual keys: "Switched to <app>" says it instead
+                for line in lines:
                     self.link.send(line)
             elif not self.link.connected:
                 self._profile_sent = None
+                self._front_sent = None
+            if self.link.connected:
+                self._front_tick()
             self._stop.wait(0.25)
+
+    def _front_cards_on(self):
+        st = self.settings
+        return bool(st.get("notify_on") and st.get("notify_appswitch"))
+
+    def _front_tick(self):
+        """"Switched to ..." on the deck once a new app has stayed in front for 0.6 s."""
+        pf = self.profiles
+        if not pf.app_front or pf.app_front == self._front_sent or time.monotonic() - pf.app_front_at < 0.6:
+            return
+        first = self._front_sent is None
+        self._front_sent = pf.app_front
+        if first or not self._front_cards_on():
+            return
+        if time.monotonic() - self._profile_at < 2.0:
+            return   # the deck shows "Keys switched" for this app instead
+        if self.settings.get("notify_quiet_game") and self.last and self.last.get("game"):
+            return
+        name = app_title(pf.app_front, pf.app_path).replace("|", "/")
+        self.link.send(f"front | {name}")
+        log.info("front: %s", name)
+
+    # ---- scheduled keys (the deck keeps them and runs them on its own clock) ----
+    def sched_save(self, entries):
+        if not self.link.connected:
+            return False
+        for i, e in enumerate(entries):
+            self.link.send(sched_line("sk", i, e))
+        self.link.send(f"ske {len(entries)}")
+        self.sched = entries
+        self.settings.set("sched_keys", entries)
+        last = {k: v for k, v in (self.settings.get("sched_last") or {}).items()
+                if k.isdigit() and int(k) < len(entries) and entries[int(k)].get("name") == v.get("name")}
+        self.settings.set("sched_last", last)
+        return True
+
+    def sched_try(self, e):
+        if not self.link.connected:
+            return False
+        self.link.send(sched_line("sktry", 0, e))
+        return True
 
     def _stats_loop(self):
         next_t = time.monotonic()
@@ -319,6 +461,7 @@ class Companion:
                 s = self.stats.read()
                 s["cput"] = self.cputemp.value()
                 s["cpuw"] = self.cputemp.power()
+                s["mic"] = self.audio.mic_muted()
                 try:
                     s["game"] = self.games.read(self.cputemp.game())   # None unless PresentMon sees a game drawing
                 except Exception:
@@ -342,6 +485,10 @@ class Companion:
                     if not self._knobs_sent:
                         self._knobs_sent = True
                         self.link.send(self.knobs_line())
+                    if not self._nopt_sent:
+                        self._nopt_sent = True
+                        self.link.send(self.notes.options_line())
+                    self.notes.tick()
                     if self._sounds_sent != self.sounds.version:
                         self._sounds_sent = self.sounds.version
                         self.link.send(self.sounds.names_line())
@@ -352,6 +499,8 @@ class Companion:
                     self._sounds_sent = None
                     self._knobs_sent = False
                     self._mopt_sent = False
+                    self._nopt_sent = False
+                    self._sk_asked = False
                     self.deck_keys = []
             except Exception:
                 log.exception("stats failed")

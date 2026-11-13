@@ -1038,6 +1038,141 @@ files_remote = {
  "RemotePcOff.dc.html": ("From anywhere: relay fine, PC not reached", remote_pcoff),
  "RemoteOff.dc.html": ("From anywhere: not set up yet", remote_off),
 }
+
+# ---- Music controls, cover cache, notifications, mic mute light, song line on Home ----
+ICONS.setdefault("micoff2", '<path d="M2 2l20 20"/><path d="M9 9v2a3 3 0 0 0 5 2"/><path d="M15 9V5a3 3 0 0 0-6-1"/><path d="M5 11a7 7 0 0 0 11 5.5"/><path d="M12 18v4"/>')
+ICONS.setdefault("download", '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 20h16"/>')
+
+def ctrl_btn(ic, size=44, primary=False):
+    bg = ACC if primary else BG
+    return (f'<div style="width: {size + 12}px; height: {size}px; border-radius: {size // 2}px; background: {bg}; border: 1px solid {LINE if not primary else ACC}; '
+            f'display: flex; align-items: center; justify-content: center; flex: none">{icon(ic, size // 2, BG if primary else INK, 2)}</div>')
+
+def music_card_ctrl(playing=True):
+    """Sounds while music plays: the card grows a row of Previous, Play/Pause, Next under the song."""
+    return card(8, 36, 464, 196, f'<div style="height: 100%; box-sizing: border-box; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px">'
+                f'<div style="display: flex; gap: 14px">{cover(120)}<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px">'
+                f'<div style="display: flex; justify-content: space-between; align-items: center"><div style="display: flex; align-items: center; gap: 8px">{icon("music", 18, ACC)}{t("Now playing" if playing else "Paused", 14, MUTED)}</div>{t("Spotify", 14, MUTED)}</div>'
+                f'{t("[Song title]", 28)}{t("[Artist]", 20, MUTED)}<div style="flex: 1"></div>'
+                f'<div style="display: flex; gap: 10px; align-items: center">{ctrl_btn("prev")}{ctrl_btn("pause" if playing else "play", 44, True)}{ctrl_btn("next")}</div></div></div>'
+                f'<div style="display: flex; align-items: center; gap: 10px">{t("1:42", 14, MUTED)}<div style="flex: 1">{bar(43, ACC, 6)}</div>{t("3:58", 14, MUTED)}</div></div>')
+
+snd_low_short = card(8, 240, 464, 72, f'<div style="height: 100%; box-sizing: border-box; padding: 10px 16px; display: flex; flex-direction: column; justify-content: center; gap: 6px">'
+                     f'<div style="display: flex; align-items: center; gap: 8px">{icon("wave", 18, MUTED)}{t("Sounds: press Knob 4 to pick one", 14, MUTED)}</div>'
+                     f'{t("Tap the buttons, or use the media keys", 14, MUTED)}</div>')
+sounds_controls = status("Sounds", 2) + music_card_ctrl() + snd_low_short + finger(237, 172)
+
+def lock_song(controls=True):
+    btns = (f'<span style="width: 1px; height: 18px; background: {LINE}; display: block"></span>'
+            f'{icon("prev", 16, INK, 2)}{icon("pause", 16, INK, 2)}{icon("next", 16, INK, 2)}') if controls else ""
+    return (f'<div style="display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 14px 0 6px; border-radius: 17px; background: #11151B">'
+            f'{cover(24, "")}{t("[Song title]", 14)}{t("[Artist]", 14, MUTED)}{btns}</div>')
+
+lock_music_ctrl = (f'<div style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px">'
+                   f'<div style="display: flex; align-items: baseline; gap: 12px">{t("2:32", 120)}{t("PM", 28, MUTED)}</div>'
+                   f'<div style="margin-top: -8px">{t("Friday, 6 Nov 2026", 20)}</div>'
+                   f'<div style="display: flex; align-items: center; gap: 12px">{wicon("partly", 40)}{t("29°", 28)}{t("Partly cloudy", 20, MUTED)}</div>'
+                   f'{lock_song()}</div>')
+
+def song_pill(title="[Song title]"):
+    return (f'<div style="display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 3px; border-radius: 12px; background: {SURF}; max-width: 170px">'
+            f'{cover(18, "")}<span style="font-size: 14px; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{title}</span></div>')
+
+home_song = (status("Home", 0, clock=False).replace('<div style="flex: 1"></div>', '<div style="flex: 1"></div>' + song_pill(), 1)
+             + bigclock() + bigstat(8, "CPU", "38%", OK, 38, "62°C") + bigstat(165, "GPU", "72%", WARN, 72, "81°C") + bigstat(323, "RAM", "58%", OK, 58, "18.6 GB"))
+
+def mic_off_pill():
+    return (f'<div style="display: flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px 0 5px; border-radius: 11px; background: #4A1F22">'
+            f'{icon("micoff2", 14, HIGH, 2)}{t("Mic off", 14, HIGH)}</div>')
+
+home_mic = (status("Home", 0, clock=False).replace('<div style="flex: 1"></div>', '<div style="flex: 1"></div>' + mic_off_pill(), 1)
+            + bigclock() + bigstat(8, "CPU", "38%", OK, 38, "62°C") + bigstat(165, "GPU", "72%", WARN, 72, "81°C") + bigstat(323, "RAM", "58%", OK, 58, "18.6 GB"))
+lock_mic = (f'<div style="position: absolute; right: 12px; top: 10px">{mic_off_pill()}</div>' + lock_music_ctrl)
+
+def notify(app, title, body, ic=None, letter=None, tone=ACC, when="now"):
+    """A notification from the PC (or the deck's calendar): a card over the top of any page for 6 s."""
+    badge = icon(ic, 26, tone, 2) if ic else t(letter, 20, BG)
+    return card(40, 6, 400, 80, f'<div style="height: 100%; box-sizing: border-box; padding: 10px 14px; display: flex; gap: 12px; align-items: center">'
+                f'<div style="width: 44px; height: 44px; border-radius: 12px; flex: none; display: flex; align-items: center; justify-content: center; background: {tone if letter else BG}; border: {"0" if letter else "1px solid " + LINE}">{badge}</div>'
+                f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">'
+                f'<div style="display: flex; justify-content: space-between">{t(app, 14, tone)}{t(when, 14, MUTED)}</div>'
+                f'<span style="font-size: 20px; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{title}</span>'
+                f'<span style="font-size: 14px; line-height: 17px; color: {MUTED}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{body}</span></div></div>',
+                f"border: 2px solid {tone}; box-shadow: 0 6px 18px rgba(0,0,0,.5)")
+
+notify_discord = monitor_board() + notify("Discord", "Rafi in #general", "are we still on for tonight?", letter="D", tone="#5865F2")
+notify_download = home + notify("Download finished", "ubuntu-24.04.iso", "6.1 GB, in Downloads", ic="download", tone=OK)
+notify_calendar = home + notify("Calendar, in 10 min", "Team stand-up", "3:00 - 3:15 PM", ic="calendar", tone=WARN, when="2:50 PM")
+
+def app_switch(name, letter, tone):
+    """The app in front changed: a small card at the top for 1.5 s (no tap needed)."""
+    return card(110, 8, 260, 56, f'<div style="height: 100%; box-sizing: border-box; padding: 0 14px 0 8px; display: flex; gap: 10px; align-items: center">'
+                f'<div style="width: 40px; height: 40px; border-radius: 10px; flex: none; display: flex; align-items: center; justify-content: center; background: {tone}">{t(letter, 20, BG)}</div>'
+                f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0">{t("Switched to", 14, MUTED)}'
+                f'<span style="font-size: 20px; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{name}</span></div></div>',
+                f"border: 2px solid {LINE}; box-shadow: 0 6px 18px rgba(0,0,0,.5)")
+
+app_switch_board = monitor_board() + app_switch("Visual Studio Code", "V", "#2E9BE8")
+
+def sched_soon():
+    ring = (f'<div style="width: 48px; height: 48px; flex: none; position: relative">'
+            f'<svg width="48" height="48" viewBox="0 0 48 48" style="position: absolute; inset: 0"><circle cx="24" cy="24" r="20" fill="none" stroke="{LINE}" stroke-width="5"/>'
+            f'<circle cx="24" cy="24" r="20" fill="none" stroke="{ACC}" stroke-width="5" stroke-dasharray="75 126" transform="rotate(-90 24 24)" stroke-linecap="round"/></svg>'
+            f'<div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center">{t("3", 20)}</div></div>')
+    return card(40, 6, 400, 80, f'<div style="height: 100%; box-sizing: border-box; padding: 0 10px 0 14px; display: flex; gap: 12px; align-items: center">{ring}'
+                f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">{t("Scheduled key, 8:55 AM", 14, ACC)}'
+                f'{t("Open Teams", 20)}{t("Ctrl + Alt + T", 14, MUTED)}</div>'
+                f'<div style="width: 92px; height: 52px; border-radius: 8px; background: #242A33; display: flex; align-items: center; justify-content: center">{t("Cancel", 20)}</div></div>',
+                f"border: 2px solid {ACC}; box-shadow: 0 6px 18px rgba(0,0,0,.5)")
+
+sched_soon_board = home + sched_soon()
+sched_done_board = home + notify("Scheduled key, 8:55 AM", "Open Teams", "Pressed Ctrl + Alt + T on the PC", ic="check", tone=OK)
+sched_missed_board = home + notify("Scheduled key missed", "Open Teams, 8:55 AM", "The deck wasn't connected to the PC", ic="alert", tone=WARN)
+
+def sched_rows():
+    rows = [("8:55 AM", "Open Teams", "Mon to Fri", True, True), ("1:00 PM", "Mute mic", "Every day", True, False),
+            ("6:00 PM", "Type sign-off", "Fri", True, False), ("11:30 PM", "Lock PC", "Every day", False, False)]
+    out = ""
+    for tm, name, days, on, hl in rows:
+        sw = (f'<span style="width: 40px; height: 22px; border-radius: 11px; background: {ACC if on else LINE}; position: relative; display: block; flex: none">'
+              f'<span style="position: absolute; top: 3px; {"right" if on else "left"}: 3px; width: 16px; height: 16px; border-radius: 8px; background: {BG if on else MUTED}; display: block"></span></span>')
+        out += (f'<div style="height: 52px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: 8px; background: {SURF}; {"border: 3px solid "+ACC if hl else ""}">'
+                f'<div style="width: 92px">{t(tm, 20, INK if on else MUTED)}</div><div style="flex: 1; min-width: 0; display: flex; flex-direction: column">{t(name, 20, INK if on else MUTED)}{t(days, 14, MUTED)}</div>{sw}</div>')
+    return (f'<div style="position: absolute; left: 8px; top: 36px; width: 464px; display: flex; flex-direction: column; gap: 4px">{out}'
+            f'<div style="padding: 6px 4px 0">{t("Tap to turn one on or off. Add and change them in the PC app.", 14, MUTED)}</div></div>')
+
+sched_list_board = status("Scheduled keys", 4) + sched_rows()
+
+def knob_recent(app, pct, why, dots):
+    """Knob 2 on recent apps: the readout says which app and why it's that one."""
+    pips = "".join(f'<span style="width: 8px; height: 8px; border-radius: 4px; background: {ACC if d else LINE}; display: block"></span>' for d in dots)
+    return home + card(92, 96, 296, 128, f'<div style="height: 100%; padding: 10px 16px; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px">'
+                       f'<div style="display: flex; justify-content: space-between; align-items: center">{t("Knob 2: " + app, 14, MUTED)}<div style="display: flex; gap: 4px">{pips}</div></div>'
+                       f'<div style="display: flex; align-items: baseline; gap: 8px">{t(pct, 40)}{t("volume", 14, MUTED)}</div>{bar(int(pct[:-1]), ACC, 6)}'
+                       f'{t(why, 14, MUTED)}</div>', f"border: 3px solid {ACC}")
+
+knob_recent_bg = knob_recent("Spotify", "45%", "Playing in the background (Chrome is silent)", [1, 0, 0])
+knob_recent_next = knob_recent("Discord", "60%", "Press again for the next app", [0, 1, 0])
+knob_background = knob_recent("Spotify", "45%", "Playing behind Chrome", [1, 0]).replace("Knob 2: ", "Knob 3: ")
+
+files_more = {
+ "MusicControls.dc.html": ("Sounds: Previous, Play/Pause, Next (tap, or Knob 4)", sounds_controls),
+ "LockMusicControls.dc.html": ("Lock screen: the song line gets the same three buttons", lock_music_ctrl),
+ "HomeSong.dc.html": ("Home: the song in the status bar (tap: Sounds)", home_song),
+ "MicOff.dc.html": ("Mic mute light: Home", home_mic),
+ "MicOffLock.dc.html": ("Mic mute light: lock screen", lock_mic),
+ "NotifyDiscord.dc.html": ("Notification: an app (Discord)", notify_discord),
+ "NotifyDownload.dc.html": ("Notification: download finished", notify_download),
+ "NotifyCalendar.dc.html": ("Notification: calendar reminder (the deck's own calendar)", notify_calendar),
+ "AppSwitch.dc.html": ("App switch: which app is now in front (1.5 s)", app_switch_board),
+ "SchedSoon.dc.html": ("Scheduled key: 5 s countdown, Cancel stops it", sched_soon_board),
+ "SchedDone.dc.html": ("Scheduled key: pressed on the PC", sched_done_board),
+ "SchedMissed.dc.html": ("Scheduled key: missed (not connected to the PC)", sched_missed_board),
+ "SchedList.dc.html": ("Settings, Scheduled keys: the list (tap: on or off)", sched_list_board),
+ "KnobRecent.dc.html": ("Knob on recent apps: the app in front is silent, so Spotify", knob_recent_bg),
+ "KnobRecentNext.dc.html": ("Knob press: the next recent app (dots: which of 3)", knob_recent_next),
+ "KnobBackground.dc.html": ("Knob 3 on the background app: whatever plays behind the app in front", knob_background),
+}
 files = {
  "Main.dc.html": ("Device layout", 1046, 693, device),
  "Style.dc.html": ("Style and layout", 1240, 480, style),
@@ -1130,11 +1265,14 @@ for fn, (ti, body) in files_games.items():
     files[fn] = (ti, 480, 320, body)
 for fn, (ti, body) in files_remote.items():
     files[fn] = (ti, 480, 320, body)
+for fn, (ti, body) in files_more.items():
+    files[fn] = (ti, 480, 320, body)
 os.makedirs(OUT, exist_ok=True)
 for fn, (ti, w, h, body) in files.items():
     with open(os.path.join(OUT, fn), "w", encoding="utf-8", newline="\n") as fh:
         black = fn in ("Lock.dc.html", "LockTimer.dc.html", "RobotHappy.dc.html", "RobotSleepy.dc.html", "RobotFaces.dc.html", "SleepDoze.dc.html", "SleepAsleep.dc.html", "SleepStir.dc.html", "SleepWake.dc.html",
-                      "LockTwo.dc.html", "LockTwoStacked.dc.html", "LockTwoNextDay.dc.html", "LockTwoTimer.dc.html", "LockMusic.dc.html")
+                      "LockTwo.dc.html", "LockTwoStacked.dc.html", "LockTwoNextDay.dc.html", "LockTwoTimer.dc.html", "LockMusic.dc.html",
+                      "LockMusicControls.dc.html", "MicOffLock.dc.html")
         fh.write(page(ti, w, h, body, bg=("#000000" if black else BG), fonts=(THEME_FONTS if fn == "ThemePicker.dc.html" else FONTS_DEFAULT)))
 for fn, (ti, body, b0, f0, fonts0, ink0) in theme_files.items():
     with open(os.path.join(OUT, fn), "w", encoding="utf-8", newline="\n") as fh:
@@ -1181,8 +1319,10 @@ for i, fn in enumerate(files_games):
     boards[fn] = dict(x=i * 560, y=13580, w=480, h=320, title=files[fn][0])
 for i, fn in enumerate(files_remote):
     boards[fn] = dict(x=i * 560, y=14280, w=480, h=320, title=files[fn][0])
+for i, fn in enumerate(files_more):
+    boards[fn] = dict(x=(i % 4) * 560, y=14980 + (i // 4) * 440, w=480, h=320, title=files[fn][0])
 canvas = {"v": 3, "createdOnFiles": {"v": 1, "at": "2026-11-06T00:00:00Z"}, "title": "StreamdeckV2 UI Design", "launch": {"view": "canvas"}, "pages": [], "boards": boards, "order": list(boards),
- "notes": {"pages": {"x": 0, "y": 800, "text": "Lock screen and pages", "kind": "title1", "maxW": 2720}, "states": {"x": 0, "y": 1500, "text": "Shown only when needed", "kind": "title1", "maxW": 3280}, "highlight": {"x": 0, "y": 2200, "text": "Knob 4 highlighter and focus", "kind": "title1", "maxW": 3280}, "themes": {"x": 0, "y": 2900, "text": "Themes", "kind": "title1", "maxW": 3280}, "weather": {"x": 0, "y": 4040, "text": "Weather, region and Wi-Fi", "kind": "title1", "maxW": 4870}, "timer": {"x": 0, "y": 5240, "text": "Timer (Pomodoro)", "kind": "title1", "maxW": 3840}, "robot": {"x": 0, "y": 5940, "text": "Robot face", "kind": "title1", "maxW": 2160}, "sleep": {"x": 0, "y": 6640, "text": "Night sleep", "kind": "title1", "maxW": 3280}, "forecast": {"x": 0, "y": 7340, "text": "Forecast (Home, press Knob 4 twice; press once or hold to go back)", "kind": "title1", "maxW": 2160}, "reactions": {"x": 0, "y": 8040, "text": "Robot reactions", "kind": "title1", "maxW": 2160}, "timers": {"x": 0, "y": 8740, "text": "More timers (press the timer's title to pick one)", "kind": "title1", "maxW": 3840}, "calendar": {"x": 0, "y": 9440, "text": "Calendar (replaces the usage cards once linked)", "kind": "title1", "maxW": 3190}, "lockclocks": {"x": 0, "y": 10540, "text": "Two clocks on the lock screen (optional: Settings, Lock screen clocks)", "kind": "title1", "maxW": 3840}, "worldmany": {"x": 0, "y": 11240, "text": "World clocks: choose how many, scroll with Knob 4", "kind": "title1", "maxW": 2160}, "companion": {"x": 0, "y": 11940, "text": "With the PC companion app: music, keys per app, real stats", "kind": "title1", "maxW": 3840}, "touch": {"x": 0, "y": 12640, "text": "Touch: swipe between pages, tap anything Knob 4 can highlight", "kind": "title1", "maxW": 2720}, "games": {"x": 0, "y": 13340, "text": "PC games: frame rate on Monitor (PresentMon, through the PC app)", "kind": "title1", "maxW": 1040}, "remote": {"x": 0, "y": 14040, "text": "From anywhere: the deck reaches the PC over the internet (encrypted, through a relay)", "kind": "title1", "maxW": 2720}}, "designSystems": []}
+ "notes": {"pages": {"x": 0, "y": 800, "text": "Lock screen and pages", "kind": "title1", "maxW": 2720}, "states": {"x": 0, "y": 1500, "text": "Shown only when needed", "kind": "title1", "maxW": 3280}, "highlight": {"x": 0, "y": 2200, "text": "Knob 4 highlighter and focus", "kind": "title1", "maxW": 3280}, "themes": {"x": 0, "y": 2900, "text": "Themes", "kind": "title1", "maxW": 3280}, "weather": {"x": 0, "y": 4040, "text": "Weather, region and Wi-Fi", "kind": "title1", "maxW": 4870}, "timer": {"x": 0, "y": 5240, "text": "Timer (Pomodoro)", "kind": "title1", "maxW": 3840}, "robot": {"x": 0, "y": 5940, "text": "Robot face", "kind": "title1", "maxW": 2160}, "sleep": {"x": 0, "y": 6640, "text": "Night sleep", "kind": "title1", "maxW": 3280}, "forecast": {"x": 0, "y": 7340, "text": "Forecast (Home, press Knob 4 twice; press once or hold to go back)", "kind": "title1", "maxW": 2160}, "reactions": {"x": 0, "y": 8040, "text": "Robot reactions", "kind": "title1", "maxW": 2160}, "timers": {"x": 0, "y": 8740, "text": "More timers (press the timer's title to pick one)", "kind": "title1", "maxW": 3840}, "calendar": {"x": 0, "y": 9440, "text": "Calendar (replaces the usage cards once linked)", "kind": "title1", "maxW": 3190}, "lockclocks": {"x": 0, "y": 10540, "text": "Two clocks on the lock screen (optional: Settings, Lock screen clocks)", "kind": "title1", "maxW": 3840}, "worldmany": {"x": 0, "y": 11240, "text": "World clocks: choose how many, scroll with Knob 4", "kind": "title1", "maxW": 2160}, "companion": {"x": 0, "y": 11940, "text": "With the PC companion app: music, keys per app, real stats", "kind": "title1", "maxW": 3840}, "touch": {"x": 0, "y": 12640, "text": "Touch: swipe between pages, tap anything Knob 4 can highlight", "kind": "title1", "maxW": 2720}, "games": {"x": 0, "y": 13340, "text": "PC games: frame rate on Monitor (PresentMon, through the PC app)", "kind": "title1", "maxW": 1040}, "remote": {"x": 0, "y": 14040, "text": "From anywhere: the deck reaches the PC over the internet (encrypted, through a relay)", "kind": "title1", "maxW": 2720}, "more": {"x": 0, "y": 14740, "text": "Music controls, song line on Home, mic mute light, notifications", "kind": "title1", "maxW": 2160}}, "designSystems": []}
 with open(os.path.join(OUT, "canvas.json"), "w", encoding="utf-8", newline="\n") as fh:
     json.dump(canvas, fh, indent=1)
 print("wrote", len(files) + 1, "files")

@@ -7,6 +7,7 @@ it works in games); the PC only tells it which set to use (PROTOCOL.md, phase 5)
 import logging
 import platform
 import threading
+import time
 
 log = logging.getLogger("profiles")
 
@@ -25,17 +26,52 @@ SAMPLE_PROFILES = [
 ]
 
 
-def front_exe():
+def front_process():
+    """(exe name, full path) of the window in front, or (None, None)."""
     if platform.system() != "Windows":
-        return None
+        return None, None
     try:
         import psutil
         import win32gui
         import win32process
         _, pid = win32process.GetWindowThreadProcessId(win32gui.GetForegroundWindow())
-        return psutil.Process(pid).name()
+        p = psutil.Process(pid)
+        try:
+            path = p.exe()
+        except Exception:
+            path = None
+        return p.name(), path
     except Exception:
-        return None
+        return None, None
+
+
+def front_exe():
+    return front_process()[0]
+
+
+_titles = {}
+
+
+def app_title(exe, path):
+    """A name people know: "Visual Studio Code" rather than "Code.exe" (the program's own description)."""
+    from .media import KNOWN_APPS
+    low = (exe or "").lower()
+    for key, name in KNOWN_APPS.items():
+        if low.startswith(key):
+            return name
+    if path in _titles:
+        return _titles[path]
+    title = None
+    if path:
+        try:
+            import win32api
+            lang, cp = win32api.GetFileVersionInfo(path, "\\VarFileInfo\\Translation")[0]
+            title = win32api.GetFileVersionInfo(path, f"\\StringFileInfo\\{lang:04x}{cp:04x}\\FileDescription")
+        except Exception:
+            title = None
+    title = (title or "").strip() or (exe or "An app").rsplit(".", 1)[0]
+    _titles[path] = title[:30]
+    return _titles[path]
 
 
 def profile_lines(profile):
@@ -60,6 +96,9 @@ class ProfileWatcher:
         self.current = None          # the profile in use (dict), or None for the usual keys
         self.front = None
         self.version = 0             # goes up when `current` changes
+        self.app_front = None        # the last real app in front (taskbar, Start, Alt+Tab skipped)
+        self.app_path = None
+        self.app_front_at = 0.0      # when it came to the front (monotonic)
         self._stop = threading.Event()
         if "profiles" not in settings.data:
             settings.data["profiles"] = SAMPLE_PROFILES
@@ -94,13 +133,15 @@ class ProfileWatcher:
         return None
 
     def _decide(self, force=False):
+        exe, path = front_process()
+        if exe and exe.lower() not in IGNORED and exe != self.app_front:
+            self.app_front, self.app_path, self.app_front_at = exe, path, time.monotonic()
         mode = self.mode()
         if mode == "usual":
             want = None
         elif mode != "auto":
             want = next((p for p in self.profiles() if p.get("name") == mode), None)
         else:
-            exe = front_exe()
             if exe and exe.lower() in IGNORED and not force:
                 return   # the taskbar, the desktop, our own menu: keep what we had
             self.front = exe

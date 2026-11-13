@@ -249,6 +249,8 @@ class WindowApi:
     def knobs(self):
         a = self._app
         return {"knobs": [dict(a.settings.knob(k), label=a.knob_label(k)) for k in range(3)],
+                "recent": a.audio.recent_view() if a.audio.recent_wanted() else [],
+                "background": a.audio.recent_view("background") if a.audio.recent_wanted() else [],
                 "apps": [{"exe": e, "name": friendly(e)} for e in dict.fromkeys(a.audio.apps() + a.settings.data["recent_apps"])],
                 "windows": IS_WINDOWS}
 
@@ -257,6 +259,74 @@ class WindowApi:
         return self.knobs()
 
     # ---- Options ----
+    # ---- Notifications ----
+    def notify_info(self):
+        st, n = self._app.settings, self._app.notes
+        on_apps = st.get("notify_apps") or {}
+        seen = st.get("notify_seen") or {}
+        names = list(dict.fromkeys(list(seen) + [a for a, v in on_apps.items() if v]))
+        import datetime
+        today = datetime.date.today().isoformat()
+
+        def when(e):
+            if not e:
+                return ""
+            if e.get("day") == today:
+                return f"{e.get('today', 0)} today"
+            return (e.get("last") or "")[:10]
+        apps = sorted(({"name": a, "on": bool(on_apps.get(a)), "seen": when(seen.get(a)), "last": (seen.get(a) or {}).get("last", "")}
+                       for a in names), key=lambda x: x["last"], reverse=True)
+        from .notify import downloads_folder
+        return {"on": bool(st.get("notify_on")), "access": n.access, "apps": apps, "downloads": bool(st.get("notify_downloads")),
+                "folder": downloads_folder(), "cal_min": int(st.get("notify_cal_min") or 0),
+                "quiet_game": bool(st.get("notify_quiet_game")), "quiet_night": bool(st.get("notify_quiet_night")),
+                "appswitch": bool(st.get("notify_appswitch"))}
+
+    def notify_set(self, key, value):
+        if key not in ("notify_on", "notify_downloads", "notify_cal_min", "notify_quiet_game", "notify_quiet_night", "notify_appswitch"):
+            return False
+        self._app.settings.set(key, int(value) if key == "notify_cal_min" else bool(value))
+        self._app._nopt_sent = False   # the deck gets the new calendar / night settings
+        return self.notify_info()
+
+    def notify_set_app(self, name, on):
+        apps = dict(self._app.settings.get("notify_apps") or {})
+        apps[name] = bool(on)
+        self._app.settings.set("notify_apps", apps)
+        return True
+
+    # ---- Scheduled keys ----
+    def sched_info(self):
+        a = self._app
+        lst = a.sched if a.sched is not None else (a.settings.get("sched_keys") or [])
+        last = a.settings.get("sched_last") or {}
+        out = []
+        for i, e in enumerate(lst):
+            l = last.get(str(i)) or {}
+            out.append(dict(e, last=l if l.get("name") == e.get("name") else {}))
+        keys = [(k or {}).get("label") or f"Key {i + 1}" for i, k in enumerate(a.deck_keys)] or [f"Key {i + 1}" for i in range(14)]
+        return {"list": out, "connected": a.link.connected, "from_deck": a.sched is not None, "deck_keys": keys}
+
+    @staticmethod
+    def _sched_clean(e):
+        kind = int(e.get("kind", 0))
+        key = int(e.get("key", -1))
+        return {"on": bool(e.get("on", True)), "h": max(0, min(23, int(e.get("h", 0)))), "m": max(0, min(59, int(e.get("m", 0)))),
+                "days": max(0, min(127, int(e.get("days", 127)))), "cd": bool(e.get("cd", True)),
+                "kind": kind if 0 <= kind <= 3 else 0, "mods": max(0, min(15, int(e.get("mods", 0)))),
+                "code": max(0, min(0xFFFF, int(e.get("code", 0)))), "key": key if 0 <= key < 14 else -1,
+                "name": " ".join(str(e.get("name") or "").split())[:23] or "Scheduled key", "text": str(e.get("text") or "")[:40]}
+
+    def sched_save(self, entries):
+        clean = [self._sched_clean(e) for e in (entries or [])][:8]
+        if not self._app.sched_save(clean):
+            return {"ok": False, "msg": "The deck isn't connected, so nothing was saved."}
+        return {"ok": True, "msg": "Saved on the deck.", "info": self.sched_info()}
+
+    def sched_try(self, e):
+        ok = self._app.sched_try(self._sched_clean(e))
+        return {"ok": ok, "msg": "The deck pressed it." if ok else "The deck isn't connected."}
+
     # ---- From anywhere (Options) ----
     def remote_info(self):
         a, st = self._app, self._app.settings

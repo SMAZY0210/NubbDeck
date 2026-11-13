@@ -28,6 +28,11 @@ DEFAULTS = {
     "port": "auto",              # "auto", or a port name ("COM8")
     "cpu_temp": "off",
     # From anywhere: the MQTT relay (password and key kept encrypted for this Windows user)
+    # Notifications on the deck: apps (by name -> on), downloads, calendar minutes (0 off), quiet rules
+    "notify_on": True, "notify_apps": {}, "notify_downloads": True, "notify_cal_min": 10,
+    "notify_quiet_game": True, "notify_quiet_night": False, "notify_appswitch": True,
+    # Scheduled keys: the deck keeps the list (a copy here for the window); sched_last: what happened last
+    "sched_keys": [], "sched_last": {},
     "remote_on": False, "remote_host": "", "remote_port": 8883, "remote_user": "", "remote_pass": "",
     "remote_id": "", "remote_key": "", "remote_sent": "",   # remote_sent: when the deck last got them           # "off", "ask" (each start) or "task" (a Windows task, asks once)
     "theme": "dark",             # "dark", "light" or "system"

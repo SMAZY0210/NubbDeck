@@ -765,6 +765,118 @@
    "w": 480,
    "h": 320,
    "title": "From anywhere: not set up yet"
+  },
+  "MusicControls.dc.html": {
+   "x": 0,
+   "y": 14980,
+   "w": 480,
+   "h": 320,
+   "title": "Sounds: Previous, Play/Pause, Next (tap, or Knob 4)"
+  },
+  "LockMusicControls.dc.html": {
+   "x": 560,
+   "y": 14980,
+   "w": 480,
+   "h": 320,
+   "title": "Lock screen: the song line gets the same three buttons"
+  },
+  "HomeSong.dc.html": {
+   "x": 1120,
+   "y": 14980,
+   "w": 480,
+   "h": 320,
+   "title": "Home: the song in the status bar (tap: Sounds)"
+  },
+  "MicOff.dc.html": {
+   "x": 1680,
+   "y": 14980,
+   "w": 480,
+   "h": 320,
+   "title": "Mic mute light: Home"
+  },
+  "MicOffLock.dc.html": {
+   "x": 0,
+   "y": 15420,
+   "w": 480,
+   "h": 320,
+   "title": "Mic mute light: lock screen"
+  },
+  "NotifyDiscord.dc.html": {
+   "x": 560,
+   "y": 15420,
+   "w": 480,
+   "h": 320,
+   "title": "Notification: an app (Discord)"
+  },
+  "NotifyDownload.dc.html": {
+   "x": 1120,
+   "y": 15420,
+   "w": 480,
+   "h": 320,
+   "title": "Notification: download finished"
+  },
+  "NotifyCalendar.dc.html": {
+   "x": 1680,
+   "y": 15420,
+   "w": 480,
+   "h": 320,
+   "title": "Notification: calendar reminder (the deck's own calendar)"
+  },
+  "AppSwitch.dc.html": {
+   "x": 0,
+   "y": 15860,
+   "w": 480,
+   "h": 320,
+   "title": "App switch: which app is now in front (1.5 s)"
+  },
+  "SchedSoon.dc.html": {
+   "x": 560,
+   "y": 15860,
+   "w": 480,
+   "h": 320,
+   "title": "Scheduled key: 5 s countdown, Cancel stops it"
+  },
+  "SchedDone.dc.html": {
+   "x": 1120,
+   "y": 15860,
+   "w": 480,
+   "h": 320,
+   "title": "Scheduled key: pressed on the PC"
+  },
+  "SchedMissed.dc.html": {
+   "x": 1680,
+   "y": 15860,
+   "w": 480,
+   "h": 320,
+   "title": "Scheduled key: missed (not connected to the PC)"
+  },
+  "SchedList.dc.html": {
+   "x": 0,
+   "y": 16300,
+   "w": 480,
+   "h": 320,
+   "title": "Settings, Scheduled keys: the list (tap: on or off)"
+  },
+  "KnobRecent.dc.html": {
+   "x": 560,
+   "y": 16300,
+   "w": 480,
+   "h": 320,
+   "title": "Knob on recent apps: the app in front is silent, so Spotify"
+  },
+  "KnobRecentNext.dc.html": {
+   "x": 1120,
+   "y": 16300,
+   "w": 480,
+   "h": 320,
+   "title": "Knob press: the next recent app (dots: which of 3)"
+  },
+  "KnobBackground.dc.html": {
+   "x": 1680,
+   "y": 16300,
+   "w": 480,
+   "h": 320,
+   "title": "Knob 3 on the background app: whatever plays behind the app in front"
   }
  },
  "order": [
@@ -875,7 +987,23 @@
   "RemoteSettings.dc.html",
   "RemoteOn.dc.html",
   "RemotePcOff.dc.html",
-  "RemoteOff.dc.html"
+  "RemoteOff.dc.html",
+  "MusicControls.dc.html",
+  "LockMusicControls.dc.html",
+  "HomeSong.dc.html",
+  "MicOff.dc.html",
+  "MicOffLock.dc.html",
+  "NotifyDiscord.dc.html",
+  "NotifyDownload.dc.html",
+  "NotifyCalendar.dc.html",
+  "AppSwitch.dc.html",
+  "SchedSoon.dc.html",
+  "SchedDone.dc.html",
+  "SchedMissed.dc.html",
+  "SchedList.dc.html",
+  "KnobRecent.dc.html",
+  "KnobRecentNext.dc.html",
+  "KnobBackground.dc.html"
  ],
  "notes": {
   "pages": {
@@ -1003,6 +1131,13 @@
    "text": "From anywhere: the deck reaches the PC over the internet (encrypted, through a relay)",
    "kind": "title1",
    "maxW": 2720
+  },
+  "more": {
+   "x": 0,
+   "y": 14740,
+   "text": "Music controls, song line on Home, mic mute light, notifications",
+   "kind": "title1",
+   "maxW": 2160
   }
  },
  "designSystems": []

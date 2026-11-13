@@ -107,6 +107,27 @@
    "w": 960,
    "h": 760,
    "title": "Options: use the deck from anywhere"
+  },
+  "NotifySettings.dc.html": {
+   "x": 1040,
+   "y": 5400,
+   "w": 960,
+   "h": 820,
+   "title": "Notifications: what reaches the deck"
+  },
+  "ScheduledKeys.dc.html": {
+   "x": 2080,
+   "y": 5400,
+   "w": 960,
+   "h": 760,
+   "title": "Scheduled keys: the deck presses keys at set times"
+  },
+  "KnobsRecent.dc.html": {
+   "x": 3120,
+   "y": 5400,
+   "w": 960,
+   "h": 640,
+   "title": "Knobs: recent apps' volume (in front, else what's playing)"
   }
  },
  "order": [
@@ -123,7 +144,10 @@
   "CpuTempSetup.dc.html",
   "CpuTempStates.dc.html",
   "DeckInside.dc.html",
-  "RemoteSetup.dc.html"
+  "RemoteSetup.dc.html",
+  "NotifySettings.dc.html",
+  "ScheduledKeys.dc.html",
+  "KnobsRecent.dc.html"
  ],
  "notes": {
   "window": {
@@ -164,9 +188,9 @@
   "remote": {
    "x": 0,
    "y": 5140,
-   "text": "From anywhere: set-up for the internet link",
+   "text": "From anywhere, and notifications",
    "kind": "title1",
-   "maxW": 960
+   "maxW": 2000
   }
  },
  "designSystems": []

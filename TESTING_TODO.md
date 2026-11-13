@@ -3,6 +3,53 @@
 Things built but not yet checked on the real hardware, newest first. Tick them off as they pass;
 note anything odd next to the item.
 
+## Knob on recent apps
+
+- [x] PC app, Knobs: a knob on "Recent apps' volume"; the list shows the apps with sound, marked playing / in front / minutes ago
+- [x] Music in Spotify, a silent browser in front: the knob turns Spotify ("Playing in the background")
+- [x] A video playing in the browser in front: the knob turns the browser ("In front, playing")
+- [x] Press: the next app (dots move); turning keeps that app for 20 s, then back to the automatic pick
+- [ ] Press set to Mute it: mutes the picked app
+- [ ] Nothing with sound open: "No app is making sound"
+- [ ] A knob on "Background app's volume": music behind the app in front turns ("Playing behind <app>"); bring the music app to the front and the knob moves to the next app playing behind it
+- [ ] Background app, press: the next app playing in the background
+- [ ] App switch card: Opera GX to another app says "Switched to <app>", not "Usual keys again"
+
+## App switches and scheduled keys
+
+- [ ] Switch apps (deck awake, not in night sleep): "Switched to <app>" for 1.5 s; Alt+Tab, the taskbar and Start don't show a card
+- [ ] An app with its own keys (Opera GX): only "Keys switched" shows, not both
+- [ ] Notifications page, App switches unticked: no more cards
+- [ ] PC app, Scheduled keys: add one a couple of minutes ahead; the deck counts down 5 s, presses it, says "Pressed ..."
+- [ ] Cancel during the countdown (tap the card): nothing pressed
+- [ ] Countdown off: pressed straight away
+- [ ] A typed text, a media key, and "one of the deck's keys"
+- [ ] Record keys fills Ctrl / Shift / Alt and the key
+- [ ] Try now presses it at once
+- [ ] With the PC app closed (deck on USB): it still runs
+- [ ] Deck not connected to anything at that time: "Scheduled key missed"; the PC app shows "missed" next to it later
+- [ ] Deck Settings, Scheduled keys: the list; a tap turns one on or off and the PC app's list follows
+- [ ] Restart the deck: the list is still there
+
+## Music controls, cover cache, notifications, mic light, song line on Home
+
+- [x] Sounds page with music playing: Previous, Play/Pause and Next work, on the app the deck shows
+- [x] Lock screen song line: its three buttons work without unlocking; a tap elsewhere still unlocks
+- [x] Paused song stays on the lock screen for 10 minutes, so Play can be pressed
+- [ ] Without the PC app: the buttons send media keys (USB, or Bluetooth on battery)
+- [x] Home: the song line shows in the status bar; a tap opens Sounds
+- [x] Cover cache: play song A, then B, then A again: A's cover shows at once ("from the cache" in the deck log)
+  - Note: a cover sometimes arrives glitched the first time; switching away and back shows it clean from the cache
+- [ ] Mic off: mute the mic in Windows: "Mic off" shows on every page and the lock screen; unmute: it goes
+- [ ] Mic off from the knob (a knob set to Microphone, pressed): the light follows within a second
+- [ ] Notifications page: Discord appears in the list after it sends a notification; tick it: the next one shows on the deck
+- [ ] A download finishing in the browser shows a card (not while it's still .crdownload)
+- [ ] Calendar reminder 10 min before an event (calendar linked on the deck); 5 / 15 / Off change it
+- [ ] Quiet while a game is in front: cards wait, a bell with the count shows, they arrive after the game
+- [ ] Quiet at night: no cards during the night sleep hours when ticked
+- [ ] A tap on a card closes it
+- [ ] The PC app runs for an hour with no crash (the mic reading once crashed it; now kept open)
+
 ## From anywhere (internet relay)
 
 Set-up (PC app, Options → Use the deck from anywhere):

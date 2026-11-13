@@ -198,9 +198,29 @@ static void bleShortcut(uint8_t mods, uint16_t code) {
     bleTap(mods, usage);
 }
 
+void hidMediaKey(int which) {
+    uint16_t code = which == 0 ? CONSUMER_CONTROL_SCAN_PREVIOUS : which == 2 ? CONSUMER_CONTROL_SCAN_NEXT : CONSUMER_CONTROL_PLAY_PAUSE;
+    if (viaRemote()) {
+        char line[48];
+        snprintf(line, sizeof(line), "!rkey kind=2 mods=0 code=%u | \n", code);
+        remoteSend(line);
+        return;
+    }
+    tapMedia(code);
+}
+
+static void runCfg(const KeyCfg &k, int key);
+
 void hidKey(int key) {
     if (key < 0 || key >= KEY_COUNT) return;
-    const KeyCfg &k = activeKey(key);
+    runCfg(activeKey(key), key);
+}
+
+void hidRunConfig(const KeyCfg &k) { runCfg(k, -1); }
+
+bool hidConnected() { return hidReady() || bleConnected() || viaRemote(); }
+
+static void runCfg(const KeyCfg &k, int key) {
     if (viaRemote() && k.kind != KK_NONE) {
         char line[96];
         snprintf(line, sizeof(line), "!rkey kind=%u mods=%u code=%u | %s\n", k.kind, k.mods, k.code, k.kind == KK_TEXT ? k.text : "");
@@ -227,7 +247,8 @@ void hidKey(int key) {
             break;
     }
     const char *to = hidReady() ? "" : bleConnected() ? " (Bluetooth)" : " (nothing connected)";
-    Serial.printf("hid: key %d -> %s%s\n", key + 1, k.label[0] ? k.label : "(no label)", to);
+    if (key >= 0) Serial.printf("hid: key %d -> %s%s\n", key + 1, k.label[0] ? k.label : "(no label)", to);
+    else Serial.printf("hid: scheduled -> %s%s\n", k.label[0] ? k.label : "(no label)", to);
 }
 
 KnobTurnFn hidKnobDefaultTurn(int k) { return k == 0 ? KT_VOLUME : k == 1 ? KT_SCROLL : KT_ZOOM; }

@@ -90,6 +90,8 @@ class MediaWatcher:
         self.apps = []             # friendly names of the apps with a media session now
         self.ok = platform.system() == "Windows"
         self._stop = threading.Event()
+        self._cmds = []            # "play", "next", "prev": from the deck's buttons
+        self._session = None
 
     def start(self):
         if self.ok:
@@ -97,6 +99,11 @@ class MediaWatcher:
 
     def stop(self):
         self._stop.set()
+
+    def control(self, cmd):
+        """The deck's music buttons: acts on the session the deck is showing."""
+        if cmd in ("play", "next", "prev"):
+            self._cmds.append(cmd)
 
     def _run(self):
         try:
@@ -121,6 +128,7 @@ class MediaWatcher:
                     session = next((x for x in sessions if friendly_app(x.source_app_user_model_id) == source), None)
                 else:
                     session = manager.get_current_session()
+                self._session = session
                 if session is None:
                     self.track = None
                 else:
@@ -152,7 +160,27 @@ class MediaWatcher:
             except Exception as e:
                 log.debug("media read failed: %s", e)
                 self.track = None
-            await asyncio.sleep(1.0)
+            # Wait a second, acting on the deck's buttons straight away meanwhile
+            for _ in range(10):
+                if self._cmds:
+                    await self._do(self._cmds.pop(0))
+                    break   # read the new state at once
+                await asyncio.sleep(0.1)
+
+    async def _do(self, cmd):
+        s = self._session
+        if s is None:
+            return
+        try:
+            if cmd == "play":
+                await s.try_toggle_play_pause_async()
+            elif cmd == "next":
+                await s.try_skip_next_async()
+            elif cmd == "prev":
+                await s.try_skip_previous_async()
+            log.info("media: %s (%s)", cmd, friendly_app(s.source_app_user_model_id))
+        except Exception as e:
+            log.info("media %s failed: %s", cmd, e)
 
     async def _cover(self, thumb):
         if thumb is None:

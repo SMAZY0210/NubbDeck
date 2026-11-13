@@ -46,7 +46,7 @@ static const uint32_t SUN_COLOR = 0xF2B544, WATER_COLOR = 0x2E9BE8;
 enum Page { PAGE_HOME, PAGE_MONITOR, PAGE_SOUNDS, PAGE_TIMER, PAGE_SETTINGS, PAGE_COUNT };
 enum Mode { MODE_NONE, MODE_HIGHLIGHT, MODE_FOCUS, MODE_LIST, MODE_WIFI, MODE_KEYS, MODE_PAIR, MODE_FORECAST, MODE_REMOTE };
 enum ListKind { LIST_THEME, LIST_CLOCK, LIST_COUNTRY, LIST_CITY, LIST_UNIT, LIST_FOCUS, LIST_BREAK, LIST_ROBOT, LIST_BLE, LIST_SLEEP,
-                LIST_TIMER, LIST_COUNTDOWN, LIST_WORLD, LIST_WORLD_COUNT, LIST_LOCKCLK, LIST_LOCKLAYOUT };
+                LIST_TIMER, LIST_COUNTDOWN, LIST_WORLD, LIST_WORLD_COUNT, LIST_LOCKCLK, LIST_LOCKLAYOUT, LIST_SCHED };
 
 static const uint8_t KNOB_MAIN = 3;   // Knob 4 drives the display
 
@@ -307,6 +307,32 @@ struct Music {
 static Music music;
 static bool musicDirty = false;      // the shown track changed: redraw what shows it
 static bool musicOnSoundsOn = true, musicOnLockOn = true;   // where the PC app wants it shown
+static uint32_t musicPlayedMs = 0;   // the last time the PC said the music was playing
+static bool micKnown = false, micMuted = false;   // the PC's default microphone ('mic=' in the stats line)
+static int heldNotes = 0;            // notifications the PC app holds while a game is in front
+static bool notifyOn = true, notifyNight = false;   // from the PC app ('@nopt'), kept in flash
+static int calRemindMin = 10;        // calendar reminders this many minutes before (0: off)
+
+// Scheduled keys: the deck presses them at set times on its own clock. The PC app edits the list
+// ('@sk' lines, then '@ske'); the deck keeps it in flash and runs it with the PC app closed.
+struct SchedKey {
+    uint8_t on, h, m, days, cd, kind, mods;   // days: bit 0 Monday .. bit 6 Sunday; cd: 5 s countdown first
+    int8_t key;                               // one of the deck's keys (0-13), or -1: the action below
+    uint16_t code;
+    char name[24];
+    char text[41];
+};
+static const int SCHED_MAX = 8;
+static SchedKey sched[SCHED_MAX];
+static int schedCount = 0;
+static SchedKey schedIn[SCHED_MAX];   // a list arriving from the PC app
+static SchedKey schedTry;             // "Try now" from the PC app
+static int schedPending = -1;         // counting down to this one (-1: none)
+static uint32_t schedRunAt = 0;
+static lv_obj_t *schedCard = nullptr, *schedCountLabel = nullptr, *schedRing = nullptr;
+static lv_obj_t *frontCard = nullptr;   // "Switched to ..." (a newer one may replace it)
+static void schedDaysText(char *b, size_t n, int d);
+static void schedNextText(char *b, size_t n);
 static const int COVER_PX = 120;
 static uint8_t *coverPixels = nullptr, *coverIncoming = nullptr;   // RGB565, in PSRAM
 static lv_image_dsc_t coverDsc;
@@ -361,7 +387,7 @@ static lv_chart_series_t *wFpsSeries;
 static lv_obj_t *wChart;
 static lv_chart_series_t *wCpuSeries, *wGpuSeries;
 static lv_obj_t *wPlayName, *wPlayBar, *wPlayTime;
-static lv_obj_t *wWifiStatus, *wKeysStatus, *wPairStatus, *wStatusBt, *wStatusPc;
+static lv_obj_t *wWifiStatus, *wKeysStatus, *wPairStatus, *wStatusBt, *wStatusPc, *wStatusMic, *wStatusNotes;
 static lv_obj_t *wMusicBar, *wMusicPos, *wStatusKeys;
 static lv_obj_t *wCpuName, *wGpuName, *wGpuVram, *wCpuExtra, *wGpuExtra, *wLegendCpu, *wLegendGpu, *wLegendCpuBox, *wLegendGpuBox, *wFocusName;
 static lv_obj_t *wTimerPill, *wTimerPillText, *wTimerTime, *wTimerBar, *wTimerTenth, *wTimerSide;
@@ -451,6 +477,8 @@ enum TouchKind : uint8_t {
     TT_BACK,       // hold Knob 4 (back)
     TT_HOME_STAT,  // Home's usage card idx: open it on Monitor
     TT_FORECAST,   // Home's weather: open the forecast
+    TT_MEDIA,      // music button idx: 0 previous, 1 play/pause, 2 next (also on the lock screen)
+    TT_SONG,       // Home's song line: open Sounds
 };
 struct TouchTarget { lv_obj_t *obj; int16_t x, y, w, h; TouchKind kind; int16_t idx; };
 static const int TOUCH_TARGETS_MAX = 40;
@@ -640,7 +668,7 @@ static void clearRefs() {
     wCpuSeries = wGpuSeries = nullptr;
     wPlayName = wPlayBar = wPlayTime = nullptr;
     wWifiStatus = nullptr;
-    wKeysStatus = wPairStatus = wStatusBt = wStatusPc = nullptr;
+    wKeysStatus = wPairStatus = wStatusBt = wStatusPc = wStatusMic = wStatusNotes = nullptr;
     wMusicBar = wMusicPos = wStatusKeys = nullptr;
     wCpuName = wGpuName = wGpuVram = wCpuExtra = wGpuExtra = wLegendCpu = wLegendGpu = wLegendCpuBox = wLegendGpuBox = wFocusName = nullptr;
     wSleepLine = nullptr;
@@ -682,6 +710,18 @@ static lv_obj_t *globeIcon(lv_obj_t *parent, uint32_t color) {
     return g;
 }
 
+static bool musicActive();
+static lv_obj_t *coverImage(lv_obj_t *parent, int x, int y, int size);
+
+// A small rounded label for the status bar ("Mic off", the held-notifications count)
+static lv_obj_t *statusPill(const char *s, uint32_t fg, uint32_t bg) {
+    lv_obj_t *p = box(scr, 0, 6, 10, 22, bg, 11);
+    lv_obj_t *l = text(p, F14, fg, LV_ALIGN_LEFT_MID, 8, 0, s);
+    lv_obj_update_layout(l);
+    lv_obj_set_width(p, lv_obj_get_width(l) + 16);
+    return p;
+}
+
 static void statusBar(const char *title, bool showClock, const char *sub = nullptr, int dots = 0, int activeDot = 0) {
     const ThemeColors &th = theme();
     // Lists and the other screens a Knob 4 hold leaves get a Back button for touch, before the title
@@ -706,6 +746,20 @@ static void statusBar(const char *title, bool showClock, const char *sub = nullp
         for (int i = 0; i < dots; i++) box(scr, x + i * 12, 12, 8, 8, i == activeDot ? th.accent : th.line, 4);
     } else {
         for (int i = 0; i < PAGE_COUNT; i++) box(scr, x + i * 12, 12, 8, 8, pageInSlot(i) == page ? th.accent : th.line, 4);
+        // Home: the song playing, after the page dots (a tap opens Sounds and its buttons)
+        if (page == PAGE_HOME && mode == MODE_NONE && musicActive() && music.title[0]) {
+            int px = x + PAGE_COUNT * 12 + 8;
+            int maxW = keysProfile[0] ? 96 : 150;
+            lv_obj_t *pill = box(scr, px, 4, 30, 24, th.surface, 12);
+            lv_obj_t *cv = coverImage(pill, 3, 3, 18);
+            lv_obj_set_style_radius(cv, 9, 0);
+            lv_obj_t *tl = text(pill, F14, th.ink, LV_ALIGN_LEFT_MID, 27, 0, music.title);
+            oneLine(tl);
+            lv_obj_set_width(tl, LV_MIN(textWidth(F14, music.title) + 1, maxW));
+            lv_obj_update_layout(tl);
+            lv_obj_set_width(pill, 27 + lv_obj_get_width(tl) + 10);
+            tapTarget(pill, TT_SONG);
+        }
     }
     char buf[24];
     batteryText(buf, sizeof(buf));
@@ -719,6 +773,12 @@ static void statusBar(const char *title, bool showClock, const char *sub = nullp
         lv_obj_align(wStatusPc, LV_ALIGN_TOP_RIGHT, -130, 9);
     } else {
         wStatusPc = text(scr, F14, pcConnected() ? th.ink : th.muted, LV_ALIGN_TOP_RIGHT, -130, 9, "PC");
+    }
+    if (pcConnected() && micKnown && micMuted) wStatusMic = statusPill("Mic off", th.high, 0x4A1F22);
+    if (pcConnected() && heldNotes > 0) {
+        char nb[16];
+        snprintf(nb, sizeof(nb), LV_SYMBOL_BELL " %d", heldNotes);
+        wStatusNotes = statusPill(nb, th.accent, 0x1F3A52);
     }
     if (keysProfile[0]) {   // keys for the app in front: its name, by the PC mark
         char kb[40];
@@ -1274,6 +1334,53 @@ static void buildMonitorFocus() {
 static bool musicActive() { return pcConnected() && music.known && millis() - music.at < 5000; }
 static bool coverReady() { return coverPixels && coverShown[0] && !strcmp(coverShown, music.coverId); }
 
+// The image descriptor LVGL draws, pointed at coverPixels
+static void coverDescribe() {
+    coverDsc = {};
+    coverDsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+    coverDsc.header.cf = LV_COLOR_FORMAT_RGB565;
+    coverDsc.header.w = COVER_PX;
+    coverDsc.header.h = COVER_PX;
+    coverDsc.header.stride = COVER_PX * 2;
+    coverDsc.data_size = COVER_PX * COVER_PX * 2;
+    coverDsc.data = coverPixels;
+    lv_image_cache_drop(&coverDsc);   // same pointer as an older cover: forget the cached copy
+}
+
+// The last covers seen (40 x 28 KB in PSRAM), so a song played before shows its cover at once,
+// even through the internet relay, which doesn't carry covers
+static const int COVER_CACHE = 40;
+static struct { char id[12]; uint8_t *px; uint32_t used; } coverCache[COVER_CACHE];
+static uint32_t coverCacheClock = 0;
+
+static void coverCachePut(const char *id, const uint8_t *px) {
+    int slot = 0;
+    for (int i = 0; i < COVER_CACHE; i++) {
+        if (!strcmp(coverCache[i].id, id)) { slot = i; break; }
+        if (coverCache[i].used < coverCache[slot].used) slot = i;   // else the least recently used
+    }
+    if (!coverCache[slot].px) coverCache[slot].px = (uint8_t *)heap_caps_malloc(COVER_PX * COVER_PX * 2, MALLOC_CAP_SPIRAM);
+    if (!coverCache[slot].px) return;
+    memcpy(coverCache[slot].px, px, COVER_PX * COVER_PX * 2);
+    strlcpy(coverCache[slot].id, id, sizeof(coverCache[slot].id));
+    coverCache[slot].used = ++coverCacheClock;
+}
+
+static bool coverCacheShow(const char *id) {
+    for (int i = 0; i < COVER_CACHE; i++) {
+        if (!coverCache[i].px || strcmp(coverCache[i].id, id)) continue;
+        if (!coverPixels) coverPixels = (uint8_t *)heap_caps_malloc(COVER_PX * COVER_PX * 2, MALLOC_CAP_SPIRAM);
+        if (!coverPixels) return false;
+        memcpy(coverPixels, coverCache[i].px, COVER_PX * COVER_PX * 2);
+        strlcpy(coverShown, id, sizeof(coverShown));
+        coverCache[i].used = ++coverCacheClock;
+        coverDescribe();
+        musicDirty = true;
+        return true;
+    }
+    return false;
+}
+
 static int musicPosNow() {
     int p = music.pos + (music.playing ? (int)((millis() - music.at) / 1000) : 0);
     return music.dur > 0 ? LV_MIN(p, music.dur) : p;
@@ -1304,52 +1411,68 @@ static lv_obj_t *coverImage(lv_obj_t *parent, int x, int y, int size) {
     return b;
 }
 
+// A round button on the music card (accent: the main one)
+static lv_obj_t *mediaButton(lv_obj_t *parent, int x, int y, const char *sym, bool primary, int idx) {
+    const ThemeColors &th = theme();
+    lv_obj_t *b = box(parent, x, y, 56, 44, primary ? th.accent : th.bg, 22);
+    if (!primary) {
+        lv_obj_set_style_border_color(b, col(th.line), 0);
+        lv_obj_set_style_border_width(b, 1, 0);
+    }
+    text(b, F20, primary ? th.bg : th.ink, LV_ALIGN_CENTER, 0, 0, sym);
+    tapTarget(b, TT_MEDIA, idx);
+    return b;
+}
+
 static void musicCard() {
     const ThemeColors &th = theme();
-    lv_obj_t *c = card(scr, 8, 36, 464, 150);
-    coverImage(c, 15, 15, COVER_PX);
-    // Text runs from x 150 to 450; every line stays on one line, cut with "..." when too long
-    const int left = 150, right = 450, w = right - left;
-    lv_obj_t *st = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, left, 12, music.playing ? LV_SYMBOL_AUDIO "  Now playing" : LV_SYMBOL_PAUSE "  Paused");
+    lv_obj_t *c = card(scr, 8, 36, 464, 196);
+    coverImage(c, 14, 12, COVER_PX);
+    // Text runs from x 148 to 450; every line stays on one line, cut with "..." when too long
+    const int left = 148, right = 450, w = right - left;
+    lv_obj_t *st = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, left, 10, music.playing ? LV_SYMBOL_AUDIO "  Now playing" : LV_SYMBOL_PAUSE "  Paused");
     lv_obj_update_layout(st);
     if (music.app[0]) {   // the app on the right, in whatever room the status leaves
-        lv_obj_t *ap = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 0, 12, music.app);
+        lv_obj_t *ap = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 0, 10, music.app);
         oneLine(ap);
         int room = w - lv_obj_get_width(st) - 16;
         lv_obj_set_width(ap, LV_MIN(textWidth(F14, music.app) + 1, LV_MAX(room, 0)));
         lv_obj_set_style_text_align(ap, LV_TEXT_ALIGN_RIGHT, 0);
-        lv_obj_align(ap, LV_ALIGN_TOP_RIGHT, -(464 - right), 12);
+        lv_obj_align(ap, LV_ALIGN_TOP_RIGHT, -(464 - right), 10);
     }
-    lv_obj_t *t = text(c, F28, th.ink, LV_ALIGN_TOP_LEFT, left, 34, music.title);
+    lv_obj_t *t = text(c, F28, th.ink, LV_ALIGN_TOP_LEFT, left, 30, music.title);
     oneLine(t);
     lv_obj_set_width(t, w);
-    lv_obj_t *a = text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, left, 70, music.artist[0] ? music.artist : music.album);
+    lv_obj_t *a = text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, left, 64, music.artist[0] ? music.artist : music.album);
     oneLine(a);
     lv_obj_set_width(a, w);
-    // Position, bar, length: the bar fills what the two times leave, sized for the longer one
+    // Previous, Play/Pause, Next: on the song the deck shows (the PC app), else media keys
+    mediaButton(c, left, 92, LV_SYMBOL_PREV, false, 0);
+    mediaButton(c, left + 66, 92, music.playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY, true, 1);
+    mediaButton(c, left + 132, 92, LV_SYMBOL_NEXT, false, 2);
+    // Position, bar, length across the card: the bar fills what the two times leave
     char d[12];
     mmss(d, sizeof(d), music.dur);
     int timeW = textWidth(F14, music.dur >= 3600 ? "0:00:00" : music.dur >= 600 ? "00:00" : "0:00") + 2;
-    wMusicPos = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, left, 112, "");
-    text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -(464 - right), 112, music.dur > 0 ? d : "");
+    wMusicPos = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 14, 158, "");
+    text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -(464 - right), 158, music.dur > 0 ? d : "");
     int lineH = lv_font_get_line_height(F14);
-    wMusicBar = bar(c, left + timeW + 10, 112 + lineH / 2 - 3, w - 2 * (timeW + 10), 6, 0, col(th.accent));
+    wMusicBar = bar(c, 14 + timeW + 10, 158 + lineH / 2 - 3, (right - 14) - 2 * (timeW + 10), 6, 0, col(th.accent));
 }
 
 // Sounds while music plays on the PC: the music on top, the deck's sounds below
 static void buildSoundsWithMusic() {
     const ThemeColors &th = theme();
     musicCard();
-    lv_obj_t *c = card(scr, 8, 194, 464, 118);
+    lv_obj_t *c = card(scr, 8, 240, 464, 72);
     tapTarget(c, TT_PRESS);
     char line[48];
     bool note = soundNote[0] && (int32_t)(soundNoteUntil - millis()) > 0;
     if (note) snprintf(line, sizeof(line), "%s", soundNote);
     else if (playing >= 0) snprintf(line, sizeof(line), LV_SYMBOL_AUDIO "  Playing sound: %s", SOUND_NAMES[playing]);
     else snprintf(line, sizeof(line), LV_SYMBOL_AUDIO "  Sounds: press Knob 4 to pick one");
-    text(c, F14, note ? th.warn : th.muted, LV_ALIGN_TOP_LEFT, 16, 12, line);
-    text(c, F20, th.ink, LV_ALIGN_TOP_LEFT, 16, 42, LV_SYMBOL_VOLUME_MAX "  Knob 1 sets the PC's volume");
-    lv_obj_t *hint = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 82, "Pause or skip from the PC");
+    text(c, F14, note ? th.warn : th.muted, LV_ALIGN_TOP_LEFT, 16, 14, line);
+    lv_obj_t *hint = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 40, "Tap the buttons, or use the media keys");
     oneLine(hint);
     lv_obj_set_width(hint, 432);
 }
@@ -1377,7 +1500,7 @@ static lv_obj_t *musicPill(lv_obj_t *parent) {
     lv_label_set_text(t, music.title);
     oneLine(t);
     lv_obj_update_layout(t);
-    if (lv_obj_get_width(t) > 250) lv_obj_set_width(t, 250);
+    if (lv_obj_get_width(t) > 170) lv_obj_set_width(t, 170);
     if (music.artist[0]) {
         lv_obj_t *a = lv_label_create(p);
         lv_obj_set_style_text_font(a, F14, 0);
@@ -1385,12 +1508,31 @@ static lv_obj_t *musicPill(lv_obj_t *parent) {
         lv_label_set_text(a, music.artist);
         oneLine(a);
         lv_obj_update_layout(a);
-        if (lv_obj_get_width(a) > 140) lv_obj_set_width(a, 140);
+        if (lv_obj_get_width(a) > 100) lv_obj_set_width(a, 100);
+    }
+    // Previous, Play/Pause, Next: a tap on one doesn't unlock the deck
+    lv_obj_t *sep = lv_obj_create(p);
+    lv_obj_remove_style_all(sep);
+    lv_obj_set_size(sep, 1, 18);
+    lv_obj_set_style_bg_color(sep, col(th.line), 0);
+    lv_obj_set_style_bg_opa(sep, LV_OPA_COVER, 0);
+    const char *syms[3] = {LV_SYMBOL_PREV, music.playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY, LV_SYMBOL_NEXT};
+    for (int i = 0; i < 3; i++) {
+        lv_obj_t *b = lv_obj_create(p);
+        lv_obj_remove_style_all(b);
+        lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_size(b, 26, 26);
+        lv_obj_t *l = lv_label_create(b);
+        lv_obj_set_style_text_font(l, F14, 0);
+        lv_obj_set_style_text_color(l, col(th.ink), 0);
+        lv_label_set_text(l, syms[i]);
+        lv_obj_center(l);
+        tapTarget(b, TT_MEDIA, i);
     }
     return p;
 }
 
-static bool musicOnLock() { return musicOnLockOn && musicActive() && music.playing; }
+static bool musicOnLock() { return musicOnLockOn && musicActive() && (music.playing || millis() - musicPlayedMs < 600000UL); }
 
 static void buildSounds() {
     const ThemeColors &th = theme();
@@ -1450,7 +1592,7 @@ static void buildSounds() {
 }
 
 // Settings rows
-enum { SET_THEME, SET_CLOCK, SET_ROBOT, SET_SLEEP, SET_LOCKCLK, SET_CAL, SET_WORLD, SET_KEYS, SET_BLE, SET_PAIR, SET_WIFI, SET_REGION, SET_UNIT, SET_SERVER, SET_TOUCH, SET_ABOUT, SET_COUNT };
+enum { SET_THEME, SET_CLOCK, SET_ROBOT, SET_SLEEP, SET_LOCKCLK, SET_CAL, SET_WORLD, SET_KEYS, SET_SCHED, SET_BLE, SET_PAIR, SET_WIFI, SET_REGION, SET_UNIT, SET_SERVER, SET_TOUCH, SET_ABOUT, SET_COUNT };
 static const int VISIBLE_ROWS = 6;
 
 static void clockChoiceText(char *buf, size_t n, int minutes) {
@@ -1489,6 +1631,7 @@ static int listCount() {
         case LIST_WORLD_COUNT: return WORLD_MAX;
         case LIST_LOCKCLK: return 4;
         case LIST_LOCKLAYOUT: return 2;
+        case LIST_SCHED: return max(1, schedCount);
         default: return 2;
     }
 }
@@ -1510,6 +1653,7 @@ static const char *listTitle() {
         case LIST_WORLD_COUNT: return "How many clocks";
         case LIST_LOCKCLK: return "Lock screen clocks";
         case LIST_LOCKLAYOUT: return "Layout";
+        case LIST_SCHED: return "Scheduled keys";
         default: return "Temperature";
     }
 }
@@ -1614,6 +1758,18 @@ static void buildList() {
                 snprintf(name, sizeof(name), item ? "Big and small" : "Side by side");
                 if (item == lockLayout) snprintf(value, sizeof(value), LV_SYMBOL_OK);
                 else snprintf(value, sizeof(value), item ? "your city first" : "two clocks the same size");
+                break;
+            case LIST_SCHED:
+                if (!schedCount) {
+                    snprintf(name, sizeof(name), "None yet");
+                    snprintf(value, sizeof(value), "Add them in the PC app");
+                } else {
+                    char hm[16], days[24];
+                    minutesText(hm, sizeof(hm), sched[item].h * 60 + sched[item].m);
+                    snprintf(name, sizeof(name), "%s  %s", hm, sched[item].name);
+                    schedDaysText(days, sizeof(days), sched[item].days);
+                    snprintf(value, sizeof(value), "%s  %s", days, sched[item].on ? "On" : "Off");
+                }
                 break;
             case LIST_BLE:
                 snprintf(name, sizeof(name), item ? "Off" : "On");
@@ -1915,6 +2071,8 @@ static void buildSettings() {
         else if (cd.state == CAL_ERROR) snprintf(calBuf, sizeof(calBuf), "Couldn't load");
         else snprintf(calBuf, sizeof(calBuf), "Linked, %d event%s today", today, today == 1 ? "" : "s");
     }
+    char schedBuf[40];
+    schedNextText(schedBuf, sizeof(schedBuf));
     const struct { const char *n, *v; } rows[SET_COUNT] = {
         {"Theme", theme().name},
         {"Clock after", clockBuf},
@@ -1924,6 +2082,7 @@ static void buildSettings() {
         {"Calendar", calBuf},
         {"World clocks", worldBuf},
         {"Keys", "Edit from your phone"},
+        {"Scheduled keys", schedBuf},
         {"Bluetooth", !bluetoothOn ? "Off" : bleConnected() ? "On, connected" : "On"},
         {"Pair Bluetooth", "Add a laptop, phone or tablet"},
         {"Wi-Fi", wifiBuf},
@@ -2500,6 +2659,10 @@ static void rebuild() {
     lv_obj_set_style_bg_color(scr, col(theme().bg), 0);
     if (locked) {
         buildLock();
+        if (pcConnected() && micKnown && micMuted) {
+            wStatusMic = statusPill("Mic off", theme().high, 0x4A1F22);
+            lv_obj_align(wStatusMic, LV_ALIGN_TOP_RIGHT, -12, 6);
+        }
     } else {
         switch (page) {
             case PAGE_HOME:
@@ -2589,6 +2752,14 @@ static void refreshClock() {
             lv_obj_set_style_text_color(wStatusPc, col(pcConnected() ? theme().ink : theme().muted), 0);
             lv_obj_align_to(wStatusPc, left, LV_ALIGN_OUT_LEFT_MID, -8, 0);
             left = wStatusPc;
+        }
+        if (wStatusMic) {
+            lv_obj_align_to(wStatusMic, left, LV_ALIGN_OUT_LEFT_MID, -8, 0);
+            left = wStatusMic;
+        }
+        if (wStatusNotes) {
+            lv_obj_align_to(wStatusNotes, left, LV_ALIGN_OUT_LEFT_MID, -8, 0);
+            left = wStatusNotes;
         }
         if (wStatusKeys) {
             lv_obj_align_to(wStatusKeys, left, LV_ALIGN_OUT_LEFT_MID, -8, 0);
@@ -2809,6 +2980,7 @@ static void closeOverlay() {
 static void closeToast() {
     robotDelete(toastRobot);
     toastRobot = nullptr;
+    schedCard = schedCountLabel = schedRing = frontCard = nullptr;
     if (toastLayer) lv_obj_delete(toastLayer);
     toastLayer = nullptr;
     toastUntil = 0;
@@ -2830,6 +3002,283 @@ static void showKeysToast(const char *name) {
 }
 
 // A surprised robot along the top for a few seconds when a Bluetooth device connects
+// A notification from the PC app (or the deck's calendar): a card along the top for 6 s; a tap closes it
+static void showCard(const char *kind, const char *app, const char *title, const char *body) {
+    closeToast();
+    const ThemeColors &th = theme();
+    uint32_t tone = (!strcmp(kind, "dl") || !strcmp(kind, "ok")) ? th.ok : (!strcmp(kind, "cal") || !strcmp(kind, "warn")) ? th.warn : th.accent;
+    toastLayer = card(lv_layer_top(), 40, 6, 400, 80);
+    lv_obj_set_style_border_color(toastLayer, col(tone), 0);
+    lv_obj_set_style_border_width(toastLayer, 2, 0);
+    bool letter = !strcmp(kind, "app");
+    lv_obj_t *badge = box(toastLayer, 12, 16, 44, 44, letter ? tone : th.bg, 12);
+    if (!letter) {
+        lv_obj_set_style_border_color(badge, col(th.line), 0);
+        lv_obj_set_style_border_width(badge, 1, 0);
+    }
+    char first[2] = {(char)toupper((unsigned char)(app[0] ? app[0] : '?')), 0};
+    text(badge, F20, letter ? th.bg : tone, LV_ALIGN_CENTER, 0, 0,
+         letter ? first : !strcmp(kind, "dl") ? LV_SYMBOL_DOWNLOAD : !strcmp(kind, "ok") ? LV_SYMBOL_OK
+                : !strcmp(kind, "warn") ? LV_SYMBOL_WARNING : LV_SYMBOL_BELL);
+    lv_obj_t *a = text(toastLayer, F14, tone, LV_ALIGN_TOP_LEFT, 68, 6, app);
+    oneLine(a);
+    lv_obj_set_width(a, 300);
+    lv_obj_t *t = text(toastLayer, F20, th.ink, LV_ALIGN_TOP_LEFT, 68, 24, title);
+    oneLine(t);
+    lv_obj_set_width(t, 316);
+    lv_obj_t *b = text(toastLayer, F14, th.muted, LV_ALIGN_TOP_LEFT, 68, 50, body);
+    oneLine(b);
+    lv_obj_set_width(b, 316);
+    toastUntil = millis() + 6000;
+    Serial.printf("ui: note (%s) %s\n", kind, app);
+}
+
+static void showNote(const char *kind, const char *app, const char *title, const char *body) {
+    if (!notifyOn || (notifyNight && nightNow())) return;
+    showCard(kind, app, title, body);
+}
+
+// "Switched to <app>": a small card for 1.5 s when the app in front changes (from the PC app)
+static void showAppSwitch(const char *name) {
+    if (controlsUp || sleepShown || (notifyNight && nightNow())) return;
+    if (toastLayer && toastLayer != frontCard) return;   // a notification or a countdown is up: leave it
+    closeToast();
+    const ThemeColors &th = theme();
+    const uint32_t tones[] = {th.accent, th.ok, th.warn, 0x8B6CF0};
+    uint32_t hsh = 0;
+    for (const char *c = name; *c; c++) hsh = hsh * 31 + (uint8_t)*c;
+    uint32_t tone = tones[hsh % 4];
+    toastLayer = card(lv_layer_top(), 110, 8, 260, 56);
+    lv_obj_set_style_border_color(toastLayer, col(th.line), 0);
+    lv_obj_set_style_border_width(toastLayer, 2, 0);
+    lv_obj_t *badge = box(toastLayer, 6, 6, 40, 40, tone, 10);
+    char first[2] = {(char)toupper((unsigned char)(name[0] ? name[0] : '?')), 0};
+    text(badge, F20, th.bg, LV_ALIGN_CENTER, 0, 0, first);
+    text(toastLayer, F14, th.muted, LV_ALIGN_TOP_LEFT, 56, 4, "Switched to");
+    lv_obj_t *n = text(toastLayer, F20, th.ink, LV_ALIGN_TOP_LEFT, 56, 22, name);
+    oneLine(n);
+    lv_obj_set_width(n, 190);
+    toastUntil = millis() + 1500;
+    frontCard = toastLayer;
+    Serial.printf("ui: front %s\n", name);
+}
+
+// ---- Scheduled keys ----
+static void schedDaysText(char *b, size_t n, int d) {
+    static const char *NAMES[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
+    if (d == 127) { snprintf(b, n, "Every day"); return; }
+    if (d == 31) { snprintf(b, n, "Mon to Fri"); return; }
+    if (d == 96) { snprintf(b, n, "Weekends"); return; }
+    if (!d) { snprintf(b, n, "No days"); return; }
+    b[0] = 0;
+    for (int i = 0; i < 7; i++) {
+        if (!(d & (1 << i))) continue;
+        size_t l = strlen(b);
+        snprintf(b + l, n - l, "%s%s", l ? ", " : "", NAMES[i]);
+    }
+}
+
+static const char *schedKeyName(uint16_t c, char *b, size_t n) {
+    static const struct { uint16_t c; const char *n; } NAMED[] = {
+        {0xB0, "Enter"}, {0xB1, "Esc"}, {0xB2, "Backspace"}, {0xB3, "Tab"}, {32, "Space"}, {0xDA, "Up"}, {0xD9, "Down"},
+        {0xD8, "Left"}, {0xD7, "Right"}, {0xD2, "Home"}, {0xD5, "End"}, {0xD3, "Page up"}, {0xD6, "Page down"},
+        {0xD1, "Insert"}, {0xD4, "Delete"}, {0xCE, "Print screen"}};
+    for (auto &k : NAMED) if (k.c == c) { snprintf(b, n, "%s", k.n); return b; }
+    if (c >= 0xC2 && c <= 0xCD) snprintf(b, n, "F%d", c - 0xC1);
+    else if (c >= 0xF0 && c <= 0xFB) snprintf(b, n, "F%d", c - 0xF0 + 13);
+    else if (c > 32 && c < 127) snprintf(b, n, "%c", toupper(c));
+    else snprintf(b, n, "key %u", c);
+    return b;
+}
+
+// What it presses, in words: "Ctrl + Alt + T", "Mute", "the text Hello", "Key 9 (Mic)"
+static void schedWhat(const SchedKey &e, char *b, size_t n) {
+    if (e.key >= 0) { snprintf(b, n, "Key %d (%s)", e.key + 1, hidKeyAction(e.key).label); return; }
+    if (e.kind == KK_TEXT) { snprintf(b, n, "the text \"%s\"", e.text); return; }
+    if (e.kind == KK_MEDIA) {
+        static const struct { uint16_t c; const char *n; } M[] = {{0xCD, "Play / pause"}, {0xB5, "Next track"}, {0xB6, "Previous track"},
+                                                                  {0xB7, "Stop"}, {0xE2, "Mute"}, {0xE9, "Volume up"}, {0xEA, "Volume down"}};
+        for (auto &m : M) if (m.c == e.code) { snprintf(b, n, "%s", m.n); return; }
+        snprintf(b, n, "a media key");
+        return;
+    }
+    char k[16];
+    snprintf(b, n, "%s%s%s%s%s", (e.mods & MOD_CTRL) ? "Ctrl + " : "", (e.mods & MOD_SHIFT) ? "Shift + " : "",
+             (e.mods & MOD_ALT) ? "Alt + " : "", (e.mods & MOD_WIN) ? "Win + " : "", schedKeyName(e.code, k, sizeof(k)));
+}
+
+static void schedSave() {
+    Preferences p;
+    p.begin("ui", false);
+    p.putUChar("schedN", schedCount);
+    if (schedCount) p.putBytes("sched", sched, sizeof(SchedKey) * schedCount);
+    else p.remove("sched");
+    p.end();
+}
+
+// The list, for the PC app's window ("!sk" lines, then "!ske <n>")
+static void schedSendList() {
+    for (int i = 0; i < schedCount; i++) {
+        const SchedKey &e = sched[i];
+        pcPrintf("!sk %d on=%u h=%u m=%u days=%u cd=%u kind=%u mods=%u code=%u key=%d | %s | %s\n", i, e.on, e.h, e.m, e.days,
+                 e.cd, e.kind, e.mods, e.code, e.key, e.name, e.text);
+    }
+    pcPrintf("!ske %d\n", schedCount);
+}
+
+static void schedNextText(char *b, size_t n) {
+    int on = 0;
+    for (int i = 0; i < schedCount; i++) on += sched[i].on && sched[i].days;
+    if (!schedCount) { snprintf(b, n, "Add them in the PC app"); return; }
+    if (!on) { snprintf(b, n, "All off"); return; }
+    time_t now = time(nullptr);
+    struct tm t;
+    localtime_r(&now, &t);
+    int nowMin = t.tm_hour * 60 + t.tm_min, best = -1, bestAt = 1 << 30;
+    for (int i = 0; i < schedCount; i++) {
+        const SchedKey &e = sched[i];
+        if (!e.on || !e.days) continue;
+        for (int add = 0; add < 8; add++) {
+            int wd = (t.tm_wday + add + 6) % 7;
+            int at = add * 1440 + e.h * 60 + e.m;
+            if (at <= nowMin || !(e.days & (1 << wd))) continue;
+            if (at < bestAt) { bestAt = at; best = i; }
+            break;
+        }
+    }
+    char hm[16] = "";
+    if (best >= 0) minutesText(hm, sizeof(hm), sched[best].h * 60 + sched[best].m);
+    if (best >= 0 && bestAt < 1440) snprintf(b, n, "%d on, next %s", on, hm);
+    else if (best >= 0) snprintf(b, n, "%d on, next %s %s", on, SHORT_DAYS[(t.tm_wday + bestAt / 1440) % 7], hm);
+    else snprintf(b, n, "%d on", on);
+}
+
+static KeyCfg schedCfg(const SchedKey &e) {
+    KeyCfg k = {};
+    k.kind = e.kind;
+    k.mods = e.mods;
+    k.code = e.code;
+    strlcpy(k.label, e.name, sizeof(k.label));
+    strlcpy(k.text, e.text, sizeof(k.text));
+    return k;
+}
+
+// Press it now (i: its place in the list, or -1 for "Try now") and say how it went
+static void schedRun(int i) {
+    const SchedKey &e = i >= 0 ? sched[i] : schedTry;
+    char hm[16], head[40], what[64], body[96];
+    minutesText(hm, sizeof(hm), e.h * 60 + e.m);
+    schedWhat(e, what, sizeof(what));
+    if (!hidConnected()) {
+        snprintf(head, sizeof(head), "%s", i >= 0 ? "Scheduled key missed" : "Scheduled key not sent");
+        char t2[40];
+        snprintf(t2, sizeof(t2), i >= 0 ? "%s, %s" : "%s", e.name, hm);
+        showCard("warn", head, t2, "The deck wasn't connected to the PC");
+        if (i >= 0) pcPrintf("!skrun %d missed\n", i);
+        Serial.printf("ui: scheduled key %s missed (not connected)\n", e.name);
+        return;
+    }
+    if (e.key >= 0) hidKey(e.key);
+    else hidRunConfig(schedCfg(e));
+    snprintf(head, sizeof(head), i >= 0 ? "Scheduled key, %s" : "Scheduled key, tried now", hm);
+    snprintf(body, sizeof(body), "Pressed %s on the PC", what);
+    showCard("ok", head, e.name, body);
+    if (i >= 0) pcPrintf("!skrun %d ran\n", i);
+}
+
+// The 5 s countdown: a ring, the name, and Cancel (a tap anywhere on the card cancels)
+static void showSchedSoon(int i) {
+    const SchedKey &e = sched[i];
+    closeToast();
+    const ThemeColors &th = theme();
+    toastLayer = card(lv_layer_top(), 40, 6, 400, 80);
+    lv_obj_set_style_border_color(toastLayer, col(th.accent), 0);
+    lv_obj_set_style_border_width(toastLayer, 2, 0);
+    schedRing = arc(toastLayer, 10, 14, 48, 5, 100, col(th.accent));
+    lv_arc_set_bg_angles(schedRing, 0, 360);
+    lv_arc_set_rotation(schedRing, 270);
+    schedCountLabel = text(toastLayer, F20, th.ink, LV_ALIGN_TOP_LEFT, 0, 0, "5");
+    lv_obj_align_to(schedCountLabel, schedRing, LV_ALIGN_CENTER, 0, 0);
+    char hm[16], head[40], what[64];
+    minutesText(hm, sizeof(hm), e.h * 60 + e.m);
+    snprintf(head, sizeof(head), "Scheduled key, %s", hm);
+    schedWhat(e, what, sizeof(what));
+    lv_obj_t *a = text(toastLayer, F14, th.accent, LV_ALIGN_TOP_LEFT, 70, 6, head);
+    oneLine(a);
+    lv_obj_set_width(a, 210);
+    lv_obj_t *t = text(toastLayer, F20, th.ink, LV_ALIGN_TOP_LEFT, 70, 24, e.name);
+    oneLine(t);
+    lv_obj_set_width(t, 210);
+    lv_obj_t *w = text(toastLayer, F14, th.muted, LV_ALIGN_TOP_LEFT, 70, 50, what);
+    oneLine(w);
+    lv_obj_set_width(w, 210);
+    lv_obj_t *c = box(toastLayer, 292, 12, 92, 52, th.line, 8);
+    text(c, F20, th.ink, LV_ALIGN_CENTER, 0, 0, "Cancel");
+    toastUntil = millis() + 8000;
+    schedCard = toastLayer;
+    schedPending = i;
+    schedRunAt = millis() + 5000;
+    Serial.printf("ui: scheduled key %s in 5 s\n", e.name);
+}
+
+// Polled from appUpdate: the countdown, and the minute each one is due
+static void checkSched() {
+    uint32_t ms = millis();
+    if (schedPending >= 0) {
+        int32_t left = (int32_t)(schedRunAt - ms);
+        if (schedCountLabel && schedRing) {
+            char s[4];
+            snprintf(s, sizeof(s), "%d", left > 0 ? (int)((left + 999) / 1000) : 0);
+            lv_label_set_text(schedCountLabel, s);
+            lv_arc_set_value(schedRing, constrain(left / 50, 0, 100));
+        }
+        if (left <= 0) {
+            int i = schedPending;
+            schedPending = -1;
+            schedRun(i);
+        }
+    }
+    static uint32_t lastStamp = 0;
+    time_t now = time(nullptr);
+    struct tm t;
+    localtime_r(&now, &t);
+    if (t.tm_year < 124) return;   // the clock isn't set yet
+    uint32_t stamp = (uint32_t)(now / 60);
+    if (stamp == lastStamp) return;
+    lastStamp = stamp;
+    int bit = 1 << ((t.tm_wday + 6) % 7);
+    for (int i = 0; i < schedCount; i++) {
+        const SchedKey &e = sched[i];
+        if (!e.on || !(e.days & bit) || e.h != t.tm_hour || e.m != t.tm_min) continue;
+        if (e.cd && schedPending < 0 && !controlsUp && hidConnected()) showSchedSoon(i);
+        else schedRun(i);
+    }
+}
+
+// The linked calendar's next events: a card this many minutes before each (once per event)
+static void checkCalReminders() {
+    if (!calRemindMin || !notifyOn || !calLinked()) return;
+    static CalData cd;
+    static uint32_t done[16];
+    static int doneAt = 0;
+    calGet(cd);
+    time_t now = time(nullptr);
+    for (int i = 0; i < cd.count; i++) {
+        long ahead = (long)(cd.ev[i].start - now);
+        if (ahead <= 0 || ahead > calRemindMin * 60L) continue;
+        uint32_t keyv = (uint32_t)cd.ev[i].start;
+        for (const char *c = cd.ev[i].title; *c; c++) keyv = keyv * 31 + (uint8_t)*c;
+        bool seen = false;
+        for (uint32_t d : done) seen |= d == keyv;
+        if (seen) continue;
+        done[doneAt++ % 16] = keyv;
+        char head[32], when[32];
+        snprintf(head, sizeof(head), "Calendar, in %ld min", (ahead + 59) / 60);
+        rangeText(when, sizeof(when), cd.ev[i].start, cd.ev[i].end);
+        showNote("cal", head, cd.ev[i].title, when);
+    }
+}
+
 static void showBluetoothToast() {
     closeToast();
     const ThemeColors &th = theme();
@@ -2932,6 +3381,36 @@ static void showKnobLevel(int k, int pct, bool muted, const char *name) {
         lv_bar_set_value(wKnobLevelBar, pct, LV_ANIM_OFF);
         lv_obj_set_style_bg_color(wKnobLevelBar, col(muted ? th.muted : th.accent), LV_PART_INDICATOR);
     }
+    overlayUntil = millis() + HUD_MS;
+}
+
+// A knob on "recent apps": which app, why that one, and dots for which of the recent ones
+static void showKnobRecent(int k, int pct, bool muted, const char *name, const char *why, int n, int idx) {
+    const ThemeColors &th = theme();
+    closeOverlay();
+    overlay = card(lv_layer_top(), 92, 96, 296, 128, true);
+    overlayKnob = 200 + k;
+    char head[40];
+    snprintf(head, sizeof(head), "Knob %d: %s", k + 1, name);
+    lv_obj_t *h = text(overlay, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 10, "");
+    oneLine(h);
+    setFitted(h, 210, {head, name});
+    for (int i = 0; i < n && i < 3; i++) box(overlay, 296 - 6 - 16 - (n - 1 - i) * 12, 14, 8, 8, i == idx ? th.accent : th.line, 4);
+    if (pct < 0) {
+        lv_obj_t *w = text(overlay, F20, th.ink, LV_ALIGN_TOP_LEFT, 16, 40, why && *why ? why : name);
+        lv_label_set_long_mode(w, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(w, 260);
+    } else {
+        lv_obj_t *v = text(overlay, F28, muted ? th.muted : th.ink, LV_ALIGN_TOP_LEFT, 16, 32, "");
+        if (muted) lv_label_set_text_fmt(v, "%d%%  muted", pct);
+        else lv_label_set_text_fmt(v, "%d%%", pct);
+        lv_obj_t *b = bar(overlay, 16, 74, 258, 6, pct, col(th.accent));
+        lv_obj_set_style_bg_color(b, col(muted ? th.muted : th.accent), LV_PART_INDICATOR);
+        lv_obj_t *w = text(overlay, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 90, why ? why : "");
+        oneLine(w);
+        lv_obj_set_width(w, 260);
+    }
+    wKnobLevel = nullptr;   // the other readout builds afresh
     overlayUntil = millis() + HUD_MS;
 }
 
@@ -3211,6 +3690,13 @@ static void loadPrefs() {
     breakMin = p.getInt("breakMin", 5);
     timerKind = constrain(p.getInt("timerKind", TK_POMODORO), 0, TK_COUNT - 1);
     cdMin = p.getInt("cdMin", 10);
+    notifyOn = p.getBool("nOn", true);
+    calRemindMin = p.getInt("nCal", 10);
+    notifyNight = p.getBool("nNight", false);
+    schedCount = p.getUChar("schedN", 0);
+    if (schedCount > SCHED_MAX) schedCount = 0;
+    if (schedCount && p.getBytesLength("sched") != sizeof(SchedKey) * schedCount) schedCount = 0;
+    if (schedCount) p.getBytes("sched", sched, sizeof(SchedKey) * schedCount);
     // World clocks: a city for every slot until changed ("" = a slot left empty); three shown at first
     static const char *DEF[WORLD_MAX][2] = {{"United Kingdom", "London"}, {"United States", "New York"}, {"Japan", "Tokyo"},
                                             {"Australia", "Sydney"}, {"United Arab Emirates", "Dubai"}, {"France", "Paris"},
@@ -3385,6 +3871,8 @@ static void mainPress() {
                 openList(LIST_LOCKCLK, lockClocks - 1);
             } else if (sel == SET_BLE) {
                 openList(LIST_BLE, bluetoothOn ? 0 : 1);
+            } else if (sel == SET_SCHED) {
+                openList(LIST_SCHED, 0);
             } else if (sel == SET_PAIR) {
                 mode = MODE_PAIR;
                 pairNotice = 0;
@@ -3462,6 +3950,14 @@ static void mainPress() {
                 case LIST_SLEEP:
                     sleepChoice = listSel;
                     mode = MODE_HIGHLIGHT;
+                    break;
+                case LIST_SCHED:   // a tap turns one on or off; the list stays open
+                    if (listSel < schedCount) {
+                        sched[listSel].on = !sched[listSel].on;
+                        schedSave();
+                        if (pcConnected()) schedSendList();
+                        Serial.printf("ui: scheduled key %s %s\n", sched[listSel].name, sched[listSel].on ? "on" : "off");
+                    }
                     break;
                 case LIST_BLE:
                     bluetoothOn = listSel == 0;
@@ -3703,15 +4199,43 @@ static bool touchHit(const TouchTarget &t, int x, int y) {
     return x >= t.x - slop && x < t.x + t.w + slop && y >= t.y - slop && y < t.y + t.h + slop;
 }
 
+static void deckMedia(int which) {
+    static const char *CMD[3] = {"prev", "play", "next"};
+    if (which < 0 || which > 2) return;
+    if (pcConnected()) pcPrintf("!media %s\n", CMD[which]);
+    else hidMediaKey(which);
+    if (which == 1 && music.known) {   // show the change at once; the PC's next line confirms it
+        music.pos = musicPosNow();
+        music.at = millis();
+        music.playing = !music.playing;
+        if (music.playing) musicPlayedMs = millis();
+        musicDirty = true;
+    }
+    Serial.printf("ui: music %s\n", CMD[which]);
+}
+
 static void touchTap(int x, int y) {
     if (controlsUp) return;
-    if (locked || timerAlert) {   // a tap anywhere is a Knob 4 press: wakes, unlocks, answers the alert
-        mainPress();
-        return;
+    if (toastLayer) {   // a tap on a notification (or any card along the top) closes it
+        lv_area_t a;
+        lv_obj_get_coords(toastLayer, &a);
+        if (x >= a.x1 && x <= a.x2 && y >= a.y1 && y <= a.y2) {
+            if (schedPending >= 0 && toastLayer == schedCard) {
+                Serial.printf("ui: scheduled key %s cancelled\n", sched[schedPending].name);
+                schedPending = -1;
+            }
+            closeToast();
+            return;
+        }
     }
     const TouchTarget *hit = nullptr;
     for (int i = touchTargetCount - 1; i >= 0 && !hit; i--)   // later targets are drawn on top
         if (touchHit(touchTargets[i], x, y)) hit = &touchTargets[i];
+    if (locked || timerAlert) {   // a tap anywhere is a Knob 4 press: wakes, unlocks, answers the alert
+        if (locked && !timerAlert && hit && hit->kind == TT_MEDIA) deckMedia(hit->idx);   // the song line's buttons
+        else mainPress();
+        return;
+    }
     if (!hit) return;
     TouchTarget t = *hit;   // the rebuild below clears the list
     Serial.printf("touch: tap %d,%d kind %d item %d\n", x, y, t.kind, t.idx);
@@ -3741,6 +4265,14 @@ static void touchTap(int x, int y) {
             page = PAGE_MONITOR;
             mode = MODE_FOCUS;
             sel = t.idx;
+            rebuild();
+            break;
+        case TT_MEDIA:
+            deckMedia(t.idx);
+            break;
+        case TT_SONG:
+            page = PAGE_SOUNDS;
+            mode = MODE_NONE;
             rebuild();
             break;
         case TT_FORECAST:
@@ -3918,7 +4450,89 @@ static void handlePcLine(char *line) {
     char *save = nullptr;
     char *cmd = strtok_r(line, " ", &save);
     if (!cmd) return;
-    if (!strcmp(cmd, "remote")) {   // the relay details and key: only ever accepted over the cable
+    if (!strcmp(cmd, "note")) {   // "note kind=app|dl | app | title | body": a notification card
+        char *kv = strtok_r(nullptr, " ", &save);
+        const char *kind = (kv && !strncmp(kv, "kind=", 5)) ? kv + 5 : "app";
+        char *f[3] = {nullptr, nullptr, nullptr};
+        char *rest = text;
+        for (int i = 0; i < 3 && rest; i++) {
+            char *bar = strchr(rest, '|');
+            if (bar) *bar = 0;
+            while (*rest == ' ') rest++;
+            for (char *e = rest + strlen(rest); e > rest && e[-1] == ' '; ) *--e = 0;
+            f[i] = rest;
+            rest = bar ? bar + 1 : nullptr;
+        }
+        if (!controlsUp) showNote(kind, f[0] ? f[0] : "", f[1] ? f[1] : "", f[2] ? f[2] : "");
+    } else if (!strcmp(cmd, "front")) {   // "front | <app>": the app in front changed
+        if (text && *text) showAppSwitch(text);
+    } else if (!strcmp(cmd, "sk") || !strcmp(cmd, "sktry")) {   // "sk <i> on= h= m= days= cd= kind= mods= code= key= | name | text"
+        char *is = strtok_r(nullptr, " ", &save);
+        int i = is ? atoi(is) : -1;
+        SchedKey e = {};
+        e.on = 1;
+        e.days = 127;
+        e.key = -1;
+        for (char *kv = strtok_r(nullptr, " ", &save); kv; kv = strtok_r(nullptr, " ", &save)) {
+            char *eq = strchr(kv, '=');
+            if (!eq) continue;
+            *eq = 0;
+            int v = atoi(eq + 1);
+            if (!strcmp(kv, "on")) e.on = v ? 1 : 0;
+            else if (!strcmp(kv, "h")) e.h = constrain(v, 0, 23);
+            else if (!strcmp(kv, "m")) e.m = constrain(v, 0, 59);
+            else if (!strcmp(kv, "days")) e.days = v & 127;
+            else if (!strcmp(kv, "cd")) e.cd = v ? 1 : 0;
+            else if (!strcmp(kv, "kind")) e.kind = v < KK_KIND_COUNT ? v : KK_NONE;
+            else if (!strcmp(kv, "mods")) e.mods = v & 15;
+            else if (!strcmp(kv, "code")) e.code = (uint16_t)v;
+            else if (!strcmp(kv, "key")) e.key = (v >= 0 && v < KEY_COUNT) ? v : -1;
+        }
+        if (text) {
+            char *bar = strchr(text, '|');
+            if (bar) *bar = 0;
+            char *end = text + strlen(text);
+            while (end > text && end[-1] == ' ') *--end = 0;
+            strlcpy(e.name, text, sizeof(e.name));
+            if (bar) strlcpy(e.text, bar[1] == ' ' ? bar + 2 : bar + 1, sizeof(e.text));
+        }
+        if (!strcmp(cmd, "sktry")) {
+            schedTry = e;
+            schedRun(-1);
+        } else if (i >= 0 && i < SCHED_MAX) {
+            schedIn[i] = e;
+        }
+    } else if (!strcmp(cmd, "ske")) {   // "ske <n>": the list is complete; keep it
+        char *t = strtok_r(nullptr, " ", &save);
+        int n = constrain(t ? atoi(t) : 0, 0, SCHED_MAX);
+        for (int i = 0; i < n; i++) sched[i] = schedIn[i];
+        schedCount = n;
+        schedPending = -1;
+        schedSave();
+        Serial.printf("ui: %d scheduled keys\n", n);
+        if (page == PAGE_SETTINGS && !locked && !controlsUp && !timerAlert) rebuild();
+    } else if (!strcmp(cmd, "skget")) {
+        schedSendList();
+    } else if (!strcmp(cmd, "notecount")) {   // notifications held while a game is in front
+        char *t = strtok_r(nullptr, " ", &save);
+        int n = t ? atoi(t) : 0;
+        if (n != heldNotes) {
+            heldNotes = n;
+            if (!locked && !controlsUp && !timerAlert) rebuild();
+        }
+    } else if (!strcmp(cmd, "nopt")) {   // "nopt on=1 cal=10 night=0": notification options, kept in flash
+        for (char *kv = strtok_r(nullptr, " ", &save); kv; kv = strtok_r(nullptr, " ", &save)) {
+            if (!strncmp(kv, "on=", 3)) notifyOn = atoi(kv + 3) == 1;
+            else if (!strncmp(kv, "cal=", 4)) calRemindMin = constrain(atoi(kv + 4), 0, 120);
+            else if (!strncmp(kv, "night=", 6)) notifyNight = atoi(kv + 6) == 1;
+        }
+        Preferences p;
+        p.begin("ui", false);
+        p.putBool("nOn", notifyOn);
+        p.putInt("nCal", calRemindMin);
+        p.putBool("nNight", notifyNight);
+        p.end();
+    } else if (!strcmp(cmd, "remote")) {   // the relay details and key: only ever accepted over the cable
         if (!lineFromRemote) {
             remoteConfigure(save ? save : "");
             if (page == PAGE_SETTINGS && !locked) rebuild();
@@ -3937,6 +4551,8 @@ static void handlePcLine(char *line) {
         float hc[10], hg[10], hf[10];
         int nc = 0, ng = 0, nf = 0;
         bool wasGame = gameActive();
+        bool wasMic = micKnown && micMuted;
+        micKnown = false;   // a line without 'mic=': no microphone
         stats.gameFps = stats.gameFt = stats.gameLow = stats.gameAvg = stats.gameHz = -1;   // a line without them: no game
         for (char *kv = strtok_r(nullptr, " ", &save); kv; kv = strtok_r(nullptr, " ", &save)) {
             char *eq = strchr(kv, '=');
@@ -3964,6 +4580,7 @@ static void handlePcLine(char *line) {
             else if (!strcmp(k, "gpumhz")) stats.gpuMhz = v;
             else if (!strcmp(k, "gpuw")) stats.gpuW = v;
             else if (!strcmp(k, "cpuw")) stats.cpuW = v;
+            else if (!strcmp(k, "mic")) { micKnown = true; micMuted = v > 0.5f; }
             else if (!strcmp(k, "fps")) stats.gameFps = v;
             else if (!strcmp(k, "ft")) stats.gameFt = v;
             else if (!strcmp(k, "low")) stats.gameLow = v;
@@ -3986,6 +4603,7 @@ static void handlePcLine(char *line) {
         }
         // The Network card turns into the Game card (and back) when a game starts or stops
         if (gameActive() != wasGame && page == PAGE_MONITOR && !locked && !controlsUp) rebuild();
+        if ((micKnown && micMuted) != wasMic && !controlsUp && !timerAlert) rebuild();   // the Mic off light
         if (nc > 0) {   // each second's sample becomes one point, so none is missed or doubled
             for (int i = 0; i < nc; i++) pushHistory(hc[i], i < ng ? hg[i] : stats.gpu);
             pcHistoryAt = millis();
@@ -4006,6 +4624,7 @@ static void handlePcLine(char *line) {
             if (!strcmp(kv, "state")) {
                 none = !strcmp(v, "none");
                 music.playing = !strcmp(v, "play");
+                if (music.playing) musicPlayedMs = millis();
             } else if (!strcmp(kv, "pos")) music.pos = atoi(v);
             else if (!strcmp(kv, "dur")) music.dur = atoi(v);
             else if (!strcmp(kv, "cover")) strlcpy(music.coverId, v, sizeof(music.coverId));
@@ -4032,8 +4651,10 @@ static void handlePcLine(char *line) {
         if (music.known != wasKnown || music.playing != wasPlaying || strcmp(oldTitle, music.title) || strcmp(oldCover, music.coverId)) {
             musicDirty = true;
         }
-        // A cover we don't have (missed while the deck restarted): ask for it, now and then
-        if (music.known && strcmp(music.coverId, "0") && strcmp(music.coverId, coverShown) && strcmp(music.coverId, coverInId) &&
+        // A cover we don't have: from the cache if seen before, else ask for it, now and then
+        if (music.known && strcmp(music.coverId, "0") && strcmp(music.coverId, coverShown) && coverCacheShow(music.coverId)) {
+            Serial.printf("pc: cover %s from the cache\n", coverShown);
+        } else if (music.known && strcmp(music.coverId, "0") && strcmp(music.coverId, coverShown) && strcmp(music.coverId, coverInId) &&
             millis() - coverAskedAt > 5000) {
             coverAskedAt = millis();
             pcPrintf("!coverneed %s\n", music.coverId);
@@ -4078,15 +4699,8 @@ static void handlePcLine(char *line) {
             coverPixels = coverIncoming;
             coverIncoming = t;
             strlcpy(coverShown, coverInId, sizeof(coverShown));
-            coverDsc = {};
-            coverDsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-            coverDsc.header.cf = LV_COLOR_FORMAT_RGB565;
-            coverDsc.header.w = COVER_PX;
-            coverDsc.header.h = COVER_PX;
-            coverDsc.header.stride = COVER_PX * 2;
-            coverDsc.data_size = COVER_PX * COVER_PX * 2;
-            coverDsc.data = coverPixels;
-            lv_image_cache_drop(&coverDsc);   // same pointer as an older cover: forget the cached copy
+            coverDescribe();
+            coverCachePut(coverShown, coverPixels);
             musicDirty = true;
             Serial.printf("pc: cover %s\n", coverShown);
         } else if (id[0]) {
@@ -4148,7 +4762,11 @@ static void handlePcLine(char *line) {
         strlcpy(keysProfile, keysProfileNext, sizeof(keysProfile));
         Serial.printf("pc: keys %s\n", keysProfile[0] ? keysProfile : "(usual)");
         if (changed) {
-            if (!controlsUp && !timerAlert && !locked) showKeysToast(keysProfile);
+            // "ke quiet": back to the usual keys because another app came to the front; the PC
+            // app sends "Switched to <app>" next, so no "Usual keys again" card first
+            char *q = strtok_r(nullptr, " ", &save);
+            bool quiet = q && !strcmp(q, "quiet") && !keysProfile[0];
+            if (!controlsUp && !timerAlert && !locked && !quiet) showKeysToast(keysProfile);
             if (!controlsUp && !timerAlert && !locked) rebuild();   // the status bar's name
         }
     } else if (!strcmp(cmd, "knobs")) {
@@ -4183,11 +4801,27 @@ static void handlePcLine(char *line) {
         pcKnobsSet = true;
         Serial.printf("pc: knobs %s / %s / %s\n", pcKnobLabel[0], pcKnobLabel[1], pcKnobLabel[2]);
     } else if (!strcmp(cmd, "lvl")) {
-        // "lvl <k> <pct> mute=0|1 | <name>": a PC-handled knob's level after a turn or press
+        // "lvl <k> <pct> mute=0|1 [n=<apps> i=<which>] | <name> [| <why>]": a PC-handled knob's level
+        // after a turn or press; n/i/why when the knob is on recent apps
         char *ks = strtok_r(nullptr, " ", &save), *ps = strtok_r(nullptr, " ", &save), *ms = strtok_r(nullptr, " ", &save);
-        int k = ks ? atoi(ks) : -1;
+        int k = ks ? atoi(ks) : -1, n = 0, idx = 0;
+        for (char *kv = strtok_r(nullptr, " ", &save); kv; kv = strtok_r(nullptr, " ", &save)) {
+            if (!strncmp(kv, "n=", 2)) n = atoi(kv + 2);
+            else if (!strncmp(kv, "i=", 2)) idx = atoi(kv + 2);
+        }
+        const char *why = "";
+        if (text) {
+            char *bar2 = strchr(text, '|');
+            if (bar2) {
+                *bar2 = 0;
+                why = bar2 + 1;
+                while (*why == ' ') why++;
+            }
+            for (char *e = text + strlen(text); e > text && e[-1] == ' '; ) *--e = 0;
+        }
         if (k >= 0 && k < 3 && ps && !locked && !controlsUp && !timerAlert) {
-            showKnobLevel(k, atoi(ps), ms && !strcmp(ms, "mute=1"), text ? text : "");
+            if (n > 0) showKnobRecent(k, atoi(ps), ms && !strcmp(ms, "mute=1"), text ? text : "", why, n, idx);
+            else showKnobLevel(k, atoi(ps), ms && !strcmp(ms, "mute=1"), text ? text : "");
         }
     } else if (!strcmp(cmd, "snd")) {
         // "snd d=3.0,2.1,... | Airhorn | Laugh | ...": the PC's 12 sounds (length 0 = no file)
@@ -4547,12 +5181,23 @@ void appUpdate() {
     }
     if (musicDirty && !controlsUp && !timerAlert) {
         musicDirty = false;
-        bool onSounds = !locked && page == PAGE_SOUNDS && mode == MODE_NONE;
+        bool onSounds = !locked && (page == PAGE_SOUNDS || page == PAGE_HOME) && mode == MODE_NONE;
         bool onLock = locked && !sleepShown && !robotShowing;
         if (onSounds || onLock) rebuild();
     }
 
+    static uint32_t schedCheckedAt = 0;
+    if (now - schedCheckedAt >= 200) {
+        schedCheckedAt = now;
+        checkSched();
+    }
+
     crumb(CR_CAL);
+    static uint32_t calCheckedAt = 0;
+    if (now - calCheckedAt > 10000) {   // calendar reminders, every 10 s
+        calCheckedAt = now;
+        checkCalReminders();
+    }
     // New calendar data: redraw Home (and Settings, whose Calendar row says how it went)
     if (calVersion() != shownCal) {
         shownCal = calVersion();

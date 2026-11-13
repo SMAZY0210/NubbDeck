@@ -31,8 +31,11 @@ bool hidReady();                       // the PC has set the deck up as a keyboa
 // Away from the PC (From anywhere): while USB isn't set up and active() says the PC app is
 // reachable over the internet, keys and the knobs' own actions go to it as '!rkey'/'!rknob' lines
 void hidSetRemote(bool (*active)(), void (*send)(const char *line));
+void hidMediaKey(int which);           // 0 previous, 1 play/pause, 2 next (when the PC app isn't there)
 KeyAction hidKeyAction(int key);       // key 0..13
 void hidKey(int key);                  // run that key's action
+void hidRunConfig(const KeyCfg &k);    // run an action that isn't one of the keys (scheduled keys)
+bool hidConnected();                   // something will receive keys: USB, Bluetooth, or the PC app over the internet
 void hidKnobTurn(int knob, int delta); // knobs 0..2 (Knob 4 drives the screen), their built-in jobs
 void hidKnobPress(int knob);
 

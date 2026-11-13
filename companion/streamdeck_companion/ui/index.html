@@ -37,7 +37,7 @@ button.btn{height:36px;padding:0 14px;border:0;border-radius:8px;background:var(
 button.btn.primary{background:var(--accent);color:#fff}
 button.btn.small{height:30px;padding:0 10px;font-size:12px}
 button.btn:disabled{opacity:.5;cursor:default}
-select,input[type=text],input[type=password]{height:36px;border-radius:8px;border:2px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;padding:0 8px}
+select,input[type=text],input[type=password],input[type=time]{height:36px;border-radius:8px;border:2px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;padding:0 8px}
 label.check{display:flex;align-items:center;gap:10px}
 input[type=checkbox],input[type=radio]{width:18px;height:18px;accent-color:var(--accent)}
 input[type=range]{accent-color:var(--accent)}
@@ -81,6 +81,8 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
   <button data-page="music">Now playing</button>
   <button data-page="keys">Keys per app</button>
   <button data-page="knobs">Knobs</button>
+  <button data-page="sched">Scheduled keys</button>
+  <button data-page="notify">Notifications</button>
   <button data-page="options">Options</button>
   <div class="status"><span class="dot" id="navDot"></span><span id="navStatus">Looking for the deck...</span></div>
 </nav>
@@ -241,6 +243,55 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
   </section>
 
   <!-- Options -->
+  <section id="page-sched" hidden>
+    <div class="row"><h1 class="grow">Scheduled keys</h1><button class="btn primary" id="skAdd">+ Add</button></div>
+    <p class="small muted">The deck presses keys on this PC at set times. The deck keeps the list and uses its own clock, so this app can be closed;
+      the deck needs to be plugged into the PC (or paired over Bluetooth). Up to 8.</p>
+    <div class="card"><div class="row"><h2 class="grow">On the deck</h2><span class="small muted" id="skNext"></span></div><div id="skList"></div></div>
+    <div class="card" id="skEdit" hidden style="outline:1px solid var(--accent)">
+      <div class="row"><h2 class="grow" id="skTitle">New scheduled key</h2><button class="btn small" id="skDel">Delete</button></div>
+      <div class="row"><span class="small muted" style="width:70px">At</span><input type="time" id="skTime" step="60">
+        <div class="row" id="skDays" role="group" aria-label="Days" style="gap:4px;margin-left:12px"></div><span class="small muted" id="skDaysText"></span></div>
+      <div class="row"><span class="small muted" style="width:70px">Press</span>
+        <select id="skKind"><option value="1">A shortcut</option><option value="3">Typed text</option><option value="2">A media key</option><option value="key">One of the deck's keys</option></select></div>
+      <div class="row" id="skShortBox"><span style="width:70px"></span><label class="check small"><input type="checkbox" id="skCtrl">Ctrl</label><label class="check small"><input type="checkbox" id="skShift">Shift</label>
+        <label class="check small"><input type="checkbox" id="skAlt">Alt</label><label class="check small"><input type="checkbox" id="skWin">Win</label><label class="small muted">then <select id="skKey"></select></label>
+        <button class="btn small" id="skRec">Record keys</button></div>
+      <div class="row" id="skMediaBox"><span style="width:70px"></span><select id="skMedia"></select></div>
+      <div class="row" id="skTextBox"><span style="width:70px"></span><input type="text" id="skText" maxlength="40" style="width:320px" placeholder="Text to type"></div>
+      <div class="row" id="skDeckBox"><span style="width:70px"></span><select id="skDeckKey"></select></div>
+      <div class="row"><span class="small muted" style="width:70px">Name</span><input type="text" id="skName" maxlength="23" style="width:220px"><span class="small muted">Shown on the deck</span></div>
+      <label class="check"><span style="width:60px"></span><input type="checkbox" id="skCd"> 5 s countdown on the deck first, with Cancel</label>
+      <div class="row" style="justify-content:flex-end"><span class="msg grow" id="skMsg"></span><button class="btn" id="skCancel">Close</button><button class="btn" id="skTry">Try now</button><button class="btn primary" id="skSave">Save to the deck</button></div>
+    </div>
+  </section>
+
+  <section id="page-notify" hidden>
+    <div class="row"><h1 class="grow">Notifications</h1><label class="check small"><input type="checkbox" id="nOn"> Show on the deck</label></div>
+    <p class="small muted">A short card on the deck for 6 seconds. Pick what's worth it.</p>
+    <div class="card">
+      <div class="row"><h2 class="grow">Apps on this PC</h2><span class="small muted">Only ticked apps</span></div>
+      <span class="small muted" id="nAccess">Apps that sent notifications lately.</span>
+      <div id="nApps"></div>
+    </div>
+    <div class="card"><h2>Downloads</h2>
+      <label class="check"><input type="checkbox" id="nDl"> When a download finishes</label>
+      <span class="small muted" id="nFolder"></span>
+    </div>
+    <div class="card"><h2>Calendar</h2>
+      <div class="row"><span class="grow">Before an event starts <span class="small muted">(the calendar linked on the deck; works away from the PC too)</span></span>
+        <div class="row" role="radiogroup" aria-label="Minutes before">
+          <button class="chip" data-cal="0">Off</button><button class="chip" data-cal="5">5 min</button><button class="chip" data-cal="10">10 min</button><button class="chip" data-cal="15">15 min</button></div></div>
+    </div>
+    <div class="card"><h2>App switches</h2>
+      <label class="check"><input type="checkbox" id="nSwitch"> When the app in front changes <span class="small muted">(a small card for 1.5 s; an app with its own keys shows "Keys switched" instead)</span></label>
+    </div>
+    <div class="card"><h2>Quiet</h2>
+      <label class="check"><input type="checkbox" id="nGame"> Not while a game is in front <span class="small muted">(cards wait; the deck shows how many came in)</span></label>
+      <label class="check"><input type="checkbox" id="nNight"> Not at night <span class="small muted">(the deck's night sleep hours)</span></label>
+    </div>
+  </section>
+
   <section id="page-options" hidden>
     <h1>Options</h1>
     <div class="card">
@@ -290,7 +341,7 @@ function show(p) {
   page = p;
   document.querySelectorAll("nav button[data-page]").forEach(b => b.dataset.page === p ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   document.querySelectorAll("main > section").forEach(s => s.hidden = s.id !== "page-" + p);
-  ({stats: loadStats, sounds: loadSounds, music: loadMusic, keys: loadKeys, knobs: loadKnobs, options: loadOptions})[p]?.();
+  ({stats: loadStats, sounds: loadSounds, music: loadMusic, keys: loadKeys, knobs: loadKnobs, sched: () => loadSched(), notify: loadNotify, options: loadOptions})[p]?.();
 }
 
 // ---- Deck, refreshed every second ----
@@ -534,16 +585,31 @@ $("addApp").addEventListener("click", async () => {
 $("appCancel").addEventListener("click", () => $("appDialog").close());
 
 // ---- Knobs ----
-const TURNS = [["sysvol", "Whole PC volume"], ["app", "One app's volume"], ["mic", "Microphone level"], ["scroll", "Scroll"], ["zoom", "Zoom"], ["tracks", "Previous / next track"]];
+const TURNS = [["recent", "Recent apps' volume"], ["background", "Background app's volume"], ["sysvol", "Whole PC volume"], ["app", "One app's volume"], ["mic", "Microphone level"], ["scroll", "Scroll"], ["zoom", "Zoom"], ["tracks", "Previous / next track"]];
 const PRESSES = [["default", "The knob's own (mute, middle click, reset zoom)"], ["mute", "Mute"], ["play", "Play / pause"], ["none", "Nothing"]];
+const PRESSES_RECENT = [["default", "Next app"], ["mute", "Mute it"], ["play", "Play / pause"], ["none", "Nothing"]];
+function fillRecent(box, recent) {
+  box.innerHTML = "";
+  if (!recent.length) { box.append(el("span", {class: "small muted"}, "No app has sound open yet.")); return; }
+  recent.forEach((r, i) => box.append(el("div", {class: "row", style: `gap:8px;padding:6px 8px;border-radius:8px;${i === 0 ? "background:var(--accent-bg);outline:2px solid var(--accent)" : ""}`},
+    el("span", {style: `width:8px;height:8px;border-radius:4px;flex:none;background:${r.why === "playing" ? "var(--ok)" : "var(--muted)"}`}),
+    el("span", {class: "grow"}, r.name), el("span", {class: "small muted"}, r.why))));
+}
+// While the Knobs page is open, the recent apps list follows what's playing
+setInterval(async () => {
+  if ($("page-knobs").hidden || !document.querySelector(".recentList")) return;
+  const d = await api.knobs();
+  document.querySelectorAll(".recentList").forEach(b => fillRecent(b, d[b.dataset.kind] || []));
+}, 2000);
 async function loadKnobs(data) {
   const d = data || await api.knobs();
   const box = $("knobCards"); box.innerHTML = "";
   d.knobs.forEach((k, i) => {
     const turn = el("select", {"aria-label": `Knob ${i + 1} turn`, onchange: e => api.set_knob(i, e.target.value, k.press, e.target.value === "app" ? (k.app || "front") : null).then(loadKnobs)});
-    TURNS.forEach(([v, n]) => (d.windows || !["app"].includes(v)) && turn.append(el("option", {value: v, selected: k.turn === v}, n)));
+    TURNS.forEach(([v, n]) => (d.windows || !["app", "recent", "background"].includes(v)) && turn.append(el("option", {value: v, selected: k.turn === v}, n)));
     const press = el("select", {"aria-label": `Knob ${i + 1} press`, onchange: e => api.set_knob(i, k.turn, e.target.value, k.app).then(loadKnobs)});
-    PRESSES.forEach(([v, n]) => press.append(el("option", {value: v, selected: k.press === v}, n)));
+    const rec = ["recent", "background"].includes(k.turn);
+    (rec ? PRESSES_RECENT : PRESSES).forEach(([v, n]) => press.append(el("option", {value: v, selected: k.press === v || (rec && k.press === "next" && v === "default")}, n)));
     const card = el("section", {class: "card", "aria-label": `Knob ${i + 1}`, style: i === 1 ? "" : ""},
       el("div", {class: "row"}, el("h2", {class: "grow"}, `Knob ${i + 1}`), el("span", {class: "small muted"}, k.label)),
       el("label", {class: "small muted"}, "Turn", el("br"), turn));
@@ -552,6 +618,13 @@ async function loadKnobs(data) {
       [{exe: "front", name: "App in front"}, ...d.apps].forEach(a => chips.append(el("button", {class: "chip", "aria-pressed": String((k.app || "").toLowerCase() === a.exe.toLowerCase()),
         onclick: () => api.set_knob(i, "app", k.press, a.exe).then(loadKnobs)}, a.name)));
       card.append(chips);
+    }
+    if (rec) {
+      card.append(el("span", {class: "small muted"}, k.turn === "recent" ? "The app in front if it makes sound; if not, the one playing in the background. Press to step to the next one."
+        : "The app making sound behind the one in front: the one heard most recently. Never the app in front. Press to step to the next one."));
+      const list = el("div", {class: "recentList", "data-kind": k.turn, style: "display:flex;flex-direction:column;gap:2px"});
+      fillRecent(list, d[k.turn] || []);
+      card.append(list);
     }
     card.append(el("label", {class: "small muted"}, "Press", el("br"), press));
     box.append(card);
@@ -575,6 +648,152 @@ $("pFixed").addEventListener("change", () => $("pSel").value && api.set_option("
 $("pSel").addEventListener("change", e => $("pFixed").checked && api.set_option("port", e.target.value));
 document.querySelectorAll("button[data-theme]").forEach(b => b.addEventListener("click", () => api.set_option("theme", b.dataset.theme).then(loadOptions)));
 $("openLog").addEventListener("click", () => api.open_log());
+
+// ---- Scheduled keys ----
+const DAYNAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+let SK = null, skIdx = -1, skDays = 31;
+function hm(h, m) { return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; }
+function daysText(d) {
+  if (d === 127) return "Every day"; if (d === 31) return "Mon to Fri"; if (d === 96) return "Weekends"; if (!d) return "No days";
+  return DAYNAMES.filter((_, i) => d & (1 << i)).join(", ");
+}
+function keyName(code) { const k = KEYS.find(x => x[1] === code); return k ? k[0] : "?"; }
+function skWhat(e) {
+  if (e.key >= 0) return `Deck key ${e.key + 1} (${(SK.deck_keys[e.key] || "")})`;
+  if (e.kind === 1) return "Shortcut: " + [...Object.keys(W).filter(m => e.mods & W[m]), keyName(e.code)].join(" + ");
+  if (e.kind === 2) return "Media key: " + ((MEDIA.find(x => x[1] === e.code) || ["?"])[0]);
+  if (e.kind === 3) return `Text: "${e.text}"`;
+  return "Nothing";
+}
+function skLast(l) {
+  if (!l || !l.t) return "";
+  const d = l.t.slice(0, 10), today = new Date().toISOString().slice(0, 10);
+  return ` · ${l.r === "ran" ? "ran" : "missed"} ${d === today ? "today " + l.t.slice(11) : d}${l.r === "ran" ? "" : " (not connected)"}`;
+}
+function skNextText(list) {
+  const now = new Date(); let best = null;
+  list.forEach(e => {
+    if (!e.on || !e.days) return;
+    for (let add = 0; add < 8; add++) {
+      const d = new Date(now); d.setDate(d.getDate() + add); d.setHours(e.h, e.m, 0, 0);
+      if (d <= now || !(e.days & (1 << ((d.getDay() + 6) % 7)))) continue;
+      if (!best || d < best.d) best = {d, e}; break;
+    }
+  });
+  if (!best) return "";
+  const same = best.d.toDateString() === now.toDateString();
+  return `Next: ${same ? "today" : DAYNAMES[(best.d.getDay() + 6) % 7]} ${hm(best.e.h, best.e.m)}, ${best.e.name}`;
+}
+async function loadSched(data) {
+  SK = data || await api.sched_info();
+  $("skNext").textContent = !SK.connected ? "The deck isn't connected: this is the last list it sent" : skNextText(SK.list);
+  const box = $("skList"); box.innerHTML = "";
+  if (!SK.list.length) box.append(el("p", {class: "small muted"}, "None yet. Add one: a shortcut, some text, a media key or one of the deck's keys at a set time."));
+  SK.list.forEach((e, i) => {
+    const sw = el("input", {type: "checkbox", "aria-label": `${e.name} on`}); sw.checked = e.on;
+    sw.addEventListener("change", () => { const l = SK.list.map(x => ({...x})); l[i].on = sw.checked; skSave(l); });
+    const chips = el("div", {class: "row", style: "gap:3px"});
+    DAYNAMES.forEach((n, j) => chips.append(el("span", {class: "chip", style: "width:28px;padding:0;display:inline-flex;align-items:center;justify-content:center;cursor:default", "aria-pressed": String(!!(e.days & (1 << j))), title: n}, n[0])));
+    box.append(el("div", {class: "row", style: `border-top:1px solid var(--line);padding:10px 0;${e.on ? "" : "opacity:.6"}`},
+      el("b", {style: "width:84px;font-size:17px"}, hm(e.h, e.m)),
+      el("div", {class: "grow", style: "display:flex;flex-direction:column;gap:2px"}, el("span", {}, e.name), el("span", {class: "small muted"}, skWhat(e) + skLast(e.last))),
+      chips, sw, el("button", {class: "btn small", onclick: () => skOpen(i)}, "Edit")));
+  });
+  $("skAdd").disabled = SK.list.length >= 8;
+}
+function skDayChips() {
+  const box = $("skDays"); box.innerHTML = "";
+  DAYNAMES.forEach((n, j) => box.append(el("button", {class: "chip", style: "width:30px;padding:0", "aria-pressed": String(!!(skDays & (1 << j))), "aria-label": n,
+    onclick: () => { skDays ^= (1 << j); skDayChips(); }}, n[0])));
+  $("skDaysText").textContent = daysText(skDays);
+}
+function skKindShown() { const v = $("skKind").value; $("skShortBox").hidden = v !== "1"; $("skMediaBox").hidden = v !== "2"; $("skTextBox").hidden = v !== "3"; $("skDeckBox").hidden = v !== "key"; }
+function skOpen(i) {
+  skIdx = i;
+  const e = i >= 0 ? SK.list[i] : {on: true, h: 9, m: 0, days: 31, cd: true, kind: 1, mods: 1, code: 116, key: -1, name: "", text: ""};
+  $("skTitle").textContent = i >= 0 ? "Edit: " + e.name : "New scheduled key"; $("skDel").hidden = i < 0;
+  $("skTime").value = `${String(e.h).padStart(2, "0")}:${String(e.m).padStart(2, "0")}`; skDays = e.days; skDayChips();
+  $("skKind").value = e.key >= 0 ? "key" : String(e.kind || 1);
+  for (const m in W) $("sk" + m).checked = !!(e.mods & W[m]);
+  $("skKey").value = e.kind === 1 ? e.code : 116; $("skMedia").value = e.kind === 2 ? e.code : 0xCD; $("skText").value = e.text || "";
+  $("skDeckKey").innerHTML = ""; SK.deck_keys.forEach((n, k) => $("skDeckKey").append(el("option", {value: k}, `Key ${k + 1}: ${n}`)));
+  $("skDeckKey").value = e.key >= 0 ? e.key : 0;
+  $("skName").value = e.name; $("skCd").checked = e.cd; $("skMsg").textContent = "";
+  skKindShown(); $("skEdit").hidden = false; $("skEdit").scrollIntoView({block: "nearest"});
+}
+function skFromForm() {
+  const [h, m] = ($("skTime").value || "09:00").split(":").map(Number), v = $("skKind").value;
+  const e = {on: skIdx >= 0 ? SK.list[skIdx].on : true, h, m, days: skDays, cd: $("skCd").checked, kind: 0, mods: 0, code: 0, key: -1, text: "", name: $("skName").value.trim()};
+  if (v === "key") { e.key = +$("skDeckKey").value; }
+  else if (v === "1") { e.kind = 1; for (const k in W) if ($("sk" + k).checked) e.mods |= W[k]; e.code = +$("skKey").value; }
+  else if (v === "2") { e.kind = 2; e.code = +$("skMedia").value; }
+  else { e.kind = 3; e.text = $("skText").value; }
+  if (!e.name) e.name = v === "key" ? `Deck key ${e.key + 1}` : skWhat(e).replace(/^[^:]+: /, "").slice(0, 23);
+  return e;
+}
+async function skSave(list) {
+  const r = await api.sched_save(list);
+  $("skMsg").textContent = r.msg; $("skMsg").className = "msg grow " + (r.ok ? "ok" : "bad");
+  if (r.ok) loadSched(r.info); else loadSched();
+  return r.ok;
+}
+opts($("skKey"), KEYS); opts($("skMedia"), MEDIA);
+$("skKind").addEventListener("change", skKindShown);
+$("skAdd").addEventListener("click", () => skOpen(-1));
+$("skCancel").addEventListener("click", () => { $("skEdit").hidden = true; });
+$("skSave").addEventListener("click", async () => {
+  const l = SK.list.map(x => ({...x})), e = skFromForm();
+  if (skIdx >= 0) l[skIdx] = e; else l.push(e);
+  if (await skSave(l)) { $("skEdit").hidden = true; }
+});
+$("skDel").addEventListener("click", async () => {
+  if (skIdx < 0 || !confirm(`Delete ${SK.list[skIdx].name}?`)) return;
+  const l = SK.list.filter((_, i) => i !== skIdx);
+  if (await skSave(l)) $("skEdit").hidden = true;
+});
+$("skTry").addEventListener("click", async () => { const r = await api.sched_try(skFromForm()); $("skMsg").textContent = r.msg; $("skMsg").className = "msg grow " + (r.ok ? "ok" : "bad"); });
+// Record keys: the next key pressed (with Ctrl / Shift / Alt) fills the shortcut. Windows keeps Win+ keys to itself, so tick Win by hand.
+const NAMED = {Enter: 0xB0, Escape: 0xB1, Backspace: 0xB2, Tab: 0xB3, " ": 32, ArrowUp: 0xDA, ArrowDown: 0xD9, ArrowLeft: 0xD8, ArrowRight: 0xD7,
+  Home: 0xD2, End: 0xD5, PageUp: 0xD3, PageDown: 0xD6, Insert: 0xD1, Delete: 0xD4, PrintScreen: 0xCE};
+$("skRec").addEventListener("click", () => {
+  $("skRec").textContent = "Press the keys...";
+  const on = ev => {
+    if (["Control", "Shift", "Alt", "Meta"].includes(ev.key)) return;
+    ev.preventDefault(); document.removeEventListener("keydown", on, true);
+    let code = NAMED[ev.key];
+    const f = /^F(\d+)$/.exec(ev.key);
+    if (f) { const n = +f[1]; code = n <= 12 ? 0xC1 + n : 0xF0 + n - 13; }
+    if (code === undefined && ev.key.length === 1) code = ev.key.toLowerCase().charCodeAt(0);
+    if (ev.code && /^Key[A-Z]$/.test(ev.code)) code = ev.code.slice(3).toLowerCase().charCodeAt(0);
+    if (ev.code && /^Digit\d$/.test(ev.code)) code = ev.code.charCodeAt(5);
+    $("skCtrl").checked = ev.ctrlKey; $("skShift").checked = ev.shiftKey; $("skAlt").checked = ev.altKey; if (ev.metaKey) $("skWin").checked = true;
+    if (KEYS.some(k => k[1] === code)) $("skKey").value = code;
+    $("skRec").textContent = "Record keys";
+  };
+  document.addEventListener("keydown", on, true);
+});
+
+// ---- Notifications ----
+async function loadNotify() {
+  const n = await api.notify_info();
+  $("nOn").checked = n.on; $("nDl").checked = n.downloads; $("nSwitch").checked = n.appswitch; $("nGame").checked = n.quiet_game; $("nNight").checked = n.quiet_night;
+  $("nFolder").textContent = `Watches ${n.folder}; partial files (.crdownload, .part) are ignored`;
+  document.querySelectorAll("[data-cal]").forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.cal) === n.cal_min)));
+  $("nAccess").textContent = n.access === "denied" ? "Windows didn't allow notification access: Settings, Privacy, Notifications." :
+    n.apps.length ? "Apps that sent notifications lately. Tick the ones to show on the deck." : "No app has sent a notification since the app started. They appear here as they come.";
+  const box = $("nApps"); box.innerHTML = "";
+  n.apps.forEach(a => {
+    const cb = el("input", {type: "checkbox"}); cb.checked = a.on;
+    cb.addEventListener("change", () => api.notify_set_app(a.name, cb.checked));
+    box.append(el("label", {class: "check", style: "border-top:1px solid var(--line);padding:6px 0"}, cb, el("span", {class: "grow"}, a.name), el("span", {class: "small muted"}, a.seen)));
+  });
+}
+$("nOn").addEventListener("change", e => api.notify_set("notify_on", e.target.checked));
+$("nDl").addEventListener("change", e => api.notify_set("notify_downloads", e.target.checked));
+$("nSwitch").addEventListener("change", e => api.notify_set("notify_appswitch", e.target.checked));
+$("nGame").addEventListener("change", e => api.notify_set("notify_quiet_game", e.target.checked));
+$("nNight").addEventListener("change", e => api.notify_set("notify_quiet_night", e.target.checked));
+document.querySelectorAll("[data-cal]").forEach(b => b.addEventListener("click", () => api.notify_set("notify_cal_min", Number(b.dataset.cal)).then(loadNotify)));
 
 // ---- From anywhere ----
 const R_TAGS = {off: ["Off", ""], connecting: ["Connecting", "wait"], waiting: ["Relay up, deck not seen", "warn"],

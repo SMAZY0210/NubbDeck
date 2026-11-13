@@ -93,3 +93,40 @@ last message it accepted, or more than a minute off its clock. See `remote.py` a
 | `!rknobpress fn=mute\|middle\|zoomreset\|play` | deck to PC | Away from the PC: a knob press. |
 
 Album covers are sent over USB only.
+
+## Music buttons, notifications, mic
+
+| Line | Direction | Meaning |
+|---|---|---|
+| `!media play\|next\|prev` | deck to PC | The deck's music buttons (Sounds card, lock screen song line). The PC app acts on the session the deck shows. Without the PC app the deck sends media keys. |
+| `@note kind=app\|dl \| <app> \| <title> \| <body>` | PC to deck | A notification card for 6 s (another app's, or a finished download). Calendar reminders are the deck's own. |
+| `@notecount <n>` | PC to deck | Notifications held while a game is in front; the deck shows a bell with the count. |
+| `@nopt on=0\|1 cal=<min> night=0\|1` | PC to deck | Notifications on, calendar reminder minutes (0 off), quiet during night sleep. Kept in the deck's flash. |
+
+The stats line `@s` also carries `mic=0|1`: the PC's default microphone is muted (1). Without a microphone it's left out.
+
+## App switches and scheduled keys
+
+| Line | Direction | Meaning |
+|---|---|---|
+| `@front \| <app>` | PC to deck | The app in front changed (after 0.6 s there; the taskbar, Start and Alt+Tab are skipped). The deck shows "Switched to <app>" for 1.5 s. Not sent when the app's own key set went out (the deck shows "Keys switched"), with notifications off, or while a game is in front and quiet is on. |
+| `@sk <i> on=0\|1 h=<0-23> m=<0-59> days=<bits> cd=0\|1 kind=<k> mods=<m> code=<c> key=<-1\|0-13> \| <name> \| <text>` | PC to deck | One scheduled key (0-7). days: bit 0 Monday to bit 6 Sunday. cd: a 5 s countdown with Cancel first. key: one of the deck's keys, else kind/mods/code/text as a saved key. |
+| `@ske <n>` | PC to deck | The list is complete: the deck keeps these n in flash and runs them on its own clock. |
+| `@skget` | PC to deck | Asks for the list (once per connection). |
+| `!sk ...` / `!ske <n>` | deck to PC | The deck's list, the same fields; also sent when one is turned on or off on the deck. |
+| `@sktry ...` | PC to deck | "Try now": press it at once (the same fields as `@sk`). |
+| `!skrun <i> ran\|missed` | deck to PC | A scheduled key's time came; missed: nothing was connected to receive keys. |
+
+## Knob on recent apps
+
+A knob set to "Recent apps' volume" turns the app in front if it's playing sound, else the app
+playing in the background, else the app in front, else the one heard last. The press steps to the
+next of up to 3 recent apps (the pick holds for 20 s after the knob was last used), unless the
+press is set to Mute, Play / pause or Nothing. The deck reports turns and presses as for any PC knob.
+
+"Background app's volume" works the same way but never turns the app in front: it turns the app
+heard most recently behind it (why: "Playing behind Chrome"), and the press steps through those.
+
+| Line | Direction | Meaning |
+|---|---|---|
+| `@lvl <k> <pct> mute=0\|1 n=<apps> i=<which> \| <app> \| <why>` | PC to deck | As `@lvl`, plus how many recent apps (dots), which one this is, and why it was picked ("Playing in the background (Chrome is silent)"). `pct` -1: nothing to turn; `<app>` says why. |

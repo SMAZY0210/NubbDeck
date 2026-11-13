@@ -333,6 +333,8 @@ def stats_line(s):
     if hist:   # the graph's points: one per second since the last line, oldest first
         parts.append("hc=" + ",".join(f(h[0]) for h in hist))
         parts.append("hg=" + ",".join(f(h[1]) for h in hist))
+    if s.get("mic") is not None:   # the microphone is muted (1) or not (0); left out without one
+        parts.append(f"mic={1 if s['mic'] else 0}")
     game = s.get("game")
     if game:   # a game drawing (RivaTuner): its frame rate, frame time, 1% low, 1 min average, the screen's Hz
         parts += [f"fps={f(game['fps'])}", f"ft={f(game.get('ft'), 1)}", f"low={f(game.get('low'))}",
