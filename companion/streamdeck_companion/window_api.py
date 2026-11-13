@@ -5,7 +5,7 @@ import platform
 import sys
 import time
 
-from .audio import friendly
+from .audio import SKIP, friendly
 from .profiles import IGNORED
 from .sounds import DEFAULT_NAMES
 
@@ -251,7 +251,7 @@ class WindowApi:
         return {"knobs": [dict(a.settings.knob(k), label=a.knob_label(k)) for k in range(3)],
                 "recent": a.audio.recent_view() if a.audio.recent_wanted() else [],
                 "background": a.audio.recent_view("background") if a.audio.recent_wanted() else [],
-                "apps": [{"exe": e, "name": friendly(e)} for e in dict.fromkeys(a.audio.apps() + a.settings.data["recent_apps"])],
+                "apps": [{"exe": e, "name": friendly(e)} for e in dict.fromkeys(a.audio.apps() + a.settings.data["recent_apps"]) if e.lower() not in SKIP],
                 "windows": IS_WINDOWS}
 
     def set_knob(self, k, turn, press, app=None):

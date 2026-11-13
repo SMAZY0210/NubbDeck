@@ -86,7 +86,7 @@ class AudioControl:
             for s in AudioUtilities.GetAllSessions():
                 if s.Process:
                     n = s.Process.name()
-                    if n not in result and n.lower() not in ("python.exe", "pythonw.exe"):
+                    if n not in result and n.lower() not in SKIP:   # not Windows' own sounds (explorer) or this app
                         result.append(n)
             done.set()
         if self.ok:
