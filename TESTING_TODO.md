@@ -18,7 +18,7 @@ note anything odd next to the item.
 
 ## Deck keys page (PC app)
 
-- [ ] A key set to Play a sound plays it (and the Sounds page shows it playing); also on a Keys per app key and from the phone page
+- [x] A key set to Play a sound plays it (and the Sounds page shows it playing); also on a Keys per app key and from the phone page
 - [x] Drag Copy onto Undo: the two keys swap action, label and icon on the deck
 - [x] A text key with 
 abcd
