@@ -92,7 +92,9 @@ def _type_text(text):
         if ch in "\n\t":
             _type_unicode(run)
             run = ""
+            time.sleep(0.15)   # the app catches up with the text so far (as on the deck)
             _tap(0x0D if ch == "\n" else 0x09)   # Enter / Tab as real key presses
+            time.sleep(0.06)
         else:
             run += ch
     _type_unicode(run)

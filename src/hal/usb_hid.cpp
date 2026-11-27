@@ -222,6 +222,8 @@ bool hidConnected() { return hidReady() || bleConnected() || viaRemote(); }
 
 // Typed text: a backslash then n types Enter, then t Tab, and two backslashes type one
 // (the text boxes are one line, so Enter can't be typed into them)
+static const uint32_t TEXT_PAUSE_BEFORE_MS = 150, TEXT_PAUSE_AFTER_MS = 60;
+
 static void expandText(const char *in, char *out, size_t n) {
     size_t o = 0;
     for (const char *p = in; *p && o + 1 < n; p++) {
@@ -255,10 +257,30 @@ static void runCfg(const KeyCfg &k, int key) {
             tapMedia(k.code);
             break;
         case KK_TEXT: {
-            char t[sizeof(k.text)];
+            // Enter and Tab go on their own, with a pause before (the app catches up with the
+            // text typed so far) and a short one after (a form or a chat box has moved on)
+            char t[sizeof(k.text)], run[sizeof(k.text)];
             expandText(k.text, t, sizeof(t));
-            keyboard.print(t);
-            if (viaBle()) bleText(t);
+            size_t r = 0;
+            for (const char *p = t;; p++) {
+                bool brk = *p == '\n' || *p == '\t';
+                if (brk || !*p) {
+                    run[r] = 0;
+                    if (r) {
+                        keyboard.print(run);
+                        if (viaBle()) bleText(run);
+                    }
+                    r = 0;
+                    if (!*p) break;
+                    delay(TEXT_PAUSE_BEFORE_MS);
+                    char one[2] = {*p, 0};
+                    keyboard.print(one);
+                    if (viaBle()) bleText(one);
+                    delay(TEXT_PAUSE_AFTER_MS);
+                } else {
+                    run[r++] = *p;
+                }
+            }
             break;
         }
         default:
