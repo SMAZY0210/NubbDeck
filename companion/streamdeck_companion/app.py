@@ -25,7 +25,8 @@ from .remote import LinkSwitch, RemoteLink, new_identity, protect
 from . import remote_input
 from .notify import NotificationCenter
 
-APP_NAME = "StreamdeckV2"
+APP_NAME = "StreamdeckV2"     # the settings folder, startup entry and task names: kept, or settings would be lost
+DISPLAY_NAME = "Streamdeck"   # what people see: the window, the tray
 log = logging.getLogger("app")
 
 
@@ -569,7 +570,7 @@ def build_tray(app, open_window, quit_all):
             yield pystray.MenuItem(f"Always {prof['name']}", setm(prof["name"]), checked=mode(prof["name"]), radio=True)
 
     knobs_menu = pystray.Menu(*[pystray.MenuItem(lambda item, k=k: f"Knob {k + 1}: {app.knob_label(k)}", knob_menu(k)) for k in range(3)])
-    icon = pystray.Icon(APP_NAME, make_icon_image(False), APP_NAME, menu=pystray.Menu(
+    icon = pystray.Icon(APP_NAME, make_icon_image(False), DISPLAY_NAME, menu=pystray.Menu(
         pystray.MenuItem(status_item, None, enabled=False),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Open settings", lambda icon, item: open_window(), default=True),
@@ -589,7 +590,7 @@ def build_tray(app, open_window, quit_all):
             if c != shown:
                 shown = c
                 icon.icon = make_icon_image(c)
-                icon.title = f"{APP_NAME}: {app.status_text()}"
+                icon.title = f"{DISPLAY_NAME}: {app.status_text()}"
             time.sleep(1.0)
 
     def ready(icon):
@@ -608,7 +609,7 @@ def run_with_window(app, show_at_start=False):
 
     api = WindowApi(app)
     page = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui", "index.html")
-    window = webview.create_window(APP_NAME, page, js_api=api, width=1000, height=680, min_size=(820, 560),
+    window = webview.create_window(DISPLAY_NAME, page, js_api=api, width=1000, height=680, min_size=(820, 560),
                                    hidden=not show_at_start, background_color="#0E1116")
     api.attach(window)
     quitting = {"now": False}

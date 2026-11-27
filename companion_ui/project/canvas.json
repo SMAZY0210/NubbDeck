@@ -135,6 +135,13 @@
    "w": 960,
    "h": 640,
    "title": "Deck keys: change the deck's own 14 keys from the PC"
+  },
+  "About.dc.html": {
+   "x": 5200,
+   "y": 5400,
+   "w": 960,
+   "h": 700,
+   "title": "About: the app, this copy, and who made it (new menu order)"
   }
  },
  "order": [
@@ -155,7 +162,8 @@
   "NotifySettings.dc.html",
   "ScheduledKeys.dc.html",
   "KnobsRecent.dc.html",
-  "DeckKeys.dc.html"
+  "DeckKeys.dc.html",
+  "About.dc.html"
  ],
  "notes": {
   "window": {

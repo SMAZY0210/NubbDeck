@@ -441,6 +441,34 @@ class WindowApi:
             self._app.settings.set(key, value)
         return self.options()
 
+    # ---- About ----
+    ABOUT_LINKS = {
+        "site": "https://smazy0210.tech/",
+        "github": "https://github.com/SMAZY0210/",
+        "linkedin": "https://www.linkedin.com/in/smazy0210/",
+        "facebook": "https://www.facebook.com/smazy0210/",
+        "email": "mailto:abrarjawadalap@gmail.com",
+    }
+
+    def about_info(self):
+        from . import __version__
+        from .app import data_dir
+        a = self._app
+        return {"version": __version__, "fw": a.link.info.get("fw"), "connected": a.link.connected, "folder": data_dir()}
+
+    def open_about_link(self, name):
+        url = self.ABOUT_LINKS.get(name)   # only these, never a URL from the page
+        if not url:
+            return False
+        import webbrowser
+        webbrowser.open(url)
+        return True
+
+    def open_data_folder(self):
+        from .app import data_dir, open_folder
+        open_folder(data_dir())
+        return True
+
     def open_log(self):
         from .app import data_dir, open_folder
         path = os.path.join(data_dir(), "companion.log")

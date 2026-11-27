@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>StreamdeckV2</title>
+<title>Streamdeck</title>
 <style>
 :root{--bg:#0E1116;--side:#11151B;--surface:#1A1F27;--line:#2A313B;--ink:#E8EAEE;--soft:#C5CCD6;--muted:#9AA4B1;--accent:#2E9BE8;--accent-bg:#1F3A52;--ok:#3CCB7F;--warn:#F2B544;--bad:#E5575B;--cover:#3A3550}
 html[data-theme=light]{--bg:#F5F7FA;--side:#ECEFF3;--surface:#FFFFFF;--line:#D5DBE3;--ink:#161A20;--soft:#39424E;--muted:#5D6874;--accent:#1673C1;--accent-bg:#D8E8F6;--ok:#1E8E55;--warn:#A86A00;--bad:#C2363B;--cover:#D9D3EA}
@@ -81,17 +81,18 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 </head>
 <body>
 <nav aria-label="Sections">
-  <div class="brand"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.75" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h2M11 9h2M15 9h2M7 13h2M11 13h2M15 13h2"/></svg>StreamdeckV2</div>
+  <div class="brand"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.75" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h2M11 9h2M15 9h2M7 13h2M11 13h2M15 13h2"/></svg>Streamdeck</div>
   <button data-page="deck" aria-current="page">Deck</button>
   <button data-page="stats">Stats</button>
+  <button data-page="deckkeys">Deck keys</button>
+  <button data-page="knobs">Knobs</button>
+  <button data-page="keys">Keys per app</button>
   <button data-page="sounds">Sounds</button>
   <button data-page="music">Now playing</button>
-  <button data-page="deckkeys">Deck keys</button>
-  <button data-page="keys">Keys per app</button>
-  <button data-page="knobs">Knobs</button>
   <button data-page="sched">Scheduled keys</button>
   <button data-page="notify">Notifications</button>
   <button data-page="options">Options</button>
+  <button data-page="about">About</button>
   <div class="status"><span class="dot" id="navDot"></span><span id="navStatus">Looking for the deck...</span></div>
 </nav>
 <main>
@@ -354,7 +355,30 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
     <div class="card"><h2>Look</h2>
       <div class="row" role="radiogroup" aria-label="Window colours"><button class="chip" data-theme="dark">Dark</button><button class="chip" data-theme="light">Light</button><button class="chip" data-theme="system">Follow the system</button></div>
     </div>
-    <div class="card" style="flex-direction:row;align-items:center"><div class="grow"><h2>About</h2><span class="small muted">StreamdeckV2 Companion. Settings are kept on this computer; nothing is sent online unless you turn on "Use the deck from anywhere".</span></div><button class="btn" id="openLog">Open the log</button></div>
+  </section>
+
+  <section id="page-about" hidden>
+    <h1>About</h1>
+    <div class="card" style="flex-direction:row;align-items:center;gap:16px">
+      <div style="width:64px;height:64px;border-radius:14px;background:var(--accent-bg);display:flex;align-items:center;justify-content:center;flex:none">
+        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h2M11 9h2M15 9h2M7 13h2M11 13h2M15 13h2"/></svg></div>
+      <div class="grow" style="display:flex;flex-direction:column;gap:4px"><h2 style="font-size:20px">Streamdeck</h2>
+        <span class="small muted">A deck with 14 keys, 4 knobs and a touch screen, and this PC app that gives it your PC's stats, sounds, music, notifications and keys.</span></div>
+    </div>
+    <div class="card"><h2>This copy</h2>
+      <table><tr><th>PC app</th><td id="abVersion">-</td></tr><tr><th>Deck firmware</th><td id="abFw">-</td></tr>
+        <tr><th>Settings and log</th><td id="abFolder">-</td></tr>
+        <tr><th>Privacy</th><td>Settings stay on this computer; nothing goes online unless "Use the deck from anywhere" is on</td></tr></table>
+      <div class="row"><button class="btn" id="openLog">Open the log</button><button class="btn" id="openData">Open the settings folder</button></div>
+    </div>
+    <div class="card"><h2>Made by</h2>
+      <div class="row" style="gap:14px"><div style="width:52px;height:52px;border-radius:26px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:18px;flex:none" aria-hidden="true">AZ</div>
+        <div style="display:flex;flex-direction:column;gap:2px"><b style="font-size:16px">S.M Abrar Zawad Yoboraj</b>
+          <span class="small muted">Information and Communication Engineering, Bangladesh University of Professionals</span></div></div>
+      <span class="small">Works on AI, robotics and data science: machine learning, intelligent systems and autonomous robots, and full-stack apps to go with them.</span>
+      <div class="row"><button class="btn small" data-link="site">smazy0210.tech</button><button class="btn small" data-link="github">GitHub</button><button class="btn small" data-link="linkedin">LinkedIn</button>
+        <button class="btn small" data-link="facebook">Facebook</button><button class="btn small" data-link="email">Email</button></div>
+    </div>
   </section>
 </main>
 
@@ -371,7 +395,7 @@ function show(p) {
   page = p;
   document.querySelectorAll("nav button[data-page]").forEach(b => b.dataset.page === p ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   document.querySelectorAll("main > section").forEach(s => s.hidden = s.id !== "page-" + p);
-  ({stats: loadStats, sounds: loadSounds, music: loadMusic, deckkeys: () => { dkWait = 0; loadDeckKeys().then(dkEditShow); }, keys: loadKeys, knobs: loadKnobs, sched: () => loadSched(), notify: loadNotify, options: loadOptions})[p]?.();
+  ({stats: loadStats, sounds: loadSounds, music: loadMusic, deckkeys: () => { dkWait = 0; loadDeckKeys().then(dkEditShow); }, keys: loadKeys, knobs: loadKnobs, sched: () => loadSched(), notify: loadNotify, options: loadOptions, about: loadAbout})[p]?.();
 }
 
 // ---- Deck, refreshed every second ----
@@ -914,6 +938,16 @@ $("rNewKey").addEventListener("click", async () => {
   const t = await api.remote_new_key(); $("rSendMsg").textContent = t.msg; $("rSendMsg").className = "msg " + (t.ok ? "ok" : "bad"); loadRemote();
 });
 $("rOff").addEventListener("click", () => api.remote_off().then(loadRemote));
+
+// ---- About ----
+async function loadAbout() {
+  const a = await api.about_info();
+  $("abVersion").textContent = a.version;
+  $("abFw").textContent = a.fw ? a.fw + (a.connected ? "" : " (last seen)") : "The deck isn't connected";
+  $("abFolder").textContent = a.folder;
+}
+$("openData").addEventListener("click", () => api.open_data_folder());
+document.querySelectorAll("[data-link]").forEach(b => b.addEventListener("click", () => api.open_about_link(b.dataset.link)));
 
 // ---- start ----
 function ready() {
