@@ -891,6 +891,55 @@
    "w": 480,
    "h": 320,
    "title": "The new icons, at full size"
+  },
+  "AboutDeck.dc.html": {
+   "x": 1120,
+   "y": 16740,
+   "w": 480,
+   "h": 320,
+   "title": "Settings, About: the deck, the PC app, who made it (QR: the website)"
+  },
+  "NotifyHub.dc.html": {
+   "x": 1680,
+   "y": 16740,
+   "w": 480,
+   "h": 320,
+   "title": "Notifications: the latest ones, kept on the deck (tap: read it)"
+  },
+  "NotifyHubOpen.dc.html": {
+   "x": 0,
+   "y": 17180,
+   "w": 480,
+   "h": 320,
+   "title": "Notifications: one opened (Knob 4 turns to the next)"
+  },
+  "HomeUnread.dc.html": {
+   "x": 560,
+   "y": 17180,
+   "w": 480,
+   "h": 320,
+   "title": "Home: a bell with the unread count (tap: the list)"
+  },
+  "HomeNotesCal.dc.html": {
+   "x": 1120,
+   "y": 17180,
+   "w": 480,
+   "h": 320,
+   "title": "Home: Notifications (tap: the list) and Calendar, in place of the usage cards"
+  },
+  "HomeNotesCalSoon.dc.html": {
+   "x": 1680,
+   "y": 17180,
+   "w": 480,
+   "h": 320,
+   "title": "Home: an event starting soon"
+  },
+  "HomeNotesCalEmpty.dc.html": {
+   "x": 0,
+   "y": 17620,
+   "w": 480,
+   "h": 320,
+   "title": "Home: nothing new, no calendar linked"
   }
  },
  "order": [
@@ -1019,7 +1068,14 @@
   "KnobRecentNext.dc.html",
   "KnobBackground.dc.html",
   "KeyIcons.dc.html",
-  "KeyIconSheet.dc.html"
+  "KeyIconSheet.dc.html",
+  "AboutDeck.dc.html",
+  "NotifyHub.dc.html",
+  "NotifyHubOpen.dc.html",
+  "HomeUnread.dc.html",
+  "HomeNotesCal.dc.html",
+  "HomeNotesCalSoon.dc.html",
+  "HomeNotesCalEmpty.dc.html"
  ],
  "notes": {
   "pages": {

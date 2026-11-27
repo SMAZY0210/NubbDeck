@@ -1184,6 +1184,122 @@ def icon_sheet():
     return (f'<div style="position: absolute; inset: 8px; display: flex; flex-direction: column; gap: 6px">{t("New key icons", 20)}{cells}</div>')
 icon_sheet_board = icon_sheet()
 
+def qr_box(size):
+    import random
+    rnd = random.Random(7)
+    n = 21
+    cells = ""
+    for y in range(n):
+        for x in range(n):
+            finder = any(x0 <= x < x0 + 7 and y0 <= y < y0 + 7 for x0, y0 in ((0, 0), (n - 7, 0), (0, n - 7)))
+            on = (finder and (x in (0, 6, n - 7, n - 1) or y in (0, 6, n - 7, n - 1) or (2 <= x % (n - 7 if x >= n - 7 else 1) <= 4))) if finder else rnd.random() < 0.45
+            if finder:
+                fx, fy = (x if x < 7 else x - (n - 7)), (y if y < 7 else y - (n - 7))
+                on = fx in (0, 6) or fy in (0, 6) or (2 <= fx <= 4 and 2 <= fy <= 4)
+            if on:
+                cells += f'<rect x="{x}" y="{y}" width="1" height="1"/>'
+    return f'<svg width="{size}" height="{size}" viewBox="-1 -1 23 23" style="background: #fff; border-radius: 4px; display: block"><g fill="#000">{cells}</g></svg>'
+
+def about_deck():
+    rows = [("Firmware", "2026-11-27.1620"), ("PC app", "2026.11.27, connected"), ("Running for", "3 h 12 min")]
+    r = "".join(f'<div style="display: flex; justify-content: space-between">{t(a, 14, MUTED)}{t(b, 14)}</div>' for a, b in rows)
+    return (status("About", 4)
+            + card(8, 36, 464, 276, f'<div style="height: 100%; box-sizing: border-box; padding: 14px 16px; display: flex; gap: 16px">'
+                   f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px">'
+                   f'<div style="display: flex; align-items: center; gap: 10px">{icon("pages", 32, ACC)}{t("Streamdeck", 28)}</div>'
+                   f'{t("14 keys, 4 knobs and a touch screen", 14, MUTED)}'
+                   f'<div style="height: 1px; background: {LINE}; margin: 4px 0"></div>{r}'
+                   f'<div style="height: 1px; background: {LINE}; margin: 4px 0"></div>'
+                   f'{t("Made by", 14, MUTED)}{t("S.M Abrar Zawad Yoboraj", 20)}{t("ICE, Bangladesh University of Professionals", 14, MUTED)}'
+                   f'<div style="flex: 1"></div>{t("Hold Knob 4 to go back", 14, MUTED)}</div>'
+                   f'<div style="width: 132px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 18px">{qr_box(120)}{t("smazy0210.tech", 14)}{t("Scan to open", 14, MUTED)}</div></div>'))
+
+about_deck_board = about_deck()
+
+NOTES = [("D", "#5865F2", "Discord", "Rafi in #general", "are we still on for tonight?", "2 min", True),
+         ("dl", OK, "Download finished", "ubuntu-24.04.iso", "6.1 GB, in Downloads", "14 min", True),
+         ("cal", WARN, "Calendar, in 10 min", "Team stand-up", "3:00 - 3:15 PM", "1 h", False),
+         ("W", "#25D366", "WhatsApp", "Mum", "Call me when you're free", "2 h", False),
+         ("ok", OK, "Scheduled key, 8:55 AM", "Open Teams", "Pressed Ctrl + Alt + T on the PC", "6 h", False)]
+
+def note_badge(k, tone, size=36):
+    if len(k) == 1:
+        inner = t(k, 20, BG)
+        bg = tone
+    else:
+        inner = icon({"dl": "download", "cal": "calendar", "ok": "check"}[k], 20, tone, 2)
+        bg = BG
+    return (f'<div style="width: {size}px; height: {size}px; border-radius: 10px; flex: none; display: flex; align-items: center; justify-content: center; background: {bg}; '
+            f'{"border: 1px solid " + LINE if len(k) > 1 else ""}">{inner}</div>')
+
+def hub_list(hl=None):
+    rows = ""
+    for i, (k, tone, app, title, body, when, unread) in enumerate(NOTES[:5]):
+        rows += (f'<div style="height: 50px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 8px; border-radius: 8px; background: {SURF}; '
+                 f'{"border: 3px solid " + ACC if hl == i else ""}">{note_badge(k, tone)}'
+                 f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column">'
+                 f'<div style="display: flex; justify-content: space-between">{t(app, 14, tone if unread else MUTED)}{t(when, 14, MUTED)}</div>'
+                 f'<span style="font-size: 20px; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{title}</span></div>'
+                 f'<span style="width: 8px; height: 8px; border-radius: 4px; flex: none; background: {ACC if unread else "transparent"}; display: block"></span></div>')
+    return (status("Notifications", 4)
+            + f'<div style="position: absolute; left: 8px; top: 36px; width: 464px; display: flex; flex-direction: column; gap: 4px">{rows}</div>'
+            + f'<div style="position: absolute; left: 8px; top: 296px; width: 464px; display: flex; justify-content: space-between">{t("2 new · 18 kept · tap one to read it", 14, MUTED)}{t("Clear all", 14, ACC)}</div>')
+
+hub_list_board = hub_list(0)
+
+def hub_detail():
+    k, tone, app, title, body, when, _ = NOTES[0]
+    return (status("Notifications", 4)
+            + card(8, 36, 464, 276, f'<div style="height: 100%; box-sizing: border-box; padding: 16px; display: flex; flex-direction: column; gap: 10px">'
+                   f'<div style="display: flex; align-items: center; gap: 12px">{note_badge(k, tone, 44)}<div style="display: flex; flex-direction: column">{t(app, 14, tone)}{t("Today, 2:30 PM", 14, MUTED)}</div></div>'
+                   f'{t(title, 28)}<span style="font-size: 20px; line-height: 26px; color: {INK}; white-space: normal">{body}</span>'
+                   f'<div style="flex: 1"></div><div style="display: flex; justify-content: space-between">{t("Turn Knob 4 for the next one", 14, MUTED)}{t("Hold Knob 4: back to the list", 14, MUTED)}</div></div>',
+                   f"border: 2px solid {tone}"))
+
+hub_detail_board = hub_detail()
+
+def bell_pill(n):
+    return (f'<div style="display: flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px 0 6px; border-radius: 11px; background: {ACC}">'
+            f'{icon("bell", 14, BG, 2)}{t(str(n), 14, BG)}</div>')
+
+home_unread = (status("Home", 0, clock=False).replace('<div style="flex: 1"></div>', '<div style="flex: 1"></div>' + bell_pill(2), 1)
+               + bigclock() + bigstat(8, "CPU", "38%", OK, 38, "62°C") + bigstat(165, "GPU", "72%", WARN, 72, "81°C") + bigstat(323, "RAM", "58%", OK, 58, "18.6 GB"))
+
+# ---- Home: Notifications and Calendar instead of the usage cards (those stay on Monitor) ----
+def home_notes_card(notes, unread):
+    head = (f'<div style="display: flex; justify-content: space-between; align-items: center"><div style="display: flex; align-items: center; gap: 6px">{icon("bell", 18, ACC if unread else MUTED)}{t("Notifications", 14, MUTED)}</div>'
+            + (f'<span style="font-size: 14px; line-height: 17px; padding: 0 7px; border-radius: 9px; background: {ACC}; color: {BG}">{unread} new</span>' if unread else "") + '</div>')
+    if not notes:
+        body = f'<div style="flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 2px">{t("Nothing new", 20)}{t("Notifications from the PC show here", 14, MUTED, "white-space: normal")}</div>'
+    else:
+        body = ""
+        for k, tone, app, title, when, new in notes:
+            body += (f'<div style="display: flex; align-items: center; gap: 8px; height: 40px">{note_badge(k, tone, 30)}<div style="flex: 1; min-width: 0; display: flex; flex-direction: column">'
+                     f'<div style="display: flex; justify-content: space-between">{t(app, 14, tone if new else MUTED)}{t(when, 14, MUTED)}</div>'
+                     f'<span style="font-size: 14px; line-height: 17px; color: {INK}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{title}</span></div></div>')
+    return card(8, 184, 228, 128, f'<div style="height: 100%; box-sizing: border-box; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px">{head}{body}</div>')
+
+def home_cal_card(title=None, when="", left="", then="", soon=False, linked=True):
+    c = WARN if soon else ACC
+    head = (f'<div style="display: flex; justify-content: space-between; align-items: center"><div style="display: flex; align-items: center; gap: 6px">{icon("calendar", 18, c if title else MUTED)}{t("Calendar", 14, MUTED)}</div>'
+            f'{t(left, 14, c) if left else ""}</div>')
+    if not linked:
+        body = f'<div style="flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 2px">{t("No calendar", 20)}{t("Link one from your phone: Settings, Calendar", 14, MUTED, "white-space: normal")}</div>'
+    elif not title:
+        body = f'<div style="flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 2px">{t("Nothing more today", 20)}{t("Tomorrow: Standup, 10:00 AM", 14, MUTED, "white-space: normal")}</div>'
+    else:
+        body = (f'<span style="font-size: 20px; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 4px">{title}</span>{t(when, 14, MUTED)}'
+                f'<div style="flex: 1"></div>{t(then, 14, MUTED)}{bar(85 if soon else 40, c, 4)}')
+    return card(244, 184, 228, 128, f'<div style="height: 100%; box-sizing: border-box; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px">{head}{body}</div>',
+                f"border: 2px solid {c}" if soon else "")
+
+HOME_NOTES = [("D", "#5865F2", "Discord", "Rafi: are we still on for tonight?", "2 min", True),
+              ("dl", OK, "Download finished", "ubuntu-24.04.iso", "14 min", True)]
+home2 = status("Home", 0, clock=False) + bigclock() + home_notes_card(HOME_NOTES, 2) + home_cal_card("Design review", "3:00 - 3:30 PM", "in 28 min", "Then: Standup, 4:00 PM")
+home2_soon = (status("Home", 0, clock=False) + bigclock() + home_notes_card(HOME_NOTES[1:], 0)
+              + home_cal_card("Design review", "3:00 - 3:30 PM", "in 4 min", "Then: Standup, 4:00 PM", soon=True))
+home2_empty = status("Home", 0, clock=False) + bigclock() + home_notes_card([], 0) + home_cal_card(linked=False)
+
 files_more = {
  "MusicControls.dc.html": ("Sounds: Previous, Play/Pause, Next (tap, or Knob 4)", sounds_controls),
  "LockMusicControls.dc.html": ("Lock screen: the song line gets the same three buttons", lock_music_ctrl),
@@ -1203,6 +1319,13 @@ files_more = {
  "KnobBackground.dc.html": ("Knob 3 on the background app: whatever plays behind the app in front", knob_background),
  "KeyIcons.dc.html": ("Your keys with the new icons (Unlock, SpeedDown, SpeedUP, Lock) and an uploaded one (pass)", key_icons_board),
  "KeyIconSheet.dc.html": ("The new icons, at full size", icon_sheet_board),
+ "AboutDeck.dc.html": ("Settings, About: the deck, the PC app, who made it (QR: the website)", about_deck_board),
+ "NotifyHub.dc.html": ("Notifications: the latest ones, kept on the deck (tap: read it)", hub_list_board),
+ "NotifyHubOpen.dc.html": ("Notifications: one opened (Knob 4 turns to the next)", hub_detail_board),
+ "HomeUnread.dc.html": ("Home: a bell with the unread count (tap: the list)", home_unread),
+ "HomeNotesCal.dc.html": ("Home: Notifications (tap: the list) and Calendar, in place of the usage cards", home2),
+ "HomeNotesCalSoon.dc.html": ("Home: an event starting soon", home2_soon),
+ "HomeNotesCalEmpty.dc.html": ("Home: nothing new, no calendar linked", home2_empty),
 }
 files = {
  "Main.dc.html": ("Device layout", 1046, 693, device),

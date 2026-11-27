@@ -21,6 +21,7 @@
 #include "../hal/mem_marks.h"
 #include "../net/remote.h"
 #include <mbedtls/base64.h>
+#include <LittleFS.h>
 #include "../net/regions.h"
 #include "../net/weather.h"
 #include "../net/wifi_setup.h"
@@ -44,7 +45,8 @@ static const uint32_t SUN_COLOR = 0xF2B544, WATER_COLOR = 0x2E9BE8;
 // ---- State ----
 
 enum Page { PAGE_HOME, PAGE_MONITOR, PAGE_SOUNDS, PAGE_TIMER, PAGE_SETTINGS, PAGE_COUNT };
-enum Mode { MODE_NONE, MODE_HIGHLIGHT, MODE_FOCUS, MODE_LIST, MODE_WIFI, MODE_KEYS, MODE_PAIR, MODE_FORECAST, MODE_REMOTE };
+enum Mode { MODE_NONE, MODE_HIGHLIGHT, MODE_FOCUS, MODE_LIST, MODE_WIFI, MODE_KEYS, MODE_PAIR, MODE_FORECAST, MODE_REMOTE,
+            MODE_NOTES, MODE_NOTE, MODE_ABOUT };   // the notification hub (list, one opened) and Settings, About
 enum ListKind { LIST_THEME, LIST_CLOCK, LIST_COUNTRY, LIST_CITY, LIST_UNIT, LIST_FOCUS, LIST_BREAK, LIST_ROBOT, LIST_BLE, LIST_SLEEP,
                 LIST_TIMER, LIST_COUNTDOWN, LIST_WORLD, LIST_WORLD_COUNT, LIST_LOCKCLK, LIST_LOCKLAYOUT, LIST_SCHED };
 
@@ -314,6 +316,27 @@ static int heldNotes = 0;            // notifications the PC app holds while a g
 static bool notifyOn = true, notifyNight = false;   // from the PC app ('@nopt'), kept in flash
 static int calRemindMin = 10;        // calendar reminders this many minutes before (0: off)
 
+// The notification hub: the latest notifications, newest first, kept in flash (/notes.bin) so
+// they're still there after a restart. Home shows the newest two; the hub lists them all.
+struct NoteItem {
+    char kind[4];      // "app", "dl", "cal", "ok", "warn"
+    char app[32];
+    char title[64];
+    char body[96];
+    uint32_t at;       // when it came (seconds since 1970; 0 if the clock wasn't set)
+    uint8_t unread;
+};
+static const int NOTES_MAX = 20;
+static NoteItem *notes = nullptr;    // in PSRAM
+static int noteCount = 0, noteSel = 0;
+static char pcVersion[16] = "";      // the PC app's version ('@pcinfo')
+static int notesUnread();
+static void notesSave();
+static void noteAgo(char *b, size_t n, uint32_t at);
+static uint32_t noteTone(const char *kind);
+static lv_obj_t *noteBadge(lv_obj_t *parent, int x, int y, int size, const char *kind, const char *app);
+static const char *buildId();
+
 // Scheduled keys: the deck presses them at set times on its own clock. The PC app edits the list
 // ('@sk' lines, then '@ske'); the deck keeps it in flash and runs it with the PC app closed.
 struct SchedKey {
@@ -480,6 +503,9 @@ enum TouchKind : uint8_t {
     TT_FORECAST,   // Home's weather: open the forecast
     TT_MEDIA,      // music button idx: 0 previous, 1 play/pause, 2 next (also on the lock screen)
     TT_SONG,       // Home's song line: open Sounds
+    TT_NOTES,      // open the notification hub (Home's card, the bell in the status bar)
+    TT_NOTE,       // open notification idx in the hub
+    TT_NOTES_CLEAR,
 };
 struct TouchTarget { lv_obj_t *obj; int16_t x, y, w, h; TouchKind kind; int16_t idx; };
 static const int TOUCH_TARGETS_MAX = 40;
@@ -727,7 +753,8 @@ static void statusBar(const char *title, bool showClock, const char *sub = nullp
     const ThemeColors &th = theme();
     // Lists and the other screens a Knob 4 hold leaves get a Back button for touch, before the title
     int tx = 8;
-    if (touchActive() && !locked && (mode == MODE_LIST || mode == MODE_WIFI || mode == MODE_KEYS || mode == MODE_PAIR || mode == MODE_FOCUS || mode == MODE_REMOTE)) {
+    if (touchActive() && !locked && (mode == MODE_LIST || mode == MODE_WIFI || mode == MODE_KEYS || mode == MODE_PAIR || mode == MODE_FOCUS || mode == MODE_REMOTE ||
+                                     mode == MODE_NOTES || mode == MODE_NOTE || mode == MODE_ABOUT)) {
         lv_obj_t *b = box(scr, 8, 3, 38, 28, th.bg, 14);
         lv_obj_set_style_border_color(b, col(th.line), 0);
         lv_obj_set_style_border_width(b, 1, 0);
@@ -776,10 +803,12 @@ static void statusBar(const char *title, bool showClock, const char *sub = nullp
         wStatusPc = text(scr, F14, pcConnected() ? th.ink : th.muted, LV_ALIGN_TOP_RIGHT, -130, 9, "PC");
     }
     if (pcConnected() && micKnown && micMuted) wStatusMic = statusPill("Mic off", th.high, 0x4A1F22);
-    if (pcConnected() && heldNotes > 0) {
-        char nb[16];
-        snprintf(nb, sizeof(nb), LV_SYMBOL_BELL " %d", heldNotes);
+    int unread = notesUnread();
+    if ((pcConnected() && heldNotes > 0) || (unread > 0 && mode != MODE_NOTES && mode != MODE_NOTE)) {
+        char nb[16];   // held during a game (they come after it), else the hub's unread ones
+        snprintf(nb, sizeof(nb), LV_SYMBOL_BELL " %d", pcConnected() && heldNotes > 0 ? heldNotes : unread);
         wStatusNotes = statusPill(nb, th.accent, 0x1F3A52);
+        tapTarget(wStatusNotes, TT_NOTES);
     }
     if (keysProfile[0]) {   // keys for the app in front: its name, by the PC mark
         char kb[40];
@@ -953,6 +982,121 @@ static void calCard() {
     bar(k, 14, 108, 436, 4, constrain(pct, 0, 100), col(c));
 }
 
+// Home's left card: the newest two notifications (a tap opens the hub)
+static void homeNotesCard() {
+    const ThemeColors &th = theme();
+    lv_obj_t *k = card(scr, 8, 184, 228, 128);
+    int unread = notesUnread();
+    text(k, F14, unread ? th.accent : th.muted, LV_ALIGN_TOP_LEFT, 10, 8, LV_SYMBOL_BELL);
+    text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 30, 8, "Notifications");
+    if (unread) {
+        char nb[12];
+        snprintf(nb, sizeof(nb), "%d new", unread);
+        lv_obj_t *p = box(k, 0, 6, 10, 18, th.accent, 9);
+        lv_obj_t *l = text(p, F14, th.bg, LV_ALIGN_CENTER, 0, 0, nb);
+        lv_obj_update_layout(l);
+        lv_obj_set_width(p, lv_obj_get_width(l) + 14);
+        lv_obj_align(p, LV_ALIGN_TOP_RIGHT, -8, 6);
+    }
+    if (!noteCount) {
+        text(k, F20, th.ink, LV_ALIGN_TOP_LEFT, 10, 44, "Nothing new");
+        lv_obj_t *m = text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 72, "Notifications from the PC show here");
+        lv_label_set_long_mode(m, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(m, 200);
+    }
+    for (int i = 0; i < noteCount && i < 2; i++) {
+        const NoteItem &n = notes[i];
+        int y = 32 + i * 46;
+        noteBadge(k, 8, y + 4, 30, n.kind, n.app);
+        lv_obj_t *a = text(k, F14, n.unread ? noteTone(n.kind) : th.muted, LV_ALIGN_TOP_LEFT, 46, y, n.app);
+        oneLine(a);
+        lv_obj_set_width(a, 120);
+        char ago[12];
+        noteAgo(ago, sizeof(ago), n.at);
+        text(k, F14, th.muted, LV_ALIGN_TOP_RIGHT, -8, y, ago);
+        lv_obj_t *t = text(k, F14, th.ink, LV_ALIGN_TOP_LEFT, 46, y + 19, n.title[0] ? n.title : n.body);
+        oneLine(t);
+        lv_obj_set_width(t, 170);
+    }
+    tapTarget(k, TT_NOTES);
+}
+
+// Home's right card: the next event of the linked calendar (or how to link one)
+static void homeCalCard() {
+    const ThemeColors &th = theme();
+    lv_obj_t *k = card(scr, 244, 184, 228, 128);
+    if (!calLinked()) {
+        text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 8, LV_SYMBOL_BELL "  Calendar");
+        text(k, F20, th.ink, LV_ALIGN_TOP_LEFT, 10, 44, "No calendar");
+        lv_obj_t *m = text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 72, "Link one from your phone: Settings, Calendar");
+        lv_label_set_long_mode(m, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(m, 206);
+        return;
+    }
+    static CalData cd;
+    calGet(cd);
+    time_t now = time(nullptr);
+    char buf[80], when[40];
+    int next = -1;
+    for (int i = 0; i < cd.count; i++) {
+        if (cd.ev[i].end > now && dayOffset(cd.ev[i].start, now) <= 0) { next = i; break; }
+    }
+    bool ongoing = next >= 0 && cd.ev[next].start <= now;
+    long until = next >= 0 ? (long)(cd.ev[next].start - now) : 0;
+    bool soon = next >= 0 && !ongoing && until <= 10 * 60;
+    uint32_t c = soon ? th.warn : th.accent;
+    if (soon) {
+        lv_obj_set_style_border_color(k, col(th.warn), 0);
+        lv_obj_set_style_border_width(k, 2, 0);
+    }
+    text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 8, ongoing ? LV_SYMBOL_BELL "  Now" : LV_SYMBOL_BELL "  Calendar");
+    if (cd.fetchedAt == 0) {
+        text(k, F20, th.ink, LV_ALIGN_TOP_LEFT, 10, 44, cd.state == CAL_ERROR ? "Couldn't load" : wifiConnected() ? "Loading" : "Needs Wi-Fi");
+        lv_obj_t *m = text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 72, cd.state == CAL_ERROR ? "Check the link: Settings, Calendar" : "Your next event shows here");
+        lv_label_set_long_mode(m, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(m, 206);
+        return;
+    }
+    if (next < 0) {
+        text(k, F20, th.ink, LV_ALIGN_TOP_LEFT, 10, 44, "Nothing more today");
+        int t = -1;
+        for (int i = 0; i < cd.count; i++) if (dayOffset(cd.ev[i].start, now) == 1) { t = i; break; }
+        if (t >= 0) {
+            timeText(when, sizeof(when), cd.ev[t].start);
+            snprintf(buf, sizeof(buf), "Tomorrow: %s, %s", cd.ev[t].title, when);
+        } else {
+            snprintf(buf, sizeof(buf), "Nothing tomorrow either");
+        }
+        lv_obj_t *m = text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 72, buf);
+        lv_label_set_long_mode(m, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(m, 206);
+        return;
+    }
+    const CalEvent &e = cd.ev[next];
+    char left[24];
+    inText(left, sizeof(left), ongoing ? (long)(e.end - now) : until);
+    snprintf(buf, sizeof(buf), ongoing ? "ends in %s" : "in %s", left);
+    text(k, F14, c, LV_ALIGN_TOP_RIGHT, -10, 8, buf);
+    lv_obj_t *ti = text(k, F20, th.ink, LV_ALIGN_TOP_LEFT, 10, 34, e.title);
+    oneLine(ti);
+    lv_obj_set_width(ti, 206);
+    rangeText(when, sizeof(when), e.start, e.end);
+    text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 60, when);
+    for (int j = next + 1; j < cd.count; j++) {
+        if (cd.ev[j].start > e.start && dayOffset(cd.ev[j].start, now) == 0) {
+            char at[12];
+            timeText(at, sizeof(at), cd.ev[j].start);
+            snprintf(buf, sizeof(buf), "Then: %s, %s", cd.ev[j].title, at);
+            lv_obj_t *t2 = text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 84, buf);
+            oneLine(t2);
+            lv_obj_set_width(t2, 206);
+            break;
+        }
+    }
+    int pct = ongoing ? (int)((now - e.start) * 100 / LV_MAX(1, (long)(e.end - e.start))) : (int)(100 - LV_MIN(until, 3600L) * 100 / 3600);
+    bar(k, 10, 110, 206, 4, constrain(pct, 0, 100), col(c));
+}
+
 static void buildHome() {
     const ThemeColors &th = theme();
     statusBar("Home", false);
@@ -961,14 +1105,153 @@ static void buildHome() {
     wDate = text(scr, F20, th.muted, LV_ALIGN_TOP_LEFT, 14, 146, "");
     homeWeather();
     tapArea(300, 36, 180, 130, TT_FORECAST);
-    if (calLinked()) {   // the calendar takes the usage cards' place (they're on Monitor too)
-        calCard();
+    // Notifications and the calendar (the usage cards are on Monitor)
+    homeNotesCard();
+    homeCalCard();
+}
+
+// ---- The notification hub ----
+static void buildNotesList() {
+    const ThemeColors &th = theme();
+    statusBar("Notifications", false);
+    if (!noteCount) {
+        lv_obj_t *c = card(scr, 8, 36, 464, 276);
+        text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 16, LV_SYMBOL_BELL "  Notifications");
+        text(c, F28, th.ink, LV_ALIGN_TOP_LEFT, 16, 44, "Nothing yet");
+        lv_obj_t *m = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 88,
+                           "Notifications from the PC, finished downloads, calendar reminders and scheduled keys are kept here. Pick apps in the PC app: Notifications.");
+        lv_label_set_long_mode(m, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(m, 430);
+        text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 16, -12, "Hold Knob 4 to go back");
         return;
     }
-    lv_obj_t *noTemp;
-    tapTarget(statCard(8, "CPU", wCpuVal, wCpuSub, wCpuBar, wCpuName, nullptr), TT_HOME_STAT, MON_CPU);
-    tapTarget(statCard(165, "GPU", wGpuVal, wGpuSub, wGpuBar, wGpuName, &wGpuVram), TT_HOME_STAT, MON_GPU);
-    tapTarget(statCard(323, "RAM", wRamVal, noTemp, wRamBar, wRamText, nullptr), TT_HOME_STAT, MON_RAM);
+    noteSel = constrain(noteSel, 0, noteCount - 1);
+    const int VIS = 5;
+    int first = constrain(touchFirst >= 0 ? touchFirst : noteSel - 2, 0, LV_MAX(0, noteCount - VIS));
+    for (int r = 0; r < VIS && first + r < noteCount; r++) {
+        int i = first + r;
+        const NoteItem &n = notes[i];
+        lv_obj_t *row = card(scr, 8, 36 + r * 52, 464, 48, i == noteSel);
+        noteBadge(row, 6, 6, 34, n.kind, n.app);
+        lv_obj_t *a = text(row, F14, n.unread ? noteTone(n.kind) : th.muted, LV_ALIGN_TOP_LEFT, 50, 3, n.app);
+        oneLine(a);
+        lv_obj_set_width(a, 320);
+        char ago[12];
+        noteAgo(ago, sizeof(ago), n.at);
+        text(row, F14, th.muted, LV_ALIGN_TOP_RIGHT, -24, 3, ago);
+        lv_obj_t *t = text(row, F20, th.ink, LV_ALIGN_TOP_LEFT, 50, 20, n.title[0] ? n.title : n.body);
+        oneLine(t);
+        lv_obj_set_width(t, 380);
+        if (n.unread) box(row, 444, 20, 8, 8, th.accent, 4);
+        tapTarget(row, TT_NOTE, i);
+    }
+    char line[48];
+    int unread = notesUnread();
+    snprintf(line, sizeof(line), "%d new, %d kept. Tap one to read it", unread, noteCount);
+    text(scr, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 298, line);
+    lv_obj_t *clr = text(scr, F14, th.accent, LV_ALIGN_TOP_RIGHT, -10, 298, "Clear all");
+    (void)clr;
+    tapArea(380, 290, 100, 30, TT_NOTES_CLEAR);
+}
+
+static void buildNoteRead() {
+    const ThemeColors &th = theme();
+    statusBar("Notifications", false);
+    if (!noteCount) { mode = MODE_NOTES; buildNotesList(); return; }
+    noteSel = constrain(noteSel, 0, noteCount - 1);
+    NoteItem &n = notes[noteSel];
+    uint32_t tone = noteTone(n.kind);
+    lv_obj_t *c = card(scr, 8, 36, 464, 276);
+    lv_obj_set_style_border_color(c, col(tone), 0);
+    lv_obj_set_style_border_width(c, 2, 0);
+    noteBadge(c, 14, 12, 44, n.kind, n.app);
+    lv_obj_t *a = text(c, F14, tone, LV_ALIGN_TOP_LEFT, 70, 14, n.app);
+    oneLine(a);
+    lv_obj_set_width(a, 370);
+    char when[48] = "";
+    if (n.at) {
+        char hm[16];
+        timeText(hm, sizeof(hm), (time_t)n.at);
+        int d = dayOffset((time_t)n.at, time(nullptr));
+        if (d == 0) snprintf(when, sizeof(when), "Today, %s", hm);
+        else if (d == -1) snprintf(when, sizeof(when), "Yesterday, %s", hm);
+        else {
+            struct tm t;
+            time_t at = (time_t)n.at;
+            localtime_r(&at, &t);
+            static const char *MON[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+            snprintf(when, sizeof(when), "%d %s, %s", t.tm_mday, MON[t.tm_mon], hm);
+        }
+    }
+    text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 70, 34, when);
+    lv_obj_t *ti = text(c, F28, th.ink, LV_ALIGN_TOP_LEFT, 14, 68, n.title);
+    lv_label_set_long_mode(ti, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(ti, 432);
+    lv_obj_update_layout(ti);
+    int y = 68 + LV_MIN(lv_obj_get_height(ti), 72) + 8;
+    lv_obj_t *b = text(c, F20, th.ink, LV_ALIGN_TOP_LEFT, 14, y, n.body);
+    lv_label_set_long_mode(b, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(b, 432);
+    char pos[48];
+    snprintf(pos, sizeof(pos), "%d of %d. Turn Knob 4 for the next", noteSel + 1, noteCount);
+    text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 14, -10, pos);
+    text(c, F14, th.muted, LV_ALIGN_BOTTOM_RIGHT, -14, -10, "Hold: back to the list");
+    if (n.unread) {
+        n.unread = 0;
+        notesSave();
+    }
+}
+
+static void notesClear() {
+    noteCount = 0;
+    noteSel = 0;
+    notesSave();
+}
+
+// ---- Settings, About ----
+static void buildAbout() {
+    const ThemeColors &th = theme();
+    statusBar("About", false);
+    lv_obj_t *c = card(scr, 8, 36, 464, 276);
+    text(c, F28, th.ink, LV_ALIGN_TOP_LEFT, 16, 12, "Streamdeck");
+    text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 48, "14 keys, 4 knobs and a touch screen");
+    char buf[64];
+    struct { const char *k; char v[40]; } rows[3];
+    rows[0].k = "Firmware";
+    snprintf(rows[0].v, sizeof(rows[0].v), "%s", buildId());
+    rows[1].k = "PC app";
+    if (pcConnected() && pcVersion[0]) snprintf(rows[1].v, sizeof(rows[1].v), "%s, connected", pcVersion);
+    else snprintf(rows[1].v, sizeof(rows[1].v), "%s", pcConnected() ? "Connected" : "Not connected");
+    rows[2].k = "Running for";
+    uint32_t mins = millis() / 60000;
+    if (mins < 60) snprintf(rows[2].v, sizeof(rows[2].v), "%u min", (unsigned)mins);
+    else snprintf(rows[2].v, sizeof(rows[2].v), "%u h %u min", (unsigned)(mins / 60), (unsigned)(mins % 60));
+    box(c, 16, 74, 290, 1, th.line, 0);
+    for (int i = 0; i < 3; i++) {
+        text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 82 + i * 22, rows[i].k);
+        lv_obj_t *v = text(c, F14, th.ink, LV_ALIGN_TOP_LEFT, 120, 82 + i * 22, rows[i].v);
+        oneLine(v);
+        lv_obj_set_width(v, 186);
+    }
+    box(c, 16, 152, 290, 1, th.line, 0);
+    text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 160, "Made by");
+    text(c, F20, th.ink, LV_ALIGN_TOP_LEFT, 16, 180, "S.M Abrar Zawad Yoboraj");
+    lv_obj_t *u = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 206, "ICE, Bangladesh University of Professionals");
+    oneLine(u);
+    lv_obj_set_width(u, 300);
+    text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 16, -12, "Hold Knob 4 to go back");
+    static const char SITE[] = "https://smazy0210.tech/";
+    lv_obj_t *qr = lv_qrcode_create(c);
+    lv_qrcode_set_size(qr, 120);
+    lv_qrcode_set_dark_color(qr, lv_color_black());
+    lv_qrcode_set_light_color(qr, lv_color_white());
+    lv_qrcode_update(qr, SITE, strlen(SITE));
+    lv_obj_set_style_border_color(qr, lv_color_white(), 0);
+    lv_obj_set_style_border_width(qr, 5, 0);
+    lv_obj_align(qr, LV_ALIGN_TOP_RIGHT, -16, 24);
+    text(c, F14, th.ink, LV_ALIGN_TOP_RIGHT, -26, 162, "smazy0210.tech");
+    text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -38, 182, "Scan to open");
+    (void)buf;
 }
 
 // ---- Forecast (Home, two quick Knob 4 presses) ----
@@ -1593,7 +1876,7 @@ static void buildSounds() {
 }
 
 // Settings rows
-enum { SET_THEME, SET_CLOCK, SET_ROBOT, SET_SLEEP, SET_LOCKCLK, SET_CAL, SET_WORLD, SET_KEYS, SET_SCHED, SET_BLE, SET_PAIR, SET_WIFI, SET_REGION, SET_UNIT, SET_SERVER, SET_TOUCH, SET_ABOUT, SET_COUNT };
+enum { SET_THEME, SET_CLOCK, SET_ROBOT, SET_SLEEP, SET_LOCKCLK, SET_CAL, SET_NOTES, SET_WORLD, SET_KEYS, SET_SCHED, SET_BLE, SET_PAIR, SET_WIFI, SET_REGION, SET_UNIT, SET_SERVER, SET_TOUCH, SET_ABOUT, SET_COUNT };
 static const int VISIBLE_ROWS = 6;
 
 static void clockChoiceText(char *buf, size_t n, int minutes) {
@@ -2074,6 +2357,9 @@ static void buildSettings() {
     }
     char schedBuf[40];
     schedNextText(schedBuf, sizeof(schedBuf));
+    char notesBuf[32];
+    if (noteCount) snprintf(notesBuf, sizeof(notesBuf), "%d new, %d kept", notesUnread(), noteCount);
+    else snprintf(notesBuf, sizeof(notesBuf), "None yet");
     const struct { const char *n, *v; } rows[SET_COUNT] = {
         {"Theme", theme().name},
         {"Clock after", clockBuf},
@@ -2081,6 +2367,7 @@ static void buildSettings() {
         {"Night sleep", SLEEP_CHOICES[sleepChoice].name},
         {"Lock screen clocks", lockBuf},
         {"Calendar", calBuf},
+        {"Notifications", notesBuf},
         {"World clocks", worldBuf},
         {"Keys", "Edit from your phone"},
         {"Scheduled keys", schedBuf},
@@ -2091,7 +2378,7 @@ static void buildSettings() {
         {"Temperature", useFahrenheit ? DEG "F" : DEG "C"},
         {"From anywhere", remoteRowText()},
         {"Touch", "Recalibrate"},
-        {"About", "Timer build"},
+        {"About", "Streamdeck, who made it"},
     };
     int first = settingsFirst();
     for (int i = 0; i < VISIBLE_ROWS; i++) {
@@ -2664,6 +2951,12 @@ static void rebuild() {
             wStatusMic = statusPill("Mic off", theme().high, 0x4A1F22);
             lv_obj_align(wStatusMic, LV_ALIGN_TOP_RIGHT, -12, 6);
         }
+    } else if (mode == MODE_NOTES) {
+        buildNotesList();
+    } else if (mode == MODE_NOTE) {
+        buildNoteRead();
+    } else if (mode == MODE_ABOUT) {
+        buildAbout();
     } else {
         switch (page) {
             case PAGE_HOME:
@@ -3004,7 +3297,91 @@ static void showKeysToast(const char *name) {
 
 // A surprised robot along the top for a few seconds when a Bluetooth device connects
 // A notification from the PC app (or the deck's calendar): a card along the top for 6 s; a tap closes it
+static int notesUnread() {
+    int n = 0;
+    for (int i = 0; i < noteCount; i++) n += notes[i].unread ? 1 : 0;
+    return n;
+}
+
+static void notesSave() {
+    File f = LittleFS.open("/notes.bin", "w");
+    if (!f) return;
+    uint8_t n = noteCount;
+    f.write(&n, 1);
+    f.write((const uint8_t *)notes, sizeof(NoteItem) * noteCount);
+    f.close();
+}
+
+static void notesLoad() {
+    if (!notes) notes = (NoteItem *)ps_calloc(NOTES_MAX, sizeof(NoteItem));
+    if (!notes) return;
+    File f = LittleFS.open("/notes.bin", "r");
+    if (!f) return;
+    uint8_t n = 0;
+    if (f.read(&n, 1) == 1 && n <= NOTES_MAX && f.size() == 1 + sizeof(NoteItem) * n) {
+        f.read((uint8_t *)notes, sizeof(NoteItem) * n);
+        noteCount = n;
+        for (int i = 0; i < noteCount; i++) {   // never trust stored text to be terminated
+            notes[i].kind[3] = notes[i].app[31] = notes[i].title[63] = notes[i].body[95] = 0;
+        }
+    }
+    f.close();
+}
+
+static void notesAdd(const char *kind, const char *app, const char *title, const char *body) {
+    if (!notes) return;
+    memmove(&notes[1], &notes[0], sizeof(NoteItem) * min(noteCount, NOTES_MAX - 1));
+    noteCount = min(noteCount + 1, NOTES_MAX);
+    NoteItem &n = notes[0];
+    memset(&n, 0, sizeof(n));
+    strlcpy(n.kind, kind, sizeof(n.kind));
+    strlcpy(n.app, app, sizeof(n.app));
+    strlcpy(n.title, title, sizeof(n.title));
+    strlcpy(n.body, body, sizeof(n.body));
+    time_t now = time(nullptr);
+    struct tm t;
+    localtime_r(&now, &t);
+    n.at = t.tm_year >= 124 ? (uint32_t)now : 0;
+    n.unread = 1;
+    if (noteSel > 0 && noteSel < noteCount - 1) noteSel++;   // the list keeps showing the same one
+    notesSave();
+    // Home's card, the bell and the hub show it
+    if (!locked && !controlsUp && !timerAlert && (mode == MODE_NONE || mode == MODE_NOTES)) rebuild();
+}
+
+static void noteAgo(char *b, size_t n, uint32_t at) {
+    if (!at) { b[0] = 0; return; }
+    long s = (long)(time(nullptr) - (time_t)at);
+    if (s < 60) snprintf(b, n, "now");
+    else if (s < 3600) snprintf(b, n, "%ld min", s / 60);
+    else if (s < 86400) snprintf(b, n, "%ld h", s / 3600);
+    else snprintf(b, n, "%ld d", s / 86400);
+}
+
+static uint32_t noteTone(const char *kind) {
+    const ThemeColors &th = theme();
+    return (!strcmp(kind, "dl") || !strcmp(kind, "ok")) ? th.ok : (!strcmp(kind, "cal") || !strcmp(kind, "warn")) ? th.warn : th.accent;
+}
+
+// The round-cornered badge: the app's first letter, or a symbol for downloads, calendar, ...
+static lv_obj_t *noteBadge(lv_obj_t *parent, int x, int y, int size, const char *kind, const char *app) {
+    const ThemeColors &th = theme();
+    uint32_t tone = noteTone(kind);
+    bool letter = !strcmp(kind, "app");
+    lv_obj_t *b = box(parent, x, y, size, size, letter ? tone : th.bg, size / 4);
+    if (!letter) {
+        lv_obj_set_style_border_color(b, col(th.line), 0);
+        lv_obj_set_style_border_width(b, 1, 0);
+    }
+    char first[2] = {(char)toupper((unsigned char)(app[0] ? app[0] : '?')), 0};
+    text(b, F20, letter ? th.bg : tone, LV_ALIGN_CENTER, 0, 0,
+         letter ? first : !strcmp(kind, "dl") ? LV_SYMBOL_DOWNLOAD : !strcmp(kind, "ok") ? LV_SYMBOL_OK
+                : !strcmp(kind, "warn") ? LV_SYMBOL_WARNING : LV_SYMBOL_BELL);
+    return b;
+}
+
 static void showCard(const char *kind, const char *app, const char *title, const char *body) {
+    notesAdd(kind, app, title, body);   // every card is kept in the hub
     closeToast();
     const ThemeColors &th = theme();
     uint32_t tone = (!strcmp(kind, "dl") || !strcmp(kind, "ok")) ? th.ok : (!strcmp(kind, "cal") || !strcmp(kind, "warn")) ? th.warn : th.accent;
@@ -3035,7 +3412,11 @@ static void showCard(const char *kind, const char *app, const char *title, const
 }
 
 static void showNote(const char *kind, const char *app, const char *title, const char *body) {
-    if (!notifyOn || (notifyNight && nightNow())) return;
+    if (!notifyOn) return;
+    if (notifyNight && nightNow()) {   // quiet at night: no card, but it's kept for the morning
+        notesAdd(kind, app, title, body);
+        return;
+    }
     showCard(kind, app, title, body);
 }
 
@@ -3623,6 +4004,9 @@ static const char *modeName() {
         case MODE_KEYS: return "keys";
         case MODE_PAIR: return "pair";
         case MODE_FORECAST: return forecastDays ? "forecast-days" : "forecast-hours";
+        case MODE_NOTES: return "notes";
+        case MODE_NOTE: return "note";
+        case MODE_ABOUT: return "about";
         default: return "none";
     }
 }
@@ -3780,6 +4164,13 @@ static void mainTurn(int delta) {
             forecastDays = !forecastDays;
             rebuild();
             break;
+        case MODE_NOTES:
+        case MODE_NOTE:   // the list's highlight, or the next one to read
+            if (noteCount) {
+                noteSel = constrain(noteSel + delta, 0, noteCount - 1);
+                rebuild();
+            }
+            break;
         default:
             break;
     }
@@ -3883,6 +4274,11 @@ static void mainPress() {
                 openList(LIST_BLE, bluetoothOn ? 0 : 1);
             } else if (sel == SET_SCHED) {
                 openList(LIST_SCHED, 0);
+            } else if (sel == SET_NOTES) {
+                mode = MODE_NOTES;
+                noteSel = 0;
+            } else if (sel == SET_ABOUT) {
+                mode = MODE_ABOUT;
             } else if (sel == SET_PAIR) {
                 mode = MODE_PAIR;
                 pairNotice = 0;
@@ -4053,6 +4449,12 @@ static void mainPress() {
         case MODE_FORECAST:
             mode = MODE_NONE;
             break;
+        case MODE_NOTES:
+            if (noteCount) mode = MODE_NOTE;
+            break;
+        case MODE_NOTE:
+        case MODE_ABOUT:
+            break;
     }
     rebuild();
     logState("press");
@@ -4107,7 +4509,16 @@ static void mainHold() {
             rebuild();
             break;
         case MODE_REMOTE:
+        case MODE_ABOUT:
             mode = MODE_HIGHLIGHT;
+            rebuild();
+            break;
+        case MODE_NOTE:
+            mode = MODE_NOTES;
+            rebuild();
+            break;
+        case MODE_NOTES:
+            mode = page == PAGE_SETTINGS ? MODE_HIGHLIGHT : MODE_NONE;
             rebuild();
             break;
         case MODE_HIGHLIGHT:
@@ -4283,6 +4694,21 @@ static void touchTap(int x, int y) {
         case TT_SONG:
             page = PAGE_SOUNDS;
             mode = MODE_NONE;
+            rebuild();
+            break;
+        case TT_NOTES:
+            pendingLockAt = 0;
+            mode = MODE_NOTES;
+            noteSel = 0;
+            rebuild();
+            break;
+        case TT_NOTE:
+            noteSel = t.idx;
+            mode = MODE_NOTE;
+            rebuild();
+            break;
+        case TT_NOTES_CLEAR:
+            notesClear();
             rebuild();
             break;
         case TT_FORECAST:
@@ -4737,6 +5163,9 @@ static void handlePcLine(char *line) {
             const KeyCfg &k = hidKeyConfig(i);
             pcPrintf("!key %d kind=%u mods=%u code=%u icon=%s | %s | %s\n", i, k.kind, k.mods, k.code, hidIconName(k.icon), k.label, k.text);
         }
+    } else if (!strcmp(cmd, "pcinfo")) {   // "pcinfo ver=2026.11.27": the PC app's version, for About
+        for (char *kv = strtok_r(nullptr, " ", &save); kv; kv = strtok_r(nullptr, " ", &save))
+            if (!strncmp(kv, "ver=", 4)) strlcpy(pcVersion, kv + 4, sizeof(pcVersion));
     } else if (!strcmp(cmd, "iconput")) {
         // "iconput <slot> <base64 of 576 bytes> | <name>": an icon uploaded in the PC app (24x24 alpha mask)
         char *ss = strtok_r(nullptr, " ", &save), *b64 = strtok_r(nullptr, " ", &save);
@@ -5131,6 +5560,7 @@ void appBegin() {
     memMark("Bluetooth stack");
     remoteBegin();
     hidSetRemote([]() { return remoteLinkActive(); }, pcSendLine);
+    notesLoad();   // the hub's notifications from before the restart
     hidSetSoundHandler([](int i) {   // a key set to a sound plays it, as the Sounds page does
         startSound(i);
         if (page == PAGE_SOUNDS && !locked && !controlsUp && !timerAlert) rebuild();

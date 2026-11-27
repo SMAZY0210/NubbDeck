@@ -3,6 +3,17 @@
 Things built but not yet checked on the real hardware, newest first. Tick them off as they pass;
 note anything odd next to the item.
 
+## Home, notification hub, About
+
+- [ ] Home: Notifications card (newest two, "2 new") and Calendar card in place of CPU / GPU / RAM
+- [ ] Tap the Notifications card, or the bell in the status bar: the hub opens
+- [ ] Hub: Knob 4 turns through the list, a press (or tap) opens one; it's marked read and the count drops
+- [ ] Reading one: Knob 4 turns to the next; hold goes back to the list; hold again goes back to Home
+- [ ] Clear all empties the hub
+- [ ] Restart the deck: the notifications are still there
+- [ ] Settings, Notifications opens the hub; Settings, About shows firmware, PC app version, the QR (opens smazy0210.tech)
+- [ ] Calendar card: next event, "in 28 min", amber when it's under 10 min; with no calendar linked it says how to link one
+
 ## Key icons
 
 - [x] Controls overlay (hold Knob 4): SpeedDown, SpeedUP and Unlock show the dial and padlock icons

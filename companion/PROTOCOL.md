@@ -152,3 +152,7 @@ from the PC app are named `u<slot>` (0-23) in `icon=` fields; the deck keeps the
 | `@iconsget` | PC to deck | The uploaded icons: `!icon <slot> \| <name>` each, then `!iconsend`. |
 
 Key kind 4 (`KK_SOUND`) plays soundboard sound `code` (0-11): the deck sends `!sound <code>` as its Sounds page does, so it needs the PC app.
+
+| `@pcinfo ver=<version>` | PC to deck | The PC app's version, once per connection, for the deck's About screen. |
+
+The deck keeps the latest 20 notification cards (PC notifications, downloads, calendar reminders, scheduled keys) in flash (`/notes.bin`) for its notification hub.

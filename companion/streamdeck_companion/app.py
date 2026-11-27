@@ -510,6 +510,8 @@ class Companion:
                     if not self._knobs_sent:
                         self._knobs_sent = True
                         self.link.send(self.knobs_line())
+                        from . import __version__
+                        self.link.send(f"pcinfo ver={__version__}")   # for the deck's About screen
                     if not self._nopt_sent:
                         self._nopt_sent = True
                         self.link.send(self.notes.options_line())
