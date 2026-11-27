@@ -400,7 +400,7 @@ function show(p) {
 
 // ---- Deck, refreshed every second ----
 async function tick() {
-  if (!api) return;
+  if (!api || document.hidden) return;   // hidden in the tray: no calls (each one is a round trip into the window)
   const s = await api.state();
   $("navDot").classList.toggle("on", s.connected);
   $("navStatus").textContent = s.connected ? "Connected over USB" : "Looking for the deck...";
@@ -700,7 +700,7 @@ function fillRecent(box, recent) {
 }
 // While the Knobs page is open, the recent apps list follows what's playing
 setInterval(async () => {
-  if ($("page-knobs").hidden || !document.querySelector(".recentList")) return;
+  if (document.hidden || $("page-knobs").hidden || !document.querySelector(".recentList")) return;
   const d = await api.knobs();
   document.querySelectorAll(".recentList").forEach(b => fillRecent(b, d[b.dataset.kind] || []));
 }, 2000);

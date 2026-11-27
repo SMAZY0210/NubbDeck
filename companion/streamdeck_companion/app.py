@@ -601,6 +601,55 @@ def build_tray(app, open_window, quit_all):
     return icon
 
 
+def _guard_window_scripts():
+    """pywebview (6.2.1) answers every call from the page by running a script in the window. If
+    WebView2 fails one of those scripts (seen after hours of calls, e.g. around sleep), its
+    callback reads task.Result, which throws inside a .NET callback and takes the whole app down
+    (crash.log: 'code 0xe0000008' in edgechromium.evaluate_js). This is the same function with
+    the failure caught, and a 15 s limit instead of waiting forever."""
+    try:
+        from webview.platforms import edgechromium as ec
+    except Exception:
+        log.debug("window scripts not guarded (not Edge WebView2)", exc_info=True)
+        return
+    import json
+
+    def evaluate_js(self, script, parse_json):
+        result = None
+        done = threading.Event()
+
+        def finish(task):
+            nonlocal result
+            try:
+                if not (task.IsFaulted or task.IsCanceled):
+                    res = json.loads(task.Result)
+                    if parse_json and res is not None:
+                        try:
+                            res = json.loads(res)
+                        except Exception:
+                            pass
+                    result = res
+                else:
+                    log.warning("a window script failed (%s)", "faulted" if task.IsFaulted else "cancelled")
+            except Exception:
+                log.warning("a window script's answer couldn't be read", exc_info=True)
+            finally:
+                done.set()
+
+        try:
+            self.webview.Invoke(ec.Func[ec.Object](
+                lambda: self.webview.ExecuteScriptAsync(script).ContinueWith(
+                    ec.Action[ec.Task[ec.String]](finish), self.syncContextTaskScheduler)))
+            if not done.wait(15):
+                log.warning("a window script got no answer in 15 s")
+        except Exception:
+            log.warning("a window script couldn't run", exc_info=True)
+        return result
+
+    ec.EdgeChrome.evaluate_js = evaluate_js
+    log.info("window scripts guarded")
+
+
 def run_with_window(app, show_at_start=False):
     """The settings window (hidden until asked for) and the tray icon. The window's loop runs
     on the main thread; the tray runs in its own thread (fine on Windows)."""
@@ -638,6 +687,8 @@ def run_with_window(app, show_at_start=False):
         # tray earlier raced webview's start-up (it loads .NET through pythonnet) with the tray window
         # being created, and once in a while the process aborted inside CreateWindowEx.
         threading.current_thread().name = "tray"
+        if platform.system() == "Windows":
+            _guard_window_scripts()   # now: webview has loaded WebView2 (see the function)
         icon.run(setup=icon.ready)
 
     webview.start(start_tray, private_mode=False, storage_path=os.path.join(data_dir(), "webview"))

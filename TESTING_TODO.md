@@ -97,6 +97,7 @@ Away from the PC (deck on a charger or power bank, on Wi-Fi):
 
 ## PC app start-up
 
+- [ ] PC app runs for a day with the window opened now and then: crash.log in %APPDATA%\StreamdeckV2 stays as it is (window-script crash fixed 27 Nov)
 - [ ] No tray crash over the next days (crash.log in %APPDATA%\StreamdeckV2 stays as it is)
 
 ## CPU temperature
