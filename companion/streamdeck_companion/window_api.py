@@ -140,7 +140,8 @@ class WindowApi:
         return {"slots": [{"name": s.name, "file": os.path.basename(s.path) if s.path else None, "duration": round(s.duration, 1),
                            "default_name": DEFAULT_NAMES[i]} for i, s in enumerate(b.slots)],
                 "outputs": b.outputs(), "output": self._app.settings.get("sound_device"),
-                "volume": self._app.settings.get("sound_volume"), "folder": b.folder}
+                "volume": self._app.settings.get("sound_volume"), "folder": b.folder,
+                "output2": self._app.settings.get("sound_device2"), "volume2": self._app.settings.get("sound_volume2")}
 
     def choose_sound(self, i):
         import webview
@@ -174,6 +175,19 @@ class WindowApi:
         v = max(0.0, min(1.0, float(v)))
         self._app.settings.set("sound_volume", v)
         self._app.sounds.volume = v
+        return True
+
+    def set_sound_output2(self, name):
+        """"Also play on": a second output for every sound (None: off)."""
+        name = name or None
+        self._app.settings.set("sound_device2", name)
+        self._app.sounds.device2 = name
+        return True
+
+    def set_sound_volume2(self, v):
+        v = max(0.0, min(1.0, float(v)))
+        self._app.settings.set("sound_volume2", v)
+        self._app.sounds.volume2 = v
         return True
 
     def set_sound_output(self, name):

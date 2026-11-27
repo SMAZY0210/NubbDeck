@@ -102,6 +102,8 @@ class Companion:
         self._nopt_sent = False
         self.sounds = SoundBoard(os.path.join(data_dir(), "sounds"), volume=self.settings.get("sound_volume"),
                                  device=self.settings.get("sound_device"))
+        self.sounds.device2 = self.settings.get("sound_device2")
+        self.sounds.volume2 = self.settings.get("sound_volume2")
         self.deck_keys = []              # the deck's saved keys, for the key editor
         self.deck_load = None            # the deck's memory and load ("!load"), while the window asks
         self._load_asked = 0.0

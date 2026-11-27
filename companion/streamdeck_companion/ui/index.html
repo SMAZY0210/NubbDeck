@@ -182,12 +182,20 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 
   <!-- Sounds -->
   <section id="page-sounds" hidden>
-    <div class="row"><h1 class="grow">Sounds</h1><label for="out" class="muted">Play through</label><select id="out"></select></div>
+    <h1>Sounds</h1>
+    <div class="card"><h2>Where sounds play</h2>
+      <div class="row"><label for="out" class="muted" style="width:110px">Play through</label><select id="out" style="width:300px"></select>
+        <input id="vol" type="range" min="0" max="100" class="grow" aria-label="Volume, play through"><span id="volTxt" class="muted" style="width:40px"></span></div>
+      <span class="small muted" style="margin:-6px 0 0 120px">Into a call through a virtual cable, your friends hear it in your mic</span>
+      <div class="row"><label for="out2" class="muted" style="width:110px">Also play on</label><select id="out2" style="width:300px"></select>
+        <input id="vol2" type="range" min="0" max="100" class="grow" aria-label="Volume, also play on"><span id="vol2Txt" class="muted" style="width:40px"></span></div>
+      <span class="small muted" style="margin:-6px 0 0 120px">Just for you, so you hear it too. Off: only the first one</span>
+    </div>
     <p class="muted">The 12 sounds on the deck's Sounds page. MP3, WAV, OGG and FLAC work. Files are copied into the sounds folder.</p>
     <div class="grid4" id="soundGrid"></div>
     <div class="msg" id="soundMsg"></div>
     <div class="card" style="flex-direction:row;align-items:center;gap:14px">
-      <label for="vol">Sound volume</label><input id="vol" type="range" min="0" max="100" class="grow"><span id="volTxt" class="muted" style="width:40px"></span>
+      <span class="grow"></span>
       <button class="btn small" id="stopAll">Stop sounds</button><button class="btn small" id="openSounds">Open the folder</button>
     </div>
   </section>
@@ -549,10 +557,18 @@ async function loadSounds(data) {
   out.append(el("option", {value: ""}, "The system's default"));
   d.outputs.forEach(o => out.append(el("option", {value: o, selected: o === d.output}, o)));
   $("vol").value = Math.round(d.volume * 100); $("volTxt").textContent = $("vol").value + "%";
+  const out2 = $("out2"); out2.innerHTML = "";
+  out2.append(el("option", {value: ""}, "Off"));
+  d.outputs.forEach(o => out2.append(el("option", {value: o, selected: o === d.output2}, o)));
+  $("vol2").value = Math.round((d.volume2 ?? 0.5) * 100); $("vol2Txt").textContent = $("vol2").value + "%";
+  $("vol2").disabled = !d.output2;
 }
 $("out").addEventListener("change", e => api.set_sound_output(e.target.value));
 $("vol").addEventListener("input", e => { $("volTxt").textContent = e.target.value + "%"; });
 $("vol").addEventListener("change", e => api.set_sound_volume(e.target.value / 100));
+$("out2").addEventListener("change", e => { api.set_sound_output2(e.target.value); $("vol2").disabled = !e.target.value; });
+$("vol2").addEventListener("input", e => { $("vol2Txt").textContent = e.target.value + "%"; });
+$("vol2").addEventListener("change", e => api.set_sound_volume2(e.target.value / 100));
 $("stopAll").addEventListener("click", () => api.stop_sounds());
 $("openSounds").addEventListener("click", () => api.open_sounds_folder());
 

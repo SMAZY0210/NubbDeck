@@ -142,6 +142,13 @@
    "w": 960,
    "h": 700,
    "title": "About: the app, this copy, and who made it (new menu order)"
+  },
+  "SoundsAlso.dc.html": {
+   "x": 6240,
+   "y": 5400,
+   "w": 960,
+   "h": 640,
+   "title": "Sounds: play into the call and on your headphones"
   }
  },
  "order": [
@@ -163,7 +170,8 @@
   "ScheduledKeys.dc.html",
   "KnobsRecent.dc.html",
   "DeckKeys.dc.html",
-  "About.dc.html"
+  "About.dc.html",
+  "SoundsAlso.dc.html"
  ],
  "notes": {
   "window": {

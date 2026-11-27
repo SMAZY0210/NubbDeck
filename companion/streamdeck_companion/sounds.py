@@ -42,6 +42,9 @@ class SoundBoard:
         self.folder = folder
         self.volume = volume
         self.device = device          # output device name, or None for the system's default
+        self.device2 = None           # "Also play on": a second output (your headphones), or None
+        self.volume2 = 0.5
+        self._streams = []            # the streams playing now (one per device)
         self.slots = [Slot(n) for n in DEFAULT_NAMES]
         self.version = 0              # goes up when the files change
         self._seen = None
@@ -106,22 +109,57 @@ class SoundBoard:
         return slot.duration
 
     def _play(self, path):
+        """Plays on the main output and, if set, on the second one too (each at its own volume):
+        into a call through a virtual cable, and on your headphones, without your own voice."""
         try:
-            import sounddevice as sd
             import soundfile as sf
             data, rate = sf.read(path, dtype="float32", always_2d=True)
-            data *= self.volume
-            sd.stop()
-            sd.play(data, rate, device=self.device)
         except Exception as e:
-            log.warning("can't play %s: %s", path, e)
+            log.warning("can't read %s: %s", path, e)
+            return
+        self.stop()
+        outs = [(self.device, self.volume)]
+        if self.device2 and self.device2 != self.device:
+            outs.append((self.device2, self.volume2))
+        streams = []
+        for dev, vol in outs:
+            try:
+                streams.append(self._start(data * vol, rate, dev))
+            except Exception as e:
+                log.warning("can't play %s on %s: %s", os.path.basename(path), dev or "the default output", e)
+        with self._lock:
+            self._streams = streams
+
+    @staticmethod
+    def _start(data, rate, device):
+        import sounddevice as sd
+        info = sd.query_devices(device, "output")
+        ch = max(1, min(data.shape[1], int(info["max_output_channels"])))
+        data = data[:, :ch]
+        pos = [0]
+
+        def feed(out, frames, _time, _status):
+            chunk = data[pos[0]:pos[0] + frames]
+            n = len(chunk)
+            out[:n] = chunk
+            pos[0] += n
+            if n < frames:
+                out[n:] = 0
+                raise sd.CallbackStop
+
+        s = sd.OutputStream(samplerate=rate, channels=ch, device=device, dtype="float32", callback=feed)
+        s.start()
+        return s
 
     def stop(self):
-        try:
-            import sounddevice as sd
-            sd.stop()
-        except Exception:
-            pass
+        with self._lock:
+            streams, self._streams = self._streams, []
+        for s in streams:
+            try:
+                s.abort()
+                s.close()
+            except Exception:
+                pass
 
     # ---- for the settings window ----
     @staticmethod

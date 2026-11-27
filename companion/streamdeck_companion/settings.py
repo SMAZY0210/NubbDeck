@@ -20,6 +20,8 @@ DEFAULTS = {
     "stats_every": 1,            # seconds between updates to the deck
     "sound_volume": 0.8,
     "sound_device": None,        # an output's name, or None for the system's default
+    "sound_device2": None,       # "Also play on": a second output (your headphones), or None for off
+    "sound_volume2": 0.5,
     "media_source": "any",       # "any", or a program name ("Spotify.exe")
     "music_sounds": True,        # show the music on the deck's Sounds page
     "music_lock": True,          # a song line on the lock screen
