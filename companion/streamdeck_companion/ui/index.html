@@ -68,6 +68,12 @@ table{border-collapse:collapse;font-size:13px}td,th{padding:4px 10px 4px 0;text-
 .tag.ok{background:#1E4A35;color:#3CCB7F}.tag.warn{background:#4A3A1A;color:#F2B544}.tag.bad{background:#4A1F22;color:#E5575B}.tag.wait{background:var(--accent-bg);color:var(--ink)}
 dialog{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:16px;width:420px}
 dialog::backdrop{background:rgba(0,0,0,.5)}
+.picBtn{width:56px;height:46px;flex:none;border-radius:8px;border:1px dashed #4A5361;background:transparent;color:var(--muted);font:inherit;font-size:10px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:0;overflow:hidden;position:relative}
+.picBtn.has{border:0}.picBtn canvas{display:block;width:56px;height:46px}
+.picBtn svg{width:16px;height:16px;stroke:var(--muted);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.picBtn.drop{outline:2px dashed var(--accent)}
+#picDialog{width:600px}#picCrop{display:block;border-radius:8px;cursor:grab;background:var(--bg);touch-action:none}
+#picDialog canvas.tilePrev{display:block;border-radius:8px}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .iconGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:6px}
 .iconGrid button{height:54px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--muted);font:inherit;font-size:10px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0 2px;overflow:hidden}
@@ -198,9 +204,20 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
         <input id="vol2" type="range" min="0" max="100" class="grow" aria-label="Volume, also play on"><span id="vol2Txt" class="muted" style="width:40px"></span></div>
       <span class="small muted" style="margin:-6px 0 0 120px">Just for you, so you hear it too. Off: only the first one</span>
     </div>
-    <p class="muted">The 12 sounds on the deck's Sounds page. MP3, WAV, OGG and FLAC work. Files are copied into the sounds folder.</p>
+    <p class="muted">The 12 sounds on the deck's Sounds page. MP3, WAV, OGG and FLAC work. Files are copied into the sounds folder. The square beside each one is its picture on the deck: click it, or drop a PNG, JPG, GIF or WebP on it.</p>
     <div class="grid4" id="soundGrid"></div>
     <div class="msg" id="soundMsg"></div>
+    <dialog id="picDialog" aria-labelledby="picTitle"><div class="row" style="align-items:center"><h2 id="picTitle" style="flex:1;margin:0">Picture</h2><button class="btn small" id="picClose" aria-label="Close">&#10005;</button></div>
+      <div class="row" style="gap:18px;align-items:flex-start;margin-top:12px">
+        <div style="display:flex;flex-direction:column;gap:8px"><canvas id="picCrop" width="300" height="220" aria-label="The picture: drag the frame to choose the part that shows"></canvas>
+          <label class="small muted" style="display:flex;align-items:center;gap:8px">Size<input type="range" id="picZoom" min="30" max="100" value="100" style="flex:1"></label></div>
+        <div style="display:flex;flex-direction:column;gap:10px;flex:1"><span class="small muted">On the deck</span>
+          <div class="row" style="gap:12px;align-items:flex-end"><div style="display:flex;flex-direction:column;align-items:center;gap:4px"><canvas class="tilePrev" id="picPrevBig" width="110" height="86"></canvas><span class="small muted">Sounds page</span></div>
+            <div style="display:flex;flex-direction:column;align-items:center;gap:4px"><canvas class="tilePrev" id="picPrevSmall" width="72" height="90"></canvas><span class="small muted">With music</span></div></div>
+          <span class="small muted" style="line-height:1.5">Drag the frame to choose the part that shows; the slider sets its size. The name and length sit on a dark fade at the bottom.</span></div></div>
+      <div class="msg" id="picMsg"></div>
+      <div class="row" style="justify-content:flex-end;align-items:center"><button class="btn small" id="picOther">Choose another picture</button><button class="btn small" id="picRemove" style="color:var(--bad)">Remove picture</button><span style="flex:1"></span><button class="btn small" id="picCancel">Cancel</button><button class="btn small primary" id="picSave">Save to the deck</button></div>
+      <input type="file" id="picFile" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp" hidden></dialog>
     <div class="card" style="flex-direction:row;align-items:center;gap:14px">
       <span class="grow"></span>
       <button class="btn small" id="stopAll">Stop sounds</button><button class="btn small" id="openSounds">Open the folder</button>
@@ -556,7 +573,8 @@ async function loadSounds(data) {
     const name = el("input", {type: "text", value: s.name, maxlength: 14, "aria-label": `Sound ${i + 1} name`, style: "height:30px;font-size:13px", disabled: !has,
       onchange: e => api.rename_sound(i, e.target.value).then(loadSounds)});
     grid.append(el("div", {class: "tile" + (has ? "" : " empty")},
-      el("div", {class: "row small muted"}, `Sound ${i + 1}`), name,
+      el("div", {class: "row", style: "align-items:center;gap:10px"}, picButton(i, (d.pics || [])[i] || "0", s.name),
+        el("span", {class: "small muted"}, `Sound ${i + 1}`)), name,
       el("span", {class: "small muted"}, has ? `${s.file}, ${mmss(Math.round(s.duration))}` : "No file yet"),
       el("div", {class: "row"},
         has ? el("button", {class: "btn small", onclick: () => api.play_sound(i)}, "Play") : "",
@@ -581,6 +599,152 @@ $("vol2").addEventListener("input", e => { $("vol2Txt").textContent = e.target.v
 $("vol2").addEventListener("change", e => api.set_sound_volume2(e.target.value / 100));
 $("stopAll").addEventListener("click", () => api.stop_sounds());
 $("openSounds").addEventListener("click", () => api.open_sounds_folder());
+
+// ---- Sound pictures: 110 x 90 on the deck (RGB565); the small tiles show the middle 72 ----
+const PIC_W = 110, PIC_H = 90, picCache = {};   // id -> canvas
+function rgb565ToCanvas(b64) {
+  const bin = atob(b64), c = document.createElement("canvas"); c.width = PIC_W; c.height = PIC_H;
+  const g = c.getContext("2d"), im = g.createImageData(PIC_W, PIC_H);
+  for (let k = 0; k < PIC_W * PIC_H; k++) {
+    const v = bin.charCodeAt(2 * k) | (bin.charCodeAt(2 * k + 1) << 8);
+    im.data[4 * k] = ((v >> 11) & 31) * 255 / 31; im.data[4 * k + 1] = ((v >> 5) & 63) * 255 / 63; im.data[4 * k + 2] = (v & 31) * 255 / 31; im.data[4 * k + 3] = 255;
+  }
+  g.putImageData(im, 0, 0);
+  return c;
+}
+function canvasToRgb565(c) {
+  const d = c.getContext("2d").getImageData(0, 0, PIC_W, PIC_H).data, out = new Uint8Array(PIC_W * PIC_H * 2);
+  for (let k = 0; k < PIC_W * PIC_H; k++) {
+    const v = ((d[4 * k] >> 3) << 11) | ((d[4 * k + 1] >> 2) << 5) | (d[4 * k + 2] >> 3);
+    out[2 * k] = v & 255; out[2 * k + 1] = v >> 8;
+  }
+  let bin = ""; for (let k = 0; k < out.length; k += 8192) bin += String.fromCharCode(...out.subarray(k, k + 8192));
+  return btoa(bin);
+}
+function picButton(i, id, name) {
+  const b = el("button", {class: "picBtn" + (id !== "0" ? " has" : ""), type: "button", title: "Picture for the deck (drop one here)", "aria-label": `Picture for sound ${i + 1}`,
+    onclick: () => openPic(i, null, name, id)});
+  if (id === "0") {
+    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 17-5-5-9 7"/></svg>';
+    b.append("Picture");
+  } else {
+    const cv = el("canvas", {width: PIC_W, height: PIC_H});
+    b.append(cv);
+    const draw = src => cv.getContext("2d").drawImage(src, 0, 0);
+    if (picCache[id]) draw(picCache[id]);
+    else api.sound_picture(i).then(b64 => { if (b64) { picCache[id] = rgb565ToCanvas(b64); draw(picCache[id]); } });
+  }
+  b.addEventListener("dragover", e => { if ([...e.dataTransfer.items].some(x => x.type.startsWith("image/"))) { e.preventDefault(); e.stopPropagation(); b.classList.add("drop"); } });
+  b.addEventListener("dragleave", () => b.classList.remove("drop"));
+  b.addEventListener("drop", e => {
+    e.preventDefault(); e.stopPropagation(); b.classList.remove("drop");
+    const f = [...e.dataTransfer.files].find(x => x.type.startsWith("image/"));
+    if (f) openPic(i, f, name, id);
+  });
+  return b;
+}
+
+// The dialog: the picture fitted in the crop box, a 110:90 frame over it
+const PIC = {i: -1, img: null, cx: .5, cy: .5, z: 1, had: false};
+function picFrame() {   // the frame in the picture's own pixels
+  const iw = PIC.img.width, ih = PIC.img.height;
+  let fw = Math.min(iw, ih * PIC_W / PIC_H) * PIC.z, fh = fw * PIC_H / PIC_W;
+  let x = PIC.cx * iw - fw / 2, y = PIC.cy * ih - fh / 2;
+  x = Math.max(0, Math.min(iw - fw, x)); y = Math.max(0, Math.min(ih - fh, y));
+  PIC.cx = (x + fw / 2) / iw; PIC.cy = (y + fh / 2) / ih;
+  return {x, y, w: fw, h: fh};
+}
+function picRender() {   // the deck's 110 x 90, over the deck's tile colour (for clear pictures)
+  const f = picFrame(), c = document.createElement("canvas"); c.width = PIC_W; c.height = PIC_H;
+  const g = c.getContext("2d"); g.fillStyle = "#1A1F27"; g.fillRect(0, 0, PIC_W, PIC_H);
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+  g.drawImage(PIC.img, f.x, f.y, f.w, f.h, 0, 0, PIC_W, PIC_H);
+  return c;
+}
+function tilePreview(cv, src, sx, sy, num, name, small) {
+  const g = cv.getContext("2d"), w = cv.width, h = cv.height;
+  g.clearRect(0, 0, w, h); g.drawImage(src, sx, sy, w, h, 0, 0, w, h);
+  const gr = g.createLinearGradient(0, h * .4, 0, h); gr.addColorStop(0, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(0,0,0,.78)");
+  g.fillStyle = gr; g.fillRect(0, h * .4, w, h * .6);
+  g.fillStyle = "rgba(0,0,0,.55)"; g.beginPath(); g.roundRect(6, 5, num > 9 ? 26 : 20, 18, 9); g.fill();
+  g.fillStyle = "#fff"; g.font = "500 12px Montserrat, Segoe UI, sans-serif"; g.textAlign = "center"; g.fillText(String(num), num > 9 ? 19 : 16, 18);
+  g.textAlign = "left"; g.font = `500 ${small ? 14 : 20}px Montserrat, Segoe UI, sans-serif`; g.fillText(name, small ? 6 : 8, h - (small ? 24 : 26), w - 12);
+}
+function picDraw() {
+  if (!PIC.img) return;
+  const cv = $("picCrop"), g = cv.getContext("2d"), W = cv.width, H = cv.height;
+  const k = Math.min(W / PIC.img.width, H / PIC.img.height), ox = (W - PIC.img.width * k) / 2, oy = (H - PIC.img.height * k) / 2;
+  PIC.view = {k, ox, oy};
+  g.fillStyle = "#0E1116"; g.fillRect(0, 0, W, H);
+  g.drawImage(PIC.img, ox, oy, PIC.img.width * k, PIC.img.height * k);
+  const f = picFrame(), fx = ox + f.x * k, fy = oy + f.y * k, fw = f.w * k, fh = f.h * k;
+  g.fillStyle = "rgba(0,0,0,.5)";
+  g.fillRect(0, 0, W, fy); g.fillRect(0, fy + fh, W, H - fy - fh); g.fillRect(0, fy, fx, fh); g.fillRect(fx + fw, fy, W - fx - fw, fh);
+  g.strokeStyle = "#fff"; g.lineWidth = 2; g.strokeRect(fx, fy, fw, fh);
+  const r = picRender();
+  tilePreview($("picPrevBig"), r, 0, 2, PIC.i + 1, PIC.name, false);
+  tilePreview($("picPrevSmall"), r, 19, 0, PIC.i + 1, PIC.name, true);
+}
+function picLoadFile(f) {
+  return new Promise((ok, bad) => {
+    const url = URL.createObjectURL(f), img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); ok(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); bad(new Error("unreadable")); };
+    img.src = url;
+  });
+}
+async function openPic(i, file, name, id) {
+  Object.assign(PIC, {i, name, cx: .5, cy: .5, z: 1, had: id !== "0", img: null});
+  $("picTitle").textContent = `Picture for ${i + 1}. ${name}`;
+  $("picMsg").textContent = ""; $("picMsg").className = "msg";
+  $("picZoom").value = 100;
+  $("picRemove").hidden = !PIC.had;
+  if (file) {
+    try { PIC.img = await picLoadFile(file); } catch (e) { alert("That picture couldn't be read."); return; }
+  } else if (PIC.had) {
+    const b64 = await api.sound_picture(i);
+    if (b64) PIC.img = rgb565ToCanvas(b64);
+  }
+  if (!PIC.img) { $("picFile").click(); return; }   // no picture yet: choose one first
+  if (!$("picDialog").open) $("picDialog").showModal();
+  picDraw();
+}
+$("picFile").addEventListener("change", async () => {
+  const f = $("picFile").files[0]; $("picFile").value = "";
+  if (!f) return;
+  try { PIC.img = await picLoadFile(f); } catch (e) { $("picMsg").textContent = "That picture couldn't be read."; $("picMsg").className = "msg bad"; return; }
+  Object.assign(PIC, {cx: .5, cy: .5, z: 1}); $("picZoom").value = 100;
+  if (!$("picDialog").open) $("picDialog").showModal();
+  picDraw();
+});
+$("picOther").addEventListener("click", () => $("picFile").click());
+$("picZoom").addEventListener("input", e => { PIC.z = e.target.value / 100; picDraw(); });
+(() => {
+  const cv = $("picCrop"); let drag = null;
+  cv.addEventListener("pointerdown", e => { if (!PIC.img) return; cv.setPointerCapture(e.pointerId); cv.style.cursor = "grabbing"; drag = {x: e.offsetX, y: e.offsetY, cx: PIC.cx, cy: PIC.cy}; });
+  cv.addEventListener("pointermove", e => {
+    if (!drag) return;
+    const k = PIC.view.k;
+    PIC.cx = drag.cx + (e.offsetX - drag.x) / k / PIC.img.width;
+    PIC.cy = drag.cy + (e.offsetY - drag.y) / k / PIC.img.height;
+    picDraw();
+  });
+  const end = () => { drag = null; cv.style.cursor = "grab"; };
+  cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
+})();
+const picClose = () => { $("picDialog").close(); PIC.img = null; };
+$("picClose").addEventListener("click", picClose);
+$("picCancel").addEventListener("click", picClose);
+$("picRemove").addEventListener("click", async () => {
+  if (!confirm(`Remove the picture from sound ${PIC.i + 1}? The deck shows the plain tile again.`)) return;
+  const d = await api.sound_picture_clear(PIC.i); picClose(); loadSounds(d);
+});
+$("picSave").addEventListener("click", async () => {
+  if (!PIC.img) return;
+  const d = await api.sound_picture_set(PIC.i, canvasToRgb565(picRender()));
+  if (d.error) { $("picMsg").textContent = d.error; $("picMsg").className = "msg bad"; return; }
+  picClose(); loadSounds(d);
+});
 
 // ---- Now playing ----
 async function loadMusic(data) {

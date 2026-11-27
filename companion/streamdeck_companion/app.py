@@ -199,6 +199,28 @@ class Companion:
                 self._cover_busy.release()
         threading.Thread(target=run, name="cover", daemon=True).start()
 
+    def _send_sound_pic(self, i):
+        """A sound's picture, a line every 15 ms; waits for a cover being sent (one at a time)."""
+        if getattr(self, "_pic_busy", False):
+            return   # the deck asks again in a few seconds
+        self._pic_busy = True
+
+        def run():
+            got = self._cover_busy.acquire(timeout=10)
+            try:
+                if not got:
+                    return
+                for line in self.sounds.picture_lines(i):
+                    if not self.link.send(line):
+                        return
+                    time.sleep(0.015)
+                log.info("sound %d picture sent", i + 1)
+            finally:
+                if got:
+                    self._cover_busy.release()
+                self._pic_busy = False
+        threading.Thread(target=run, name="soundpic", daemon=True).start()
+
     # ---- knobs ----
     TURN_LABELS = {"sysvol": "PC volume", "mic": "Microphone", "scroll": "Scroll", "zoom": "Zoom", "tracks": "Tracks"}
 
@@ -407,6 +429,15 @@ class Companion:
                 return
             if 0 <= k < 3:
                 self._knob(k, delta, parts[0] == "knobpress")
+            return
+        if parts and parts[0] == "sndpicneed" and len(parts) > 2:
+            # "sndpicneed <i> <id>": the deck hasn't got sound i's picture yet
+            try:
+                i = int(parts[1])
+            except ValueError:
+                return
+            if self.sounds.pic_id(i) == parts[2] and self.link.via == "usb":
+                self._send_sound_pic(i)
             return
         if parts and parts[0] == "soundstop":
             self.sounds.stop()

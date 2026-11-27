@@ -156,6 +156,20 @@
    "w": 960,
    "h": 760,
    "title": "Key icons: pick one, or upload your own"
+  },
+  "SoundsPictures.dc.html": {
+   "x": 0,
+   "y": 6400,
+   "w": 960,
+   "h": 700,
+   "title": "Sounds: a picture for each sound (drop one on the square)"
+  },
+  "SoundPicture.dc.html": {
+   "x": 1040,
+   "y": 6400,
+   "w": 960,
+   "h": 700,
+   "title": "Sound picture: frame it, see it as on the deck"
   }
  },
  "order": [
@@ -179,7 +193,9 @@
   "DeckKeys.dc.html",
   "About.dc.html",
   "SoundsAlso.dc.html",
-  "KeyIconPicker.dc.html"
+  "KeyIconPicker.dc.html",
+  "SoundsPictures.dc.html",
+  "SoundPicture.dc.html"
  ],
  "notes": {
   "window": {
@@ -221,6 +237,13 @@
    "x": 0,
    "y": 5140,
    "text": "From anywhere, and notifications",
+   "kind": "title1",
+   "maxW": 2000
+  },
+  "sndpics": {
+   "x": 0,
+   "y": 6310,
+   "text": "Sound pictures (Nov 27)",
    "kind": "title1",
    "maxW": 2000
   }

@@ -42,6 +42,9 @@ app sends stats every second, which keeps the link up.
 | `!sound <i>` | deck to PC | Sound `i` (0-11) was pressed: play it. A new sound stops the last one. |
 | `@sndplay <i> dur=<s>` | PC to deck | Playing, for this long. `err=nofile` when the sound has no file. |
 | `!soundstop` | deck to PC | Stop the sound playing. |
+| `@snd d=... p=<id>,<id>,... \| ...` | PC to deck | `p=`: each sound's picture id (`0` = none). The deck drops removed ones and asks for missing ones. |
+| `!sndpicneed <i> <id>` | deck to PC | Send sound i's picture (USB only). |
+| `@spv i=<i> id=<id> n=<chunks>`, `@spd <k> <base64>`, `@spe i=<i> id=<id>` | PC to deck | The picture: 110 x 90 RGB565 little-endian, 900 base64 characters per chunk. Saved as /sp<i>.bin. |
 
 ## Phase 4: knobs
 

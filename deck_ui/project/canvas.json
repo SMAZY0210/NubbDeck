@@ -975,6 +975,90 @@
    "w": 480,
    "h": 320,
    "title": "Monitor today, for comparison"
+  },
+  "Sounds2.dc.html": {
+   "x": 2880,
+   "y": 1040,
+   "w": 480,
+   "h": 320,
+   "title": "Sounds, new: the 12 sounds right on the page (tap one to play)"
+  },
+  "Sounds2Playing.dc.html": {
+   "x": 3440,
+   "y": 1040,
+   "w": 480,
+   "h": 320,
+   "title": "Sounds, new: Drums playing (the tile fills; tap it again to stop)"
+  },
+  "Sounds2HighlightNoMusic.dc.html": {
+   "x": 4000,
+   "y": 1040,
+   "w": 480,
+   "h": 320,
+   "title": "Sounds, new: Knob 4 turns through the tiles, press plays"
+  },
+  "Sounds2Music.dc.html": {
+   "x": 4560,
+   "y": 1040,
+   "w": 480,
+   "h": 320,
+   "title": "Sounds, new: music playing: the song strip on top, smaller tiles"
+  },
+  "Sounds2Highlight.dc.html": {
+   "x": 2880,
+   "y": 1480,
+   "w": 480,
+   "h": 320,
+   "title": "Sounds, new: Knob 4 highlighter with music"
+  },
+  "Sounds2NoPc.dc.html": {
+   "x": 3440,
+   "y": 1480,
+   "w": 480,
+   "h": 320,
+   "title": "Sounds, new: PC app not connected"
+  },
+  "SoundsOld.dc.html": {
+   "x": 4000,
+   "y": 1480,
+   "w": 480,
+   "h": 320,
+   "title": "Sounds today"
+  },
+  "SoundsMusicOld.dc.html": {
+   "x": 4560,
+   "y": 1480,
+   "w": 480,
+   "h": 320,
+   "title": "Sounds today, with music"
+  },
+  "SoundPics.dc.html": {
+   "x": 2880,
+   "y": 1920,
+   "w": 480,
+   "h": 320,
+   "title": "Sound pictures: a picture fills the tile (sounds without one stay plain)"
+  },
+  "SoundPicsPlaying.dc.html": {
+   "x": 3440,
+   "y": 1920,
+   "w": 480,
+   "h": 320,
+   "title": "Sound pictures: Drums playing (blue outline, bar, Stop)"
+  },
+  "SoundPicsHighlight.dc.html": {
+   "x": 4000,
+   "y": 1920,
+   "w": 480,
+   "h": 320,
+   "title": "Sound pictures: Knob 4 highlighter"
+  },
+  "SoundPicsMusic.dc.html": {
+   "x": 4560,
+   "y": 1920,
+   "w": 480,
+   "h": 320,
+   "title": "Sound pictures: with music (the same picture, cropped to the small tile)"
   }
  },
  "order": [
@@ -1115,9 +1199,28 @@
   "Monitor2Game.dc.html",
   "Monitor2Highlight.dc.html",
   "Monitor2Offline.dc.html",
-  "MonitorOld.dc.html"
+  "MonitorOld.dc.html",
+  "Sounds2.dc.html",
+  "Sounds2Playing.dc.html",
+  "Sounds2HighlightNoMusic.dc.html",
+  "Sounds2Music.dc.html",
+  "Sounds2Highlight.dc.html",
+  "Sounds2NoPc.dc.html",
+  "SoundsOld.dc.html",
+  "SoundsMusicOld.dc.html",
+  "SoundPics.dc.html",
+  "SoundPicsPlaying.dc.html",
+  "SoundPicsHighlight.dc.html",
+  "SoundPicsMusic.dc.html"
  ],
  "notes": {
+  "snd2": {
+   "x": 2880,
+   "y": 950,
+   "text": "Sounds, redesigned (Nov 27)",
+   "kind": "title1",
+   "maxW": 2200
+  },
   "mon2": {
    "x": 2480,
    "y": -90,

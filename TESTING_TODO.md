@@ -3,6 +3,16 @@
 Things built but not yet checked on the real hardware, newest first. Tick them off as they pass;
 note anything odd next to the item.
 
+## Sounds page and sound pictures
+
+- [ ] Sounds: 12 tiles; a tap plays, a tap on the playing one stops it
+- [ ] Music playing: song strip on top with buttons; tiles in two rows of six
+- [ ] Knob 4: press shows the highlighter, turn moves it, press plays
+- [ ] PC app closed: tiles dim, "Sounds play on the PC" card
+- [ ] PC app, Sounds: click a picture square (or drop an image), frame it, Save to the deck: the tile shows it within a few seconds
+- [ ] Remove picture: the plain tile comes back
+- [ ] Restart the deck: pictures are still there
+
 ## Monitor, redesigned
 
 - [x] Monitor: round gauges for CPU, GPU and RAM with the name in the gap; no graph

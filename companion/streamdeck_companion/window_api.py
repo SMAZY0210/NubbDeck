@@ -147,7 +147,26 @@ class WindowApi:
                            "default_name": DEFAULT_NAMES[i]} for i, s in enumerate(b.slots)],
                 "outputs": b.outputs(), "output": self._app.settings.get("sound_device"),
                 "volume": self._app.settings.get("sound_volume"), "folder": b.folder,
-                "output2": self._app.settings.get("sound_device2"), "volume2": self._app.settings.get("sound_volume2")}
+                "output2": self._app.settings.get("sound_device2"), "volume2": self._app.settings.get("sound_volume2"),
+                "pics": [b.pic_id(i) for i in range(len(b.slots))]}
+
+    def sound_picture(self, i):
+        """Sound i's picture as base64 RGB565 (110 x 90), or None."""
+        import base64
+        data = self._app.sounds.picture(int(i))
+        return base64.b64encode(data).decode() if data else None
+
+    def sound_picture_set(self, i, b64):
+        import base64
+        try:
+            self._app.sounds.set_picture(int(i), base64.b64decode(b64))
+        except Exception as e:
+            return {"error": str(e), **self.sounds()}
+        return self.sounds()
+
+    def sound_picture_clear(self, i):
+        self._app.sounds.clear_picture(int(i))
+        return self.sounds()
 
     def choose_sound(self, i):
         import webview

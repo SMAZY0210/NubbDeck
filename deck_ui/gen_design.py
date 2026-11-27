@@ -1367,6 +1367,128 @@ files_mon2 = {
  "MonitorOld.dc.html": ("Monitor today, for comparison", monitor_board()),
 }
 
+# ---- Sounds, redesigned: the sound tiles right on the page (tap one), a song strip on top while music plays ----
+SND2 = [("Airhorn", "0:03"), ("Laugh", "0:02"), ("Drums", "0:02"), ("Bell", "0:01"), ("Win", "0:04"), ("Fail", "0:03"),
+        ("Intro", "0:08"), ("Crowd", "0:05"), ("Boo", "0:02"), ("Ding", "0:01"), ("Rimshot", "0:01"), ("", "")]
+
+def snd_tile(i, x, y, w, h, playing=None, hl=False, off=False, big=True):
+    name, ln = SND2[i]
+    if not name:   # no file in that slot
+        return (f'<div style="position: absolute; left: {x}px; top: {y}px; width: {w}px; height: {h}px; box-sizing: border-box; border-radius: 8px; border: 1px dashed {LINE}; '
+                f'display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px">{t(str(i + 1), 14, MUTED)}{t("No sound", 14, MUTED)}</div>')
+    on = playing is not None
+    bg = ACC if on else SURF
+    ink = BG if on else (MUTED if off else INK)
+    sub = BG if on else MUTED
+    nm = 20 if big else 14
+    prog = (f'<div style="position: absolute; left: 0; bottom: 0; height: 5px; width: {playing}%; background: {BG}; opacity: .55; border-radius: 0 3px 0 8px"></div>' if on else "")
+    right = t("■ Stop", 14, BG) if on else t(ln, 14, sub)
+    return (f'<div style="position: absolute; left: {x}px; top: {y}px; width: {w}px; height: {h}px; box-sizing: border-box; border-radius: 8px; background: {bg}; overflow: hidden; '
+            f'{"border: 3px solid " + ACC + "; box-shadow: inset 0 0 0 2px " + BG + ";" if hl else ""} padding: {6 if big else 5}px {10 if big else 7}px; display: flex; flex-direction: column; justify-content: space-between">'
+            f'<div style="display: flex; justify-content: space-between; align-items: center">{t(str(i + 1), 14, sub)}{icon("wave", 16, sub, 2) if big else ""}</div>'
+            f'<span style="font-size: {nm}px; line-height: {round(nm * 1.2)}px; color: {ink}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{name}</span>'
+            f'<div style="display: flex; justify-content: {"space-between" if big else "flex-start"}">{right}</div>{prog}</div>')
+
+def snd_grid4(playing_i=None, pct=40, hl=None, off=False):
+    """No music: 4 x 3 big tiles."""
+    w, h, gx, gy = 110, 86, 8, 9
+    return "".join(snd_tile(i, 8 + (i % 4) * (w + gx), 36 + (i // 4) * (h + gy), w, h, pct if i == playing_i else None, hl == i, off) for i in range(12))
+
+def snd_grid6(playing_i=None, pct=40, hl=None):
+    """Music playing: 6 x 2 smaller tiles under the song strip."""
+    w, h, gx, gy = 72, 90, 6, 8
+    return "".join(snd_tile(i, 8 + (i % 6) * (w + gx), 124 + (i // 6) * (h + gy), w, h, pct if i == playing_i else None, hl == i, big=False) for i in range(12))
+
+def song_strip(playing=True):
+    def b(ic, primary=False):
+        return (f'<div style="width: 46px; height: 40px; border-radius: 20px; background: {ACC if primary else BG}; border: 1px solid {ACC if primary else LINE}; '
+                f'display: flex; align-items: center; justify-content: center; flex: none">{icon(ic, 18, BG if primary else INK, 2)}</div>')
+    return card(8, 36, 464, 80,
+                f'<div style="height: 100%; box-sizing: border-box; padding: 6px 10px 12px; display: flex; align-items: center; gap: 12px; position: relative">'
+                f'{cover(58, "")}<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">'
+                f'<div style="display: flex; align-items: center; gap: 6px">{icon("music", 14, ACC, 2)}{t(("Spotify" if playing else "Paused, Spotify"), 14, MUTED)}</div>'
+                f'<span style="font-size: 20px; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">[Song title]</span>'
+                f'<span style="font-size: 14px; line-height: 17px; color: {MUTED}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">[Artist] · 1:42 / 3:58</span></div>'
+                f'<div style="display: flex; gap: 6px">{b("prev")}{b("pause" if playing else "play", True)}{b("next")}</div>'
+                f'<div style="position: absolute; left: 80px; right: 10px; bottom: 5px">{bar(43, ACC, 3)}</div></div>')
+
+def snd_status(right):
+    return status("Sounds", 2, clock=False).replace('<div style="flex: 1"></div>', '<div style="flex: 1"></div>' + right, 1)
+
+def vol_pill(v=70):
+    return (f'<div style="display: flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px 0 6px; border-radius: 11px; background: {SURF}">'
+            f'{icon("volume", 14, INK, 2)}{t(f"{v}%", 14)}</div>')
+
+sounds2 = snd_status(vol_pill()) + snd_grid4()
+sounds2_play = snd_status(vol_pill()) + snd_grid4(playing_i=2, pct=55)
+sounds2_music = snd_status(vol_pill()) + song_strip() + snd_grid6(playing_i=0, pct=30)
+sounds2_hl = snd_status(vol_pill()) + song_strip() + snd_grid6(hl=4)
+sounds2_hl_nomusic = snd_status(vol_pill()) + snd_grid4(hl=5)
+sounds2_off = (snd_status(vol_pill()) + snd_grid4(off=True)
+               + card(64, 132, 352, 88, f'<div style="height: 100%; box-sizing: border-box; padding: 12px 16px; display: flex; align-items: center; gap: 14px">{icon("pcoff", 36, HIGH)}'
+                      f'<div style="display: flex; flex-direction: column; gap: 2px">{t("Sounds play on the PC", 20)}{t("Open the Streamdeck app to use them", 14, MUTED)}</div></div>',
+                      f"border: 2px solid {LINE}"))
+
+files_snd2 = {
+ "Sounds2.dc.html": ("Sounds, new: the 12 sounds right on the page (tap one to play)", sounds2),
+ "Sounds2Playing.dc.html": ("Sounds, new: Drums playing (the tile fills; tap it again to stop)", sounds2_play),
+ "Sounds2HighlightNoMusic.dc.html": ("Sounds, new: Knob 4 turns through the tiles, press plays", sounds2_hl_nomusic),
+ "Sounds2Music.dc.html": ("Sounds, new: music playing: the song strip on top, smaller tiles", sounds2_music),
+ "Sounds2Highlight.dc.html": ("Sounds, new: Knob 4 highlighter with music", sounds2_hl),
+ "Sounds2NoPc.dc.html": ("Sounds, new: PC app not connected", sounds2_off),
+ "SoundsOld.dc.html": ("Sounds today", sound),
+ "SoundsMusicOld.dc.html": ("Sounds today, with music", sounds_controls),
+}
+
+# ---- Sound pictures: a picture from the PC app fills the tile; name and length on a dark fade ----
+PICS = {0: ("#F2B544", "#E5575B", "horn"), 1: ("#8E6CF0", "#2E9BE8", "smile"), 2: ("#3A3550", "#7D5BA6", "drum"),
+        4: ("#3CCB7F", "#1E7A5C", "star"), 5: ("#5B6170", "#2A313B", "flag"), 6: ("#2E9BE8", "#173A5C", "music"),
+        8: ("#E5575B", "#6A2230", "smile"), 10: ("#C98A3A", "#5A3A1A", "drum")}
+
+def pic_bg(i, w, h):
+    a, b, ic = PICS[i]
+    glyph = icon(ic if ic in ICONS else "wave", int(min(w, h) * .62), "rgba(255,255,255,.55)", 1.5)
+    return (f'<div role="img" aria-label="[Picture]" style="position: absolute; inset: 0; background: linear-gradient(135deg, {a}, {b}); display: flex; align-items: center; justify-content: center; padding-bottom: {h // 5}px">'
+            f'{glyph}</div><div style="position: absolute; left: 0; right: 0; bottom: 0; height: 60%; background: linear-gradient(transparent, rgba(0,0,0,.78))"></div>')
+
+def pic_tile(i, x, y, w, h, playing=None, hl=False, big=True, off=False):
+    if i not in PICS:
+        return snd_tile(i, x, y, w, h, playing, hl, off, big)
+    name, ln = SND2[i]
+    on = playing is not None
+    nm = 20 if big else 14
+    border = ""
+    num = f'<span style="position: absolute; left: 6px; top: 5px; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 9px; background: rgba(0,0,0,.55); font-size: 12px; line-height: 18px; color: #fff; text-align: center">{i + 1}</span>'
+    stop = (f'<span style="position: absolute; right: 6px; top: 5px; height: 18px; padding: 0 6px; border-radius: 9px; background: {ACC}; font-size: 12px; line-height: 18px; color: {BG}">{"■ Stop" if big else "■"}</span>' if on else "")
+    prog = f'<div style="position: absolute; left: 0; bottom: 0; height: 5px; width: {playing}%; background: {ACC}"></div>' if on else ""
+    dim = '<div style="position: absolute; inset: 0; background: rgba(14,17,22,.6)"></div>' if off else ""
+    ring = (f'<div style="position: absolute; inset: 0; border-radius: 8px; border: 3px solid {ACC}"></div>' if (on or hl) else "")
+    return (f'<div style="position: absolute; left: {x}px; top: {y}px; width: {w}px; height: {h}px; border-radius: 8px; overflow: hidden; {border}">'
+            f'{pic_bg(i, w, h)}{num}{stop}'
+            f'<div style="position: absolute; left: {8 if big else 6}px; right: {8 if big else 6}px; bottom: {8 if big else 6}px; display: flex; flex-direction: column">'
+            f'<span style="font-size: {nm}px; line-height: {round(nm * 1.2)}px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 2px #000">{name}</span>'
+            f'{t(ln, 12 if not big else 14, "rgba(255,255,255,.75)")}</div>{prog}{dim}{ring}</div>')
+
+def pic_grid4(playing_i=None, pct=40, hl=None, off=False):
+    w, h, gx, gy = 110, 86, 8, 9
+    return "".join(pic_tile(i, 8 + (i % 4) * (w + gx), 36 + (i // 4) * (h + gy), w, h, pct if i == playing_i else None, hl == i, True, off) for i in range(12))
+
+def pic_grid6(playing_i=None, pct=40, hl=None):
+    w, h, gx, gy = 72, 90, 6, 8
+    return "".join(pic_tile(i, 8 + (i % 6) * (w + gx), 124 + (i // 6) * (h + gy), w, h, pct if i == playing_i else None, hl == i, False) for i in range(12))
+
+sounds_pics = snd_status(vol_pill()) + pic_grid4()
+sounds_pics_play = snd_status(vol_pill()) + pic_grid4(playing_i=2, pct=55)
+sounds_pics_music = snd_status(vol_pill()) + song_strip() + pic_grid6(playing_i=0, pct=30)
+sounds_pics_hl = snd_status(vol_pill()) + pic_grid4(hl=4)
+
+files_snd2.update({
+ "SoundPics.dc.html": ("Sound pictures: a picture fills the tile (sounds without one stay plain)", sounds_pics),
+ "SoundPicsPlaying.dc.html": ("Sound pictures: Drums playing (blue outline, bar, Stop)", sounds_pics_play),
+ "SoundPicsHighlight.dc.html": ("Sound pictures: Knob 4 highlighter", sounds_pics_hl),
+ "SoundPicsMusic.dc.html": ("Sound pictures: with music (the same picture, cropped to the small tile)", sounds_pics_music),
+})
+
 files_more = {
  "MusicControls.dc.html": ("Sounds: Previous, Play/Pause, Next (tap, or Knob 4)", sounds_controls),
  "LockMusicControls.dc.html": ("Lock screen: the song line gets the same three buttons", lock_music_ctrl),
@@ -1490,6 +1612,8 @@ for fn, (ti, body) in files_more.items():
     files[fn] = (ti, 480, 320, body)
 for fn, (ti, body) in files_mon2.items():
     files[fn] = (ti, 480, 320, body)
+for fn, (ti, body) in files_snd2.items():
+    files[fn] = (ti, 480, 320, body)
 os.makedirs(OUT, exist_ok=True)
 for fn, (ti, w, h, body) in files.items():
     with open(os.path.join(OUT, fn), "w", encoding="utf-8", newline="\n") as fh:
@@ -1546,8 +1670,10 @@ for i, fn in enumerate(files_more):
     boards[fn] = dict(x=(i % 4) * 560, y=14980 + (i // 4) * 440, w=480, h=320, title=files[fn][0])
 for i, fn in enumerate(files_mon2):
     boards[fn] = dict(x=2480 + (i % 3) * 560, y=(i // 3) * 440, w=480, h=320, title=files[fn][0])
+for i, fn in enumerate(files_snd2):
+    boards[fn] = dict(x=2880 + (i % 4) * 560, y=1040 + (i // 4) * 440, w=480, h=320, title=files[fn][0])
 canvas = {"v": 3, "createdOnFiles": {"v": 1, "at": "2026-11-06T00:00:00Z"}, "title": "StreamdeckV2 UI Design", "launch": {"view": "canvas"}, "pages": [], "boards": boards, "order": list(boards),
- "notes": {"mon2": {"x": 2480, "y": -90, "text": "Monitor, redesigned (Nov 27)", "kind": "title1", "maxW": 1600}, "pages": {"x": 0, "y": 800, "text": "Lock screen and pages", "kind": "title1", "maxW": 2720}, "states": {"x": 0, "y": 1500, "text": "Shown only when needed", "kind": "title1", "maxW": 3280}, "highlight": {"x": 0, "y": 2200, "text": "Knob 4 highlighter and focus", "kind": "title1", "maxW": 3280}, "themes": {"x": 0, "y": 2900, "text": "Themes", "kind": "title1", "maxW": 3280}, "weather": {"x": 0, "y": 4040, "text": "Weather, region and Wi-Fi", "kind": "title1", "maxW": 4870}, "timer": {"x": 0, "y": 5240, "text": "Timer (Pomodoro)", "kind": "title1", "maxW": 3840}, "robot": {"x": 0, "y": 5940, "text": "Robot face", "kind": "title1", "maxW": 2160}, "sleep": {"x": 0, "y": 6640, "text": "Night sleep", "kind": "title1", "maxW": 3280}, "forecast": {"x": 0, "y": 7340, "text": "Forecast (Home, press Knob 4 twice; press once or hold to go back)", "kind": "title1", "maxW": 2160}, "reactions": {"x": 0, "y": 8040, "text": "Robot reactions", "kind": "title1", "maxW": 2160}, "timers": {"x": 0, "y": 8740, "text": "More timers (press the timer's title to pick one)", "kind": "title1", "maxW": 3840}, "calendar": {"x": 0, "y": 9440, "text": "Calendar (replaces the usage cards once linked)", "kind": "title1", "maxW": 3190}, "lockclocks": {"x": 0, "y": 10540, "text": "Two clocks on the lock screen (optional: Settings, Lock screen clocks)", "kind": "title1", "maxW": 3840}, "worldmany": {"x": 0, "y": 11240, "text": "World clocks: choose how many, scroll with Knob 4", "kind": "title1", "maxW": 2160}, "companion": {"x": 0, "y": 11940, "text": "With the PC companion app: music, keys per app, real stats", "kind": "title1", "maxW": 3840}, "touch": {"x": 0, "y": 12640, "text": "Touch: swipe between pages, tap anything Knob 4 can highlight", "kind": "title1", "maxW": 2720}, "games": {"x": 0, "y": 13340, "text": "PC games: frame rate on Monitor (PresentMon, through the PC app)", "kind": "title1", "maxW": 1040}, "remote": {"x": 0, "y": 14040, "text": "From anywhere: the deck reaches the PC over the internet (encrypted, through a relay)", "kind": "title1", "maxW": 2720}, "more": {"x": 0, "y": 14740, "text": "Music controls, song line on Home, mic mute light, notifications", "kind": "title1", "maxW": 2160}}, "designSystems": []}
+ "notes": {"snd2": {"x": 2880, "y": 950, "text": "Sounds, redesigned (Nov 27)", "kind": "title1", "maxW": 2200}, "mon2": {"x": 2480, "y": -90, "text": "Monitor, redesigned (Nov 27)", "kind": "title1", "maxW": 1600}, "pages": {"x": 0, "y": 800, "text": "Lock screen and pages", "kind": "title1", "maxW": 2720}, "states": {"x": 0, "y": 1500, "text": "Shown only when needed", "kind": "title1", "maxW": 3280}, "highlight": {"x": 0, "y": 2200, "text": "Knob 4 highlighter and focus", "kind": "title1", "maxW": 3280}, "themes": {"x": 0, "y": 2900, "text": "Themes", "kind": "title1", "maxW": 3280}, "weather": {"x": 0, "y": 4040, "text": "Weather, region and Wi-Fi", "kind": "title1", "maxW": 4870}, "timer": {"x": 0, "y": 5240, "text": "Timer (Pomodoro)", "kind": "title1", "maxW": 3840}, "robot": {"x": 0, "y": 5940, "text": "Robot face", "kind": "title1", "maxW": 2160}, "sleep": {"x": 0, "y": 6640, "text": "Night sleep", "kind": "title1", "maxW": 3280}, "forecast": {"x": 0, "y": 7340, "text": "Forecast (Home, press Knob 4 twice; press once or hold to go back)", "kind": "title1", "maxW": 2160}, "reactions": {"x": 0, "y": 8040, "text": "Robot reactions", "kind": "title1", "maxW": 2160}, "timers": {"x": 0, "y": 8740, "text": "More timers (press the timer's title to pick one)", "kind": "title1", "maxW": 3840}, "calendar": {"x": 0, "y": 9440, "text": "Calendar (replaces the usage cards once linked)", "kind": "title1", "maxW": 3190}, "lockclocks": {"x": 0, "y": 10540, "text": "Two clocks on the lock screen (optional: Settings, Lock screen clocks)", "kind": "title1", "maxW": 3840}, "worldmany": {"x": 0, "y": 11240, "text": "World clocks: choose how many, scroll with Knob 4", "kind": "title1", "maxW": 2160}, "companion": {"x": 0, "y": 11940, "text": "With the PC companion app: music, keys per app, real stats", "kind": "title1", "maxW": 3840}, "touch": {"x": 0, "y": 12640, "text": "Touch: swipe between pages, tap anything Knob 4 can highlight", "kind": "title1", "maxW": 2720}, "games": {"x": 0, "y": 13340, "text": "PC games: frame rate on Monitor (PresentMon, through the PC app)", "kind": "title1", "maxW": 1040}, "remote": {"x": 0, "y": 14040, "text": "From anywhere: the deck reaches the PC over the internet (encrypted, through a relay)", "kind": "title1", "maxW": 2720}, "more": {"x": 0, "y": 14740, "text": "Music controls, song line on Home, mic mute light, notifications", "kind": "title1", "maxW": 2160}}, "designSystems": []}
 with open(os.path.join(OUT, "canvas.json"), "w", encoding="utf-8", newline="\n") as fh:
     json.dump(canvas, fh, indent=1)
 print("wrote", len(files) + 1, "files")

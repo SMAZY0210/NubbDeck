@@ -256,6 +256,7 @@ static bool sleepShown = false;   // the lock screen is showing the sleeping rob
 static lv_obj_t *wSleepLine;
 static lv_obj_t *wLock2Time, *wLock2AmPm, *wLock2Day, *wLock1Time, *wLock1AmPm;   // two clocks on the lock screen
 static uint32_t robotShowMs();
+static void startSound(int i);
 static Robot *lockRobot = nullptr, *alertRobot = nullptr;
 static bool robotShowing = false;
 static RobotExpr robotExpr = RB_NEUTRAL;
@@ -275,6 +276,19 @@ static uint32_t soundNoteUntil = 0;
 
 static int playing = -1;
 static uint32_t playStart = 0;
+
+// Sound pictures: one per sound, from the PC app (110 x 90 RGB565, little-endian, row by row).
+// Kept in LittleFS (/sp<i>.bin: 12-byte id, then the pixels) and in PSRAM while the deck runs.
+static const int SPIC_W = 110, SPIC_H = 90, SPIC_BYTES = SPIC_W * SPIC_H * 2, SPIC_CHUNK = 675;
+static uint8_t *sndPic[12];
+static char sndPicId[12][12];
+static char sndPicWant[12][12];        // the id the PC says each sound's picture has ("0": none, "": not told)
+static lv_image_dsc_t sndPicDsc[12];
+static uint8_t *spIn = nullptr;        // a picture arriving
+static int spInSlot = -1, spInChunks = 0;
+static char spInId[12] = "";
+static uint64_t spInGot = 0;
+static uint32_t spAskedAt = 0;
 
 // PC stats, from the companion app (companion/PROTOCOL.md). -1 = the PC can't read it.
 struct Stats {
@@ -1730,7 +1744,7 @@ static lv_obj_t *mediaButton(lv_obj_t *parent, int x, int y, const char *sym, bo
     return b;
 }
 
-static void musicCard() {
+[[maybe_unused]] static void musicCard() {
     const ThemeColors &th = theme();
     lv_obj_t *c = card(scr, 8, 36, 464, 196);
     coverImage(c, 14, 12, COVER_PX);
@@ -1767,7 +1781,7 @@ static void musicCard() {
 }
 
 // Sounds while music plays on the PC: the music on top, the deck's sounds below
-static void buildSoundsWithMusic() {
+[[maybe_unused]] static void buildSoundsWithMusic() {
     const ThemeColors &th = theme();
     musicCard();
     lv_obj_t *c = card(scr, 8, 240, 464, 72);
@@ -1840,60 +1854,228 @@ static lv_obj_t *musicPill(lv_obj_t *parent) {
 
 static bool musicOnLock() { return musicOnLockOn && musicActive() && (music.playing || millis() - musicPlayedMs < 600000UL); }
 
+// ---- Sound pictures ----
+static void sndPicDescribe(int i) {
+    lv_image_dsc_t &d = sndPicDsc[i];
+    d = {};
+    d.header.magic = LV_IMAGE_HEADER_MAGIC;
+    d.header.cf = LV_COLOR_FORMAT_RGB565;
+    d.header.w = SPIC_W;
+    d.header.h = SPIC_H;
+    d.header.stride = SPIC_W * 2;
+    d.data_size = SPIC_BYTES;
+    d.data = sndPic[i];
+}
+
+static void sndPicsLoad() {
+    for (int i = 0; i < 12; i++) {
+        char path[16];
+        snprintf(path, sizeof(path), "/sp%d.bin", i);
+        sndPicId[i][0] = 0;
+        if (!LittleFS.exists(path)) continue;
+        File f = LittleFS.open(path, "r");
+        if (!f) continue;
+        if (f.size() == 12 + SPIC_BYTES) {
+            if (!sndPic[i]) sndPic[i] = (uint8_t *)heap_caps_malloc(SPIC_BYTES, MALLOC_CAP_SPIRAM);
+            if (sndPic[i] && f.read((uint8_t *)sndPicId[i], 12) == 12 && f.read(sndPic[i], SPIC_BYTES) == SPIC_BYTES) {
+                sndPicId[i][11] = 0;
+                sndPicDescribe(i);
+            } else {
+                sndPicId[i][0] = 0;
+            }
+        }
+        f.close();
+    }
+}
+
+static bool sndPicSave(int i, const char *id, const uint8_t *px) {
+    if (!sndPic[i]) sndPic[i] = (uint8_t *)heap_caps_malloc(SPIC_BYTES, MALLOC_CAP_SPIRAM);
+    if (!sndPic[i]) return false;
+    memcpy(sndPic[i], px, SPIC_BYTES);
+    strlcpy(sndPicId[i], id, sizeof(sndPicId[i]));
+    sndPicDescribe(i);
+    char path[16], idBuf[12] = {};
+    snprintf(path, sizeof(path), "/sp%d.bin", i);
+    strlcpy(idBuf, id, sizeof(idBuf));
+    File f = LittleFS.open(path, "w");
+    if (!f) return false;
+    bool ok = f.write((const uint8_t *)idBuf, 12) == 12 && f.write(px, SPIC_BYTES) == SPIC_BYTES;
+    f.close();
+    return ok;
+}
+
+static void sndPicDrop(int i) {
+    char path[16];
+    snprintf(path, sizeof(path), "/sp%d.bin", i);
+    if (LittleFS.exists(path)) LittleFS.remove(path);
+    sndPicId[i][0] = 0;   // the PSRAM copy stays allocated for the next picture
+}
+
+static bool sndPicShown(int i) { return sndPic[i] && sndPicId[i][0]; }
+
+// Once a second with the PC app there: ask for one picture the deck doesn't have yet
+static void sndPicTick() {
+    if (millis() - spAskedAt < 6000) return;
+    for (int i = 0; i < 12; i++) {
+        const char *w = sndPicWant[i];
+        if (w[0] && strcmp(w, "0") && strcmp(w, sndPicId[i])) {
+            spAskedAt = millis();
+            if (!spAskedAt) spAskedAt = 1;
+            pcPrintf("!sndpicneed %d %s\n", i, w);
+            return;
+        }
+    }
+}
+
+// ---- The Sounds page: the 12 sounds as tiles; a song strip on top while music plays ----
+static void stopSound() {
+    if (playing >= 0) pcPrintf("!soundstop\n");
+    playing = -1;
+}
+
+static void toggleSound(int i) {
+    if (i == playing) stopSound();
+    else startSound(i);
+}
+
+static void soundTile(int i, int x, int y, int w, int h, bool big, bool hl, bool off) {
+    const ThemeColors &th = theme();
+    bool on = i == playing;
+    bool pic = sndPicShown(i);
+    char num[4];
+    snprintf(num, sizeof(num), "%d", i + 1);
+    if (!pic && soundsFromPc && SOUND_SECONDS[i] <= 0) {   // no file in this slot
+        lv_obj_t *e = box(scr, x, y, w, h, th.bg);
+        lv_obj_set_style_border_color(e, col(hl ? th.accent : th.line), 0);
+        lv_obj_set_style_border_width(e, hl ? 3 : 1, 0);
+        text(e, F14, th.muted, LV_ALIGN_CENTER, 0, -10, num);
+        text(e, F14, th.muted, LV_ALIGN_CENTER, 0, 10, "No sound");
+        tapTarget(e, TT_SOUND, i);
+        return;
+    }
+    char len[12];
+    if (SOUND_SECONDS[i] > 0) mmss(len, sizeof(len), (int)(SOUND_SECONDS[i] + 0.5f));
+    else len[0] = 0;
+    lv_obj_t *c;
+    if (pic) {
+        c = box(scr, x, y, w, h, th.surface);
+        lv_obj_t *img = lv_image_create(c);
+        lv_image_set_src(img, &sndPicDsc[i]);
+        lv_obj_set_pos(img, 0, 0);
+        lv_obj_set_size(img, w, h);
+        lv_image_set_inner_align(img, LV_IMAGE_ALIGN_CENTER);   // the small tiles show the middle
+        lv_obj_set_style_radius(img, 8, 0);
+        lv_obj_set_style_clip_corner(img, true, 0);
+        lv_obj_t *fade = box(c, 0, h * 2 / 5, w, h - h * 2 / 5, 0x000000);   // the name sits on a dark fade
+        lv_obj_set_style_bg_grad_color(fade, lv_color_black(), 0);
+        lv_obj_set_style_bg_grad_dir(fade, LV_GRAD_DIR_VER, 0);
+        lv_obj_set_style_bg_main_opa(fade, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_bg_grad_opa(fade, 200, 0);
+        lv_obj_t *badge = box(c, 6, 5, 20, 18, 0x000000, 9);
+        lv_obj_set_style_bg_opa(badge, 140, 0);
+        text(badge, F14, 0xFFFFFF, LV_ALIGN_CENTER, 0, 0, num);
+        if (strlen(num) > 1) lv_obj_set_width(badge, 26);
+        if (on) {
+            lv_obj_t *st = box(c, 0, 5, big ? 56 : 22, 18, th.accent, 9);
+            lv_obj_align(st, LV_ALIGN_TOP_RIGHT, -6, 5);
+            text(st, F14, th.bg, LV_ALIGN_CENTER, 0, 0, big ? LV_SYMBOL_STOP " Stop" : LV_SYMBOL_STOP);
+        }
+        lv_obj_t *n = text(c, big ? F20 : F14, 0xFFFFFF, LV_ALIGN_BOTTOM_LEFT, big ? 8 : 6, big ? -24 : -22, SOUND_NAMES[i]);
+        oneLine(n);
+        lv_obj_set_width(n, w - (big ? 16 : 12));
+        text(c, F14, 0xC8CCD2, LV_ALIGN_BOTTOM_LEFT, big ? 8 : 6, -6, len);
+        if (on) wPlayBar = bar(c, 0, h - 5, w, 5, 0, col(th.accent));
+        if (off) {
+            lv_obj_t *dim = box(c, 0, 0, w, h, th.bg);
+            lv_obj_set_style_bg_opa(dim, 150, 0);
+        }
+    } else {
+        c = box(scr, x, y, w, h, on ? th.accent : th.surface);
+        uint32_t ink = on ? th.bg : (off ? th.muted : th.ink), sub = on ? th.bg : th.muted;
+        text(c, F14, sub, LV_ALIGN_TOP_LEFT, big ? 10 : 7, 5, num);
+        if (big) text(c, F14, sub, LV_ALIGN_TOP_RIGHT, -10, 5, LV_SYMBOL_AUDIO);
+        lv_obj_t *n = text(c, big ? F20 : F14, ink, LV_ALIGN_LEFT_MID, big ? 10 : 7, big ? 0 : 2, SOUND_NAMES[i]);
+        oneLine(n);
+        lv_obj_set_width(n, w - (big ? 20 : 14));
+        text(c, F14, sub, LV_ALIGN_BOTTOM_LEFT, big ? 10 : 7, -6, on ? LV_SYMBOL_STOP " Stop" : len);
+        if (on) {
+            wPlayBar = bar(c, 0, h - 5, w, 5, 0, col(th.bg));
+            lv_obj_set_style_bg_opa(wPlayBar, LV_OPA_TRANSP, LV_PART_MAIN);
+            lv_obj_set_style_bg_opa(wPlayBar, 140, LV_PART_INDICATOR);
+        }
+    }
+    if (hl || (on && pic)) {
+        lv_obj_set_style_border_color(c, col(th.accent), 0);
+        lv_obj_set_style_border_width(c, 3, 0);
+        lv_obj_set_style_border_post(c, true, 0);   // over the picture
+    }
+    tapTarget(c, TT_SOUND, i);
+}
+
+// Previous, Play/Pause, Next on the song strip
+static void stripButton(lv_obj_t *parent, int x, const char *sym, bool primary, int idx) {
+    const ThemeColors &th = theme();
+    lv_obj_t *b = box(parent, x, 18, 46, 40, primary ? th.accent : th.bg, 20);
+    if (!primary) {
+        lv_obj_set_style_border_color(b, col(th.line), 0);
+        lv_obj_set_style_border_width(b, 1, 0);
+    }
+    text(b, F20, primary ? th.bg : th.ink, LV_ALIGN_CENTER, 0, 0, sym);
+    tapTarget(b, TT_MEDIA, idx);
+}
+
+static void songStrip() {
+    const ThemeColors &th = theme();
+    lv_obj_t *c = card(scr, 8, 36, 464, 80);
+    coverImage(c, 10, 8, 58);
+    char top[48];
+    snprintf(top, sizeof(top), "%s  %s", music.playing ? LV_SYMBOL_AUDIO : LV_SYMBOL_PAUSE, music.app[0] ? music.app : (music.playing ? "Now playing" : "Paused"));
+    lv_obj_t *a = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 80, 5, top);
+    oneLine(a);
+    lv_obj_set_width(a, 214);
+    lv_obj_t *t = text(c, F20, th.ink, LV_ALIGN_TOP_LEFT, 80, 22, music.title);
+    oneLine(t);
+    lv_obj_set_width(t, 214);
+    lv_obj_t *ar = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 80, 48, music.artist[0] ? music.artist : music.album);
+    oneLine(ar);
+    lv_obj_set_width(ar, 140);
+    char d[12];
+    mmss(d, sizeof(d), music.dur);
+    wMusicPos = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 228, 48, "");
+    char dd[16];
+    snprintf(dd, sizeof(dd), "/ %s", d);
+    if (music.dur > 0) text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 266, 48, dd);
+    stripButton(c, 304, LV_SYMBOL_PREV, false, 0);
+    stripButton(c, 356, music.playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY, true, 1);
+    stripButton(c, 408, LV_SYMBOL_NEXT, false, 2);
+    wMusicBar = bar(c, 80, 72, 374, 3, 0, col(th.accent));
+}
+
 static void buildSounds() {
     const ThemeColors &th = theme();
     statusBar("Sounds", true);
-    if (mode == MODE_NONE && musicActive() && musicOnSoundsOn) {
-        buildSoundsWithMusic();
-        return;
-    }
-    if (mode == MODE_FOCUS) {
-        lv_obj_t *c = card(scr, 8, 36, 464, 276, true);
-        static char head[24], dur[12];
-        snprintf(head, sizeof(head), "Bank A, key %d", sel + 1);
-        if (SOUND_SECONDS[sel] > 0) mmss(dur, sizeof(dur), (int)(SOUND_SECONDS[sel] + 0.5f));
-        else snprintf(dur, sizeof(dur), soundsFromPc ? "No file" : "");
-        text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 14, head);
-        text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -16, 14, dur);
-        text(c, F40, th.accent, LV_ALIGN_TOP_LEFT, 16, 76, LV_SYMBOL_AUDIO);
-        text(c, F40, th.ink, LV_ALIGN_TOP_LEFT, 84, 76, SOUND_NAMES[sel]);
-        lv_obj_t *b = box(c, 16, 170, 426, 48, th.accent);
-        wPlayName = text(b, F20, th.bg, LV_ALIGN_CENTER, 0, 0, touchActive() ? LV_SYMBOL_PLAY "  Press or tap to play" : LV_SYMBOL_PLAY "  Press to play");
-        tapTarget(b, TT_PRESS);
-        text(c, F14, th.muted, LV_ALIGN_BOTTOM_MID, 0, -10, "Hold Knob 4 to go back");
-    } else if (mode == MODE_HIGHLIGHT) {
-        const int w = 61, h = 134, gapX = 6, gapY = 8;
-        for (int i = 0; i < 14; i++) {
-            int x = 8 + (i % 7) * (w + gapX), y = 36 + (i / 7) * (h + gapY);
-            if (i >= SOUND_COUNT) {
-                lv_obj_t *e = box(scr, x, y, w, h, th.bg);
-                lv_obj_set_style_border_color(e, col(th.line), 0);
-                lv_obj_set_style_border_width(e, 1, 0);
-                continue;
-            }
-            bool isPlaying = i == playing;
-            lv_obj_t *c = box(scr, x, y, w, h, isPlaying ? th.accent : th.surface);
-            tapTarget(c, TT_SOUND, i);
-            if (i == sel) {
-                lv_obj_set_style_border_color(c, col(th.accent), 0);
-                lv_obj_set_style_border_width(c, 3, 0);
-            }
-            uint32_t ink = isPlaying ? th.bg : th.ink;
-            text(c, F28, ink, LV_ALIGN_CENTER, 0, -14, LV_SYMBOL_AUDIO);
-            lv_obj_t *n = text(c, F14, ink, LV_ALIGN_CENTER, 0, 24, SOUND_NAMES[i]);
-            lv_obj_set_style_text_letter_space(n, -1, 0);
-        }
+    bool hl = mode == MODE_HIGHLIGHT, off = !pcConnected();
+    if (musicActive() && musicOnSoundsOn) {
+        songStrip();
+        for (int i = 0; i < 12; i++) soundTile(i, 8 + (i % 6) * 78, 124 + (i / 6) * 98, 72, 90, false, hl && sel == i, off);
     } else {
-        lv_obj_t *c = card(scr, 8, 36, 464, 276);
-        tapTarget(c, TT_PRESS);   // a tap shows the sounds, like a Knob 4 press
-        text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 14, playing >= 0 ? "Now playing" : "Nothing playing");
-        text(c, F14, th.accent, LV_ALIGN_TOP_RIGHT, -16, 14, "Bank A");
-        text(c, F40, th.accent, LV_ALIGN_TOP_LEFT, 16, 70, LV_SYMBOL_AUDIO);
-        wPlayName = text(c, F40, playing >= 0 ? th.ink : th.muted, LV_ALIGN_TOP_LEFT, 84, 70, playing >= 0 ? SOUND_NAMES[playing] : "Sounds");
-        wPlayBar = bar(c, 16, 154, 426, 10, 0, col(th.accent));
-        wPlayTime = text(c, F20, th.ink, LV_ALIGN_TOP_LEFT, 16, 174, "");
-        bool note = soundNote[0] && (int32_t)(soundNoteUntil - millis()) > 0;
-        text(c, F14, note ? th.warn : th.muted, LV_ALIGN_TOP_LEFT, 16, 234, note ? soundNote : LV_SYMBOL_VOLUME_MAX "  Knob 1 sets the PC's volume");
+        for (int i = 0; i < 12; i++) soundTile(i, 8 + (i % 4) * 118, 36 + (i / 4) * 95, 110, 86, true, hl && sel == i, off);
+    }
+    if (off) {   // the sounds live on the PC
+        lv_obj_t *c = card(scr, 64, 132, 352, 88);
+        lv_obj_set_style_border_color(c, col(th.line), 0);
+        lv_obj_set_style_border_width(c, 2, 0);
+        text(c, F40, th.high, LV_ALIGN_LEFT_MID, 18, 0, LV_SYMBOL_WARNING);
+        text(c, F20, th.ink, LV_ALIGN_TOP_LEFT, 76, 18, "Sounds play on the PC");
+        text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 76, 48, "Open the Streamdeck app to use them");
+    }
+    bool note = soundNote[0] && (int32_t)(soundNoteUntil - millis()) > 0;
+    if (note && !off) {   // "No file on the PC for Bell"
+        int w = textWidth(F14, soundNote) + 28;
+        lv_obj_t *n = box(scr, (480 - w) / 2, 276, w, 30, th.surface, 15);
+        lv_obj_set_style_border_color(n, col(th.warn), 0);
+        lv_obj_set_style_border_width(n, 1, 0);
+        text(n, F14, th.warn, LV_ALIGN_CENTER, 0, 0, soundNote);
     }
 }
 
@@ -3326,7 +3508,7 @@ static void refreshValues() {
         char a[12], b[12];
         mmss(a, sizeof(a), (int)elapsed);
         mmss(b, sizeof(b), (int)(len + 0.5f));
-        lv_label_set_text_fmt(wPlayTime, "%s / %s", a, b);
+        if (wPlayTime) lv_label_set_text_fmt(wPlayTime, "%s / %s", a, b);
     }
 }
 
@@ -4319,7 +4501,9 @@ static void mainPress() {
             }
             break;
         case MODE_HIGHLIGHT:
-            if (page == PAGE_MONITOR || page == PAGE_SOUNDS) {
+            if (page == PAGE_SOUNDS) {
+                toggleSound(sel);
+            } else if (page == PAGE_MONITOR) {
                 mode = MODE_FOCUS;
             } else if (page == PAGE_TIMER) {
                 if (sel == TM_TITLE) {
@@ -4764,9 +4948,8 @@ static void touchTap(int x, int y) {
             mainPress();
             break;
         case TT_SOUND:
-            mode = MODE_HIGHLIGHT;
-            sel = t.idx;
-            startSound(t.idx);
+            if (mode == MODE_HIGHLIGHT) sel = t.idx;
+            toggleSound(t.idx);
             rebuild();
             break;
         case TT_PRESS:
@@ -5237,6 +5420,51 @@ static void handlePcLine(char *line) {
             coverAskedAt = millis();
         }
         coverInId[0] = 0;
+    } else if (!strcmp(cmd, "spv")) {
+        // "spv i=<sound> id=<id> n=<chunks>": a sound's picture follows in n 'spd' lines
+        int i = -1, n = 0;
+        char id[12] = "";
+        for (char *kv = strtok_r(nullptr, " ", &save); kv; kv = strtok_r(nullptr, " ", &save)) {
+            if (!strncmp(kv, "i=", 2)) i = atoi(kv + 2);
+            else if (!strncmp(kv, "id=", 3)) strlcpy(id, kv + 3, sizeof(id));
+            else if (!strncmp(kv, "n=", 2)) n = atoi(kv + 2);
+        }
+        if (!spIn) spIn = (uint8_t *)heap_caps_malloc(SPIC_BYTES, MALLOC_CAP_SPIRAM);
+        if (spIn && i >= 0 && i < 12 && id[0] && n > 0 && n <= 64) {
+            spInSlot = i;
+            strlcpy(spInId, id, sizeof(spInId));
+            spInChunks = n;
+            spInGot = 0;
+        } else {
+            spInSlot = -1;
+        }
+    } else if (!strcmp(cmd, "spd")) {
+        // "spd <i> <base64>": chunk i, 900 base64 characters = 675 bytes (the last is shorter)
+        char *idx = strtok_r(nullptr, " ", &save), *b64 = strtok_r(nullptr, " ", &save);
+        if (spInSlot < 0 || !idx || !b64) return;
+        int i = atoi(idx);
+        if (i < 0 || i >= spInChunks) return;
+        size_t off = (size_t)i * SPIC_CHUNK, outLen = 0;
+        if (off >= (size_t)SPIC_BYTES) return;
+        if (mbedtls_base64_decode(spIn + off, SPIC_BYTES - off, &outLen, (const unsigned char *)b64, strlen(b64)) == 0) spInGot |= 1ULL << i;
+    } else if (!strcmp(cmd, "spe")) {
+        // "spe i=<sound> id=<id>": complete if every chunk arrived; saved, then shown
+        int i = -1;
+        char id[12] = "";
+        for (char *kv = strtok_r(nullptr, " ", &save); kv; kv = strtok_r(nullptr, " ", &save)) {
+            if (!strncmp(kv, "i=", 2)) i = atoi(kv + 2);
+            else if (!strncmp(kv, "id=", 3)) strlcpy(id, kv + 3, sizeof(id));
+        }
+        uint64_t all = spInChunks >= 64 ? ~0ULL : ((1ULL << spInChunks) - 1);
+        if (spInSlot >= 0 && i == spInSlot && !strcmp(id, spInId) && spInGot == all) {
+            bool ok = sndPicSave(i, id, spIn);
+            Serial.printf("sounds: picture for %d (%s) %s\n", i + 1, id, ok ? "saved" : "shown, NOT saved");
+            spAskedAt = 0;   // the next missing one, if any
+            if (page == PAGE_SOUNDS && !locked && !controlsUp && !timerAlert) rebuild();
+        } else {
+            Serial.printf("sounds: picture for %d broke on the way; asking again\n", i + 1);
+        }
+        spInSlot = -1;
     } else if (!strcmp(cmd, "mopt")) {
         // "mopt sounds=1 lock=1": where the music shows
         for (char *kv = strtok_r(nullptr, " ", &save); kv; kv = strtok_r(nullptr, " ", &save)) {
@@ -5424,11 +5652,21 @@ static void handlePcLine(char *line) {
         }
     } else if (!strcmp(cmd, "snd")) {
         // "snd d=3.0,2.1,... | Airhorn | Laugh | ...": the PC's 12 sounds (length 0 = no file)
-        char *kv = strtok_r(nullptr, " ", &save);
-        if (kv && !strncmp(kv, "d=", 2)) {
-            char *ds = nullptr;
-            int i = 0;
-            for (char *d = strtok_r(kv + 2, ",", &ds); d && i < SOUND_COUNT; d = strtok_r(nullptr, ",", &ds)) SOUND_SECONDS[i++] = atof(d);
+        // "p=<id>,<id>,...": each sound's picture ("0": none); the deck asks for any it doesn't have
+        for (char *kv = strtok_r(nullptr, " ", &save); kv; kv = strtok_r(nullptr, " ", &save)) {
+            if (!strncmp(kv, "d=", 2)) {
+                char *ds = nullptr;
+                int i = 0;
+                for (char *d = strtok_r(kv + 2, ",", &ds); d && i < SOUND_COUNT; d = strtok_r(nullptr, ",", &ds)) SOUND_SECONDS[i++] = atof(d);
+            } else if (!strncmp(kv, "p=", 2)) {
+                char *ps = nullptr;
+                int i = 0;
+                for (char *d = strtok_r(kv + 2, ",", &ps); d && i < 12; d = strtok_r(nullptr, ",", &ps), i++) {
+                    strlcpy(sndPicWant[i], d, sizeof(sndPicWant[i]));
+                    if (!strcmp(d, "0") && sndPicId[i][0]) sndPicDrop(i);   // removed in the PC app
+                }
+                spAskedAt = 0;   // ask for missing ones straight away
+            }
         }
         if (text) {
             char *rest = text;
@@ -5656,6 +5894,7 @@ void appBegin() {
     remoteBegin();
     hidSetRemote([]() { return remoteLinkActive(); }, pcSendLine);
     notesLoad();   // the hub's notifications from before the restart
+    sndPicsLoad();   // the sounds' pictures
     hidSetSoundHandler([](int i) {   // a key set to a sound plays it, as the Sounds page does
         startSound(i);
         if (page == PAGE_SOUNDS && !locked && !controlsUp && !timerAlert) rebuild();
@@ -5787,11 +6026,16 @@ void appUpdate() {
     }
     if (musicDirty && !controlsUp && !timerAlert) {
         musicDirty = false;
-        bool onSounds = !locked && (page == PAGE_SOUNDS || page == PAGE_HOME) && mode == MODE_NONE;
+        bool onSounds = !locked && ((page == PAGE_SOUNDS && (mode == MODE_NONE || mode == MODE_HIGHLIGHT)) || (page == PAGE_HOME && mode == MODE_NONE));
         bool onLock = locked && !sleepShown && !robotShowing;
         if (onSounds || onLock) rebuild();
     }
 
+    static uint32_t spTickAt = 0;
+    if (now - spTickAt >= 1000) {
+        spTickAt = now;
+        if (pcConnected()) sndPicTick();
+    }
     static uint32_t schedCheckedAt = 0;
     if (now - schedCheckedAt >= 200) {
         schedCheckedAt = now;

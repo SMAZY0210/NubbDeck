@@ -15,6 +15,9 @@ log = logging.getLogger("sounds")
 SLOTS = 12
 DEFAULT_NAMES = ["Airhorn", "Laugh", "Drums", "Bell", "Win", "Fail", "Intro", "Crowd", "Boo", "Ding", "Rimshot", "Outro"]
 EXTENSIONS = (".mp3", ".wav", ".ogg", ".flac")
+PIC_W, PIC_H = 110, 90                # a sound's picture on the deck: RGB565, little-endian, row by row
+PIC_BYTES = PIC_W * PIC_H * 2
+PIC_CHUNK_B64 = 900                    # base64 characters per line (675 bytes), as for covers
 
 README = """Sounds for the StreamdeckV2's Sounds page.
 
@@ -54,7 +57,64 @@ class SoundBoard:
         if not os.path.exists(readme):
             with open(readme, "w", encoding="utf-8") as f:
                 f.write(README)
+        self._pic_ids = [self._read_pic_id(i) for i in range(SLOTS)]
         self.scan()
+
+    # ---- pictures (the deck shows them on the sounds' tiles) ----
+    def _pic_path(self, i):
+        return os.path.join(self.folder, "pictures", f"{i + 1}.bin")
+
+    def _read_pic_id(self, i):
+        data = self.picture(i)
+        if not data:
+            return "0"
+        import hashlib
+        return hashlib.md5(data).hexdigest()[:8]
+
+    def picture(self, i):
+        """Sound i's picture (PIC_BYTES of RGB565), or None."""
+        try:
+            with open(self._pic_path(i), "rb") as f:
+                data = f.read()
+            return data if len(data) == PIC_BYTES else None
+        except OSError:
+            return None
+
+    def pic_id(self, i):
+        return self._pic_ids[i] if 0 <= i < SLOTS else "0"
+
+    def set_picture(self, i, data):
+        if not 0 <= i < SLOTS or len(data) != PIC_BYTES:
+            raise ValueError("That picture isn't the right size")
+        os.makedirs(os.path.dirname(self._pic_path(i)), exist_ok=True)
+        with open(self._pic_path(i), "wb") as f:
+            f.write(data)
+        self._pic_ids[i] = self._read_pic_id(i)
+        with self._lock:
+            self.version += 1   # the deck hears of it with the next 'snd' line
+        log.info("sound %d: picture %s", i + 1, self._pic_ids[i])
+
+    def clear_picture(self, i):
+        try:
+            os.remove(self._pic_path(i))
+        except OSError:
+            pass
+        self._pic_ids[i] = "0"
+        with self._lock:
+            self.version += 1
+        log.info("sound %d: picture removed", i + 1)
+
+    def picture_lines(self, i):
+        """'spv', 'spd' chunks and 'spe' for sound i's picture (see PROTOCOL.md)."""
+        import base64
+        data = self.picture(i)
+        if not data:
+            return []
+        pid = self.pic_id(i)
+        b64 = base64.b64encode(data).decode()
+        chunks = [b64[k:k + PIC_CHUNK_B64] for k in range(0, len(b64), PIC_CHUNK_B64)]
+        return ([f"spv i={i} id={pid} n={len(chunks)}"] + [f"spd {k} {c}" for k, c in enumerate(chunks)]
+                + [f"spe i={i} id={pid}"])
 
     def scan(self):
         """Reads the folder again if anything in it changed. Returns True if the slots changed."""
@@ -228,4 +288,5 @@ class SoundBoard:
             slots = list(self.slots)
         lens = ",".join(f"{s.duration:.1f}" if s.path else "0" for s in slots)
         names = " | ".join(s.name.replace("|", "/") for s in slots)
-        return f"snd d={lens} | {names}"
+        pics = ",".join(self._pic_ids)
+        return f"snd d={lens} p={pics} | {names}"
