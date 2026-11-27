@@ -21,7 +21,7 @@ app sends stats every second, which keeps the link up.
 | `@hi 1` | PC to deck | Hello, protocol version 1. Sent on connect and every 10 s. |
 | `!deck 1 fw=<build> batt=<0-100, or -1 on USB only>` | deck to PC | Answer to `@hi`. |
 | `@s cpu=38 cput=62 cpumhz=4200 gpu=72 gput=81 gpumhz=1890 gpuw=168 ram=58 ramu=18.6 ramt=32 down=12.0 up=1.0 vramu=1.9 vramt=12` | PC to deck | Stats, every second. Percentages are 0-100, temperatures in Celsius, network in MB/s, RAM and VRAM in GB. A value the PC can't read is `-`. |
-| `@n \| <cpu> \| <gpu> \| <cpu short> \| <gpu short>` | PC to deck | The chips' names, full and shortened ("Ryzen 7 7700", "RTX 3060"). On connect and every 10 s. |
+| `@n \| <cpu> \| <gpu> \| <cpu short> \| <gpu short> \| <ram type> \| <ram MT/s>` | PC to deck | The chips' names, full and shortened ("Ryzen 7 7700", "RTX 3060"), then the RAM's type and speed ("DDR5", "4800"; empty if unknown). On connect and every 10 s. |
 | `!batt 78` | deck to PC | Battery, every 10 s while connected. |
 
 ## Phase 2: now playing
@@ -74,7 +74,7 @@ The deck sends the keys itself, as before; when the app goes, it drops the set.
 
 The stats line `@s` also carries `cpuw=<W>` (CPU package power, from the admin helper) and `hc=<a,b,...> hg=<a,b,...>`: the CPU and GPU load for each second since the last line, oldest first. The deck adds one graph point per value.
 
-While a game is drawing (PresentMon, run by the admin helper), `@s` also carries `fps=<n> ft=<ms> low=<n> avg=<n> hz=<n> hf=<a,b,...>` (frame rate, frame time, 1% low over the last 1024 frames, 1 minute average, the screen's refresh rate, one frame rate per second for the graph) and ends with `| <game name>`. Without a game it carries `fps=-`, and Monitor shows Network again.
+While a game is drawing (PresentMon, run by the admin helper), `@s` also carries `fps=<n> ft=<ms> low=<n> avg=<n> hz=<n> hf=<a,b,...>` (frame rate, frame time, 1% low over the last 1024 frames, 1 minute average, the screen's refresh rate, one frame rate per second for the graph) and ends with `| <game name>`. Without a game it carries `fps=- hz=<n>` (the main screen's refresh rate), and Monitor's frame-rate card says "No game running".
 
 ## From anywhere (the internet relay)
 

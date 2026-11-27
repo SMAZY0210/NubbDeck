@@ -1300,6 +1300,73 @@ home2_soon = (status("Home", 0, clock=False) + bigclock() + home_notes_card(HOME
               + home_cal_card("Design review", "3:00 - 3:30 PM", "in 4 min", "Then: Standup, 4:00 PM", soon=True))
 home2_empty = status("Home", 0, clock=False) + bigclock() + home_notes_card([], 0) + home_cal_card(linked=False)
 
+# ---- Monitor, redesigned: a round gauge per part with its details under it; Network and the frame rate below ----
+def mon_line(a, b, c=None):
+    return f'<div style="display: flex; justify-content: space-between; align-items: baseline">{t(a, 14, MUTED)}{t(b, 14, c or INK)}</div>'
+
+def mon_block(x, label, name, pct, c, temp, tc, lines, hl=False, off=False):
+    """One part: label and temperature, the gauge with the load in it, the name in the gauge's gap, the details."""
+    if off:
+        name, val, c, temp, pct = "Not connected", "--", MUTED, "", 0
+        lines = [(a, "--") for a, _ in lines]
+    else:
+        val = f"{pct}%"
+    body = "".join(mon_line(a, b) for a, b in lines)
+    return card(x, 8, 149, 200,
+                f'<div style="height: 100%; box-sizing: border-box; padding: 6px 10px 8px; display: flex; flex-direction: column; align-items: stretch">'
+                f'<div style="display: flex; justify-content: space-between">{t(label, 14, MUTED)}{t(temp, 14, tc)}</div>'
+                f'<div style="display: flex; justify-content: center; margin-top: -2px">{arc(pct, 96, 8, c, t(val, 28, c))}</div>'
+                f'<div style="text-align: center; margin-top: -14px; overflow: hidden; text-overflow: ellipsis">{t(name, 14, MUTED if off else INK)}</div>'
+                f'<div style="flex: 1"></div>'
+                f'<div style="display: flex; flex-direction: column; gap: 2px">{body}</div></div>',
+                f"border: 3px solid {ACC}" if hl else "")
+
+def mon_net(hl=False, off=False):
+    down, up = ("--", "--") if off else ("42 MB/s", "3.1 MB/s")
+    return card(8, 216, 228, 96,
+                f'<div style="height: 100%; box-sizing: border-box; padding: 8px 12px; display: flex; flex-direction: column; justify-content: space-between">'
+                f'{t("Network", 14, MUTED)}'
+                f'<div style="display: flex; justify-content: space-between; align-items: baseline">{t("Down", 14, MUTED)}{t(down, 20, MUTED if off else ACC)}</div>'
+                f'<div style="display: flex; justify-content: space-between; align-items: baseline">{t("Up", 14, MUTED)}{t(up, 20, MUTED if off else INK)}</div></div>',
+                f"border: 3px solid {ACC}" if hl else "")
+
+def mon_fps(state="game", hl=False):
+    """Always there. A game: its name and frame rate. None: "No game running" and the screen's refresh rate."""
+    if state == "game":
+        top, fps, fc, right = "Cyberpunk 2077", "142", OK, "of 144 Hz"
+        low = f'<div style="display: flex; justify-content: space-between">{t("1% low 98", 14, WARN)}{t("7.0 ms", 14, MUTED)}</div>'
+        tc = MUTED
+    elif state == "idle":
+        top, fps, fc, right = "No game running", "--", MUTED, "144 Hz screen"
+        low = t("Shows when a game is in front", 14, MUTED)
+        tc = MUTED
+    else:
+        top, fps, fc, right = "Frame rate", "--", MUTED, ""
+        low = t("", 14)
+        tc = MUTED
+    return card(244, 216, 228, 96,
+                f'<div style="height: 100%; box-sizing: border-box; padding: 8px 12px; display: flex; flex-direction: column; justify-content: space-between">'
+                f'<div style="display: flex; align-items: center; gap: 6px; min-width: 0">{icon("game", 16, MUTED, 2)}'
+                f'<span style="font-size: 14px; line-height: 17px; color: {tc}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{top}</span></div>'
+                f'<div style="display: flex; align-items: baseline; gap: 6px">{t(fps, 28, fc)}{t("fps", 14, MUTED)}<div style="flex: 1"></div>{t(right, 14, MUTED)}</div>'
+                f'{low}</div>',
+                f"border: 3px solid {ACC}" if hl else "")
+
+def monitor2(hl=None, game=False, off=False, hot=False):
+    gp, gc, gt = (97, HIGH, "86°C") if hot else (72, WARN, "81°C")
+    return (mon_block(8, "CPU", "Ryzen 7 7700", 38, OK, "62°C", OK, [("Clock", "4.8 GHz"), ("Power", "65 W")], hl == "cpu", off)
+            + mon_block(165, "GPU", "RTX 3060", gp, gc, gt, HIGH, [("Clock", "1.89 GHz"), ("Power", "171 W" if hot else "168 W"), ("VRAM", "9.8 / 12 GB" if hot else "1.9 / 12 GB")], hl == "gpu", off)
+            + mon_block(323, "RAM", "DDR5, 32 GB", 58, OK, "", MUTED, [("Speed", "6000 MT/s"), ("In use", "18.6 GB"), ("Free", "13.4 GB")], hl == "ram", off)
+            + mon_net(hl == "net", off) + mon_fps("off" if off else ("game" if game else "idle"), hl == "fps"))
+
+files_mon2 = {
+ "Monitor2.dc.html": ("Monitor, new: gauges with details; Network and frame rate always below", monitor2()),
+ "Monitor2Game.dc.html": ("Monitor, new: a game running", monitor2(game=True, hot=True)),
+ "Monitor2Highlight.dc.html": ("Monitor, new: Knob 4 highlighter on RAM (press: the RAM detail)", monitor2(hl="ram")),
+ "Monitor2Offline.dc.html": ("Monitor, new: PC not connected", monitor2(off=True)),
+ "MonitorOld.dc.html": ("Monitor today, for comparison", monitor_board()),
+}
+
 files_more = {
  "MusicControls.dc.html": ("Sounds: Previous, Play/Pause, Next (tap, or Knob 4)", sounds_controls),
  "LockMusicControls.dc.html": ("Lock screen: the song line gets the same three buttons", lock_music_ctrl),
@@ -1421,6 +1488,8 @@ for fn, (ti, body) in files_remote.items():
     files[fn] = (ti, 480, 320, body)
 for fn, (ti, body) in files_more.items():
     files[fn] = (ti, 480, 320, body)
+for fn, (ti, body) in files_mon2.items():
+    files[fn] = (ti, 480, 320, body)
 os.makedirs(OUT, exist_ok=True)
 for fn, (ti, w, h, body) in files.items():
     with open(os.path.join(OUT, fn), "w", encoding="utf-8", newline="\n") as fh:
@@ -1475,8 +1544,10 @@ for i, fn in enumerate(files_remote):
     boards[fn] = dict(x=i * 560, y=14280, w=480, h=320, title=files[fn][0])
 for i, fn in enumerate(files_more):
     boards[fn] = dict(x=(i % 4) * 560, y=14980 + (i // 4) * 440, w=480, h=320, title=files[fn][0])
+for i, fn in enumerate(files_mon2):
+    boards[fn] = dict(x=2480 + (i % 3) * 560, y=(i // 3) * 440, w=480, h=320, title=files[fn][0])
 canvas = {"v": 3, "createdOnFiles": {"v": 1, "at": "2026-11-06T00:00:00Z"}, "title": "StreamdeckV2 UI Design", "launch": {"view": "canvas"}, "pages": [], "boards": boards, "order": list(boards),
- "notes": {"pages": {"x": 0, "y": 800, "text": "Lock screen and pages", "kind": "title1", "maxW": 2720}, "states": {"x": 0, "y": 1500, "text": "Shown only when needed", "kind": "title1", "maxW": 3280}, "highlight": {"x": 0, "y": 2200, "text": "Knob 4 highlighter and focus", "kind": "title1", "maxW": 3280}, "themes": {"x": 0, "y": 2900, "text": "Themes", "kind": "title1", "maxW": 3280}, "weather": {"x": 0, "y": 4040, "text": "Weather, region and Wi-Fi", "kind": "title1", "maxW": 4870}, "timer": {"x": 0, "y": 5240, "text": "Timer (Pomodoro)", "kind": "title1", "maxW": 3840}, "robot": {"x": 0, "y": 5940, "text": "Robot face", "kind": "title1", "maxW": 2160}, "sleep": {"x": 0, "y": 6640, "text": "Night sleep", "kind": "title1", "maxW": 3280}, "forecast": {"x": 0, "y": 7340, "text": "Forecast (Home, press Knob 4 twice; press once or hold to go back)", "kind": "title1", "maxW": 2160}, "reactions": {"x": 0, "y": 8040, "text": "Robot reactions", "kind": "title1", "maxW": 2160}, "timers": {"x": 0, "y": 8740, "text": "More timers (press the timer's title to pick one)", "kind": "title1", "maxW": 3840}, "calendar": {"x": 0, "y": 9440, "text": "Calendar (replaces the usage cards once linked)", "kind": "title1", "maxW": 3190}, "lockclocks": {"x": 0, "y": 10540, "text": "Two clocks on the lock screen (optional: Settings, Lock screen clocks)", "kind": "title1", "maxW": 3840}, "worldmany": {"x": 0, "y": 11240, "text": "World clocks: choose how many, scroll with Knob 4", "kind": "title1", "maxW": 2160}, "companion": {"x": 0, "y": 11940, "text": "With the PC companion app: music, keys per app, real stats", "kind": "title1", "maxW": 3840}, "touch": {"x": 0, "y": 12640, "text": "Touch: swipe between pages, tap anything Knob 4 can highlight", "kind": "title1", "maxW": 2720}, "games": {"x": 0, "y": 13340, "text": "PC games: frame rate on Monitor (PresentMon, through the PC app)", "kind": "title1", "maxW": 1040}, "remote": {"x": 0, "y": 14040, "text": "From anywhere: the deck reaches the PC over the internet (encrypted, through a relay)", "kind": "title1", "maxW": 2720}, "more": {"x": 0, "y": 14740, "text": "Music controls, song line on Home, mic mute light, notifications", "kind": "title1", "maxW": 2160}}, "designSystems": []}
+ "notes": {"mon2": {"x": 2480, "y": -90, "text": "Monitor, redesigned (Nov 27)", "kind": "title1", "maxW": 1600}, "pages": {"x": 0, "y": 800, "text": "Lock screen and pages", "kind": "title1", "maxW": 2720}, "states": {"x": 0, "y": 1500, "text": "Shown only when needed", "kind": "title1", "maxW": 3280}, "highlight": {"x": 0, "y": 2200, "text": "Knob 4 highlighter and focus", "kind": "title1", "maxW": 3280}, "themes": {"x": 0, "y": 2900, "text": "Themes", "kind": "title1", "maxW": 3280}, "weather": {"x": 0, "y": 4040, "text": "Weather, region and Wi-Fi", "kind": "title1", "maxW": 4870}, "timer": {"x": 0, "y": 5240, "text": "Timer (Pomodoro)", "kind": "title1", "maxW": 3840}, "robot": {"x": 0, "y": 5940, "text": "Robot face", "kind": "title1", "maxW": 2160}, "sleep": {"x": 0, "y": 6640, "text": "Night sleep", "kind": "title1", "maxW": 3280}, "forecast": {"x": 0, "y": 7340, "text": "Forecast (Home, press Knob 4 twice; press once or hold to go back)", "kind": "title1", "maxW": 2160}, "reactions": {"x": 0, "y": 8040, "text": "Robot reactions", "kind": "title1", "maxW": 2160}, "timers": {"x": 0, "y": 8740, "text": "More timers (press the timer's title to pick one)", "kind": "title1", "maxW": 3840}, "calendar": {"x": 0, "y": 9440, "text": "Calendar (replaces the usage cards once linked)", "kind": "title1", "maxW": 3190}, "lockclocks": {"x": 0, "y": 10540, "text": "Two clocks on the lock screen (optional: Settings, Lock screen clocks)", "kind": "title1", "maxW": 3840}, "worldmany": {"x": 0, "y": 11240, "text": "World clocks: choose how many, scroll with Knob 4", "kind": "title1", "maxW": 2160}, "companion": {"x": 0, "y": 11940, "text": "With the PC companion app: music, keys per app, real stats", "kind": "title1", "maxW": 3840}, "touch": {"x": 0, "y": 12640, "text": "Touch: swipe between pages, tap anything Knob 4 can highlight", "kind": "title1", "maxW": 2720}, "games": {"x": 0, "y": 13340, "text": "PC games: frame rate on Monitor (PresentMon, through the PC app)", "kind": "title1", "maxW": 1040}, "remote": {"x": 0, "y": 14040, "text": "From anywhere: the deck reaches the PC over the internet (encrypted, through a relay)", "kind": "title1", "maxW": 2720}, "more": {"x": 0, "y": 14740, "text": "Music controls, song line on Home, mic mute light, notifications", "kind": "title1", "maxW": 2160}}, "designSystems": []}
 with open(os.path.join(OUT, "canvas.json"), "w", encoding="utf-8", newline="\n") as fh:
     json.dump(canvas, fh, indent=1)
 print("wrote", len(files) + 1, "files")

@@ -343,6 +343,7 @@ def stats_line(s):
             parts.append("hf=" + ",".join(f(h[2]) if len(h) > 2 else "-" for h in hist))
         return "s " + " ".join(parts) + " | " + game["name"].replace("|", "/")[:40]
     parts.append("fps=-")
+    parts.append(f"hz={f(screen_hz())}")   # no game: the screen's refresh rate, for the frame-rate card
     return "s " + " ".join(parts)
 
 
@@ -357,8 +358,50 @@ def full_name(name):
     return " ".join(n.split()) or (name or "")
 
 
-def names_line(cpu, gpu):
-    """'n | <cpu> | <gpu> | <cpu short> | <gpu short>': the names for the Monitor page."""
+# SMBIOS memory types (Win32_PhysicalMemory.SMBIOSMemoryType) the deck names
+_RAM_TYPES = {20: "DDR", 21: "DDR2", 24: "DDR3", 26: "DDR4", 30: "LPDDR4", 34: "DDR5", 35: "LPDDR5"}
+
+
+def ram_info():
+    """('DDR5', 4800): the RAM's type and speed in MT/s, read once from Windows; (None, None) if unknown."""
+    try:
+        import pythoncom
+        import win32com.client
+        pythoncom.CoInitialize()
+        wmi = win32com.client.GetObject("winmgmts:")
+        kinds, speeds = [], []
+        for m in wmi.InstancesOf("Win32_PhysicalMemory"):
+            kinds.append(_RAM_TYPES.get(int(m.SMBIOSMemoryType or 0)))
+            sp = m.ConfiguredClockSpeed or m.Speed
+            if sp:
+                speeds.append(int(sp))
+        kind = next((k for k in kinds if k), None)
+        return kind, (min(speeds) if speeds else None)   # mixed sticks run at the slowest one's speed
+    except Exception:
+        return None, None
+
+
+_hz = {"at": 0.0, "v": None}
+
+
+def screen_hz():
+    """The main screen's refresh rate, checked every 10 s (for the deck's frame-rate card)."""
+    now = time.monotonic()
+    if now - _hz["at"] > 10:
+        _hz["at"] = now
+        try:
+            import win32api
+            import win32con
+            _hz["v"] = int(win32api.EnumDisplaySettings(None, win32con.ENUM_CURRENT_SETTINGS).DisplayFrequency) or None
+        except Exception:
+            _hz["v"] = None
+    return _hz["v"]
+
+
+def names_line(cpu, gpu, ram=(None, None)):
+    """'n | <cpu> | <gpu> | <cpu short> | <gpu short> | <ram type> | <ram MT/s>': the names for the Monitor page."""
     def clean(x):
         return (x or "").replace("|", "/").replace("\n", " ")[:46]
-    return f"n | {clean(full_name(cpu))} | {clean(full_name(gpu))} | {clean(short_name(cpu))} | {clean(short_name(gpu))}"
+    kind, mts = ram or (None, None)
+    return (f"n | {clean(full_name(cpu))} | {clean(full_name(gpu))} | {clean(short_name(cpu))} | {clean(short_name(gpu))}"
+            f" | {clean(kind)[:10]} | {mts or ''}")

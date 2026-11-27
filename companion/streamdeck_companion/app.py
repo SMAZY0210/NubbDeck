@@ -19,7 +19,7 @@ from .audio import AudioControl, Target, friendly
 from .settings import Settings
 from .profiles import ProfileWatcher, profile_lines, app_title
 from .games import GameFrames
-from .stats import StatsReader, cpu_name, names_line, stats_line
+from .stats import StatsReader, cpu_name, names_line, ram_info, stats_line
 from .cpu_temp import CpuTemp
 from .remote import LinkSwitch, RemoteLink, new_identity, protect
 from . import remote_input
@@ -131,6 +131,7 @@ class Companion:
         self.stats.choice = self.settings.get("gpu")
         self.paused = False
         self.cpu = cpu_name()
+        self.ram_kind = ram_info()   # ('DDR5', 4800), for the deck's Monitor page
         self.cputemp = CpuTemp(self.settings, data_dir())
         self._names_tick = 0
         self.last = None
@@ -502,7 +503,7 @@ class Companion:
                         self._hist.clear()
                         self.link.send(stats_line(s))
                     if self._names_tick % 10 == 0:   # on connect, then every 10 s
-                        self.link.send(names_line(self.cpu, s.get("gpuname")))
+                        self.link.send(names_line(self.cpu, s.get("gpuname"), self.ram_kind))
                     self._names_tick += 1
                     self._send_music()
                     if self._names_tick % 5 == 1:

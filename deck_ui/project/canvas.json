@@ -940,6 +940,41 @@
    "w": 480,
    "h": 320,
    "title": "Home: nothing new, no calendar linked"
+  },
+  "Monitor2.dc.html": {
+   "x": 2480,
+   "y": 0,
+   "w": 480,
+   "h": 320,
+   "title": "Monitor, new: gauges with details; Network and frame rate always below"
+  },
+  "Monitor2Game.dc.html": {
+   "x": 3040,
+   "y": 0,
+   "w": 480,
+   "h": 320,
+   "title": "Monitor, new: a game running"
+  },
+  "Monitor2Highlight.dc.html": {
+   "x": 3600,
+   "y": 0,
+   "w": 480,
+   "h": 320,
+   "title": "Monitor, new: Knob 4 highlighter on RAM (press: the RAM detail)"
+  },
+  "Monitor2Offline.dc.html": {
+   "x": 2480,
+   "y": 440,
+   "w": 480,
+   "h": 320,
+   "title": "Monitor, new: PC not connected"
+  },
+  "MonitorOld.dc.html": {
+   "x": 3040,
+   "y": 440,
+   "w": 480,
+   "h": 320,
+   "title": "Monitor today, for comparison"
   }
  },
  "order": [
@@ -1075,9 +1110,21 @@
   "HomeUnread.dc.html",
   "HomeNotesCal.dc.html",
   "HomeNotesCalSoon.dc.html",
-  "HomeNotesCalEmpty.dc.html"
+  "HomeNotesCalEmpty.dc.html",
+  "Monitor2.dc.html",
+  "Monitor2Game.dc.html",
+  "Monitor2Highlight.dc.html",
+  "Monitor2Offline.dc.html",
+  "MonitorOld.dc.html"
  ],
  "notes": {
+  "mon2": {
+   "x": 2480,
+   "y": -90,
+   "text": "Monitor, redesigned (Nov 27)",
+   "kind": "title1",
+   "maxW": 1600
+  },
   "pages": {
    "x": 0,
    "y": 800,

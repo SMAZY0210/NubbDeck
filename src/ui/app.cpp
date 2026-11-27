@@ -281,6 +281,8 @@ struct Stats {
     float cpu = 0, gpu = 0, ram = 0, cpuTemp = -1, gpuTemp = -1, down = 0, up = 0;
     float ramUsed = -1, ramTotal = -1, cpuMhz = -1, gpuMhz = -1, cpuW = -1, gpuW = -1, vramUsed = -1, vramTotal = -1;
     char cpuName[48] = "", gpuName[48] = "", cpuShort[24] = "", gpuShort[24] = "";
+    float ramMts = -1;        // the RAM's speed, MT/s
+    char ramType[12] = "";    // "DDR5"
     // A game drawing on the PC (PresentMon, through the PC app); gameFps < 0: none
     float gameFps = -1, gameFt = -1, gameLow = -1, gameAvg = -1, gameHz = -1;
     char gameName[44] = "";
@@ -406,6 +408,7 @@ static lv_obj_t *scr;
 static lv_obj_t *wClock, *wClockAmPm, *wDate, *wStatusClock, *wStatusWifi, *wBattery;
 static lv_obj_t *wCpuVal, *wGpuVal, *wRamVal, *wCpuSub, *wGpuSub, *wRamBar, *wCpuBar, *wGpuBar;
 static lv_obj_t *wCpuArc, *wGpuArc, *wNetDown, *wNetUp, *wRamText;
+static lv_obj_t *wCpuPow, *wGpuClk, *wGpuPow, *wGpuVramVal, *wRamArc, *wRamName, *wRamSpeed, *wRamFree, *wGameCardLow, *wGameCardFt;
 static lv_obj_t *wGameFps, *wGameFpsUnit, *wGameName, *wGameArc, *wGameHz, *wGameFt, *wGameLow, *wGameAvg, *wGameGpu, *wFpsChart;
 static lv_chart_series_t *wFpsSeries;
 static lv_obj_t *wChart;
@@ -489,7 +492,7 @@ static void setFitted(lv_obj_t *l, int w, std::initializer_list<const char *> te
 }
 
 // Items the highlighter moves between on Monitor
-enum { MON_CPU, MON_GPU, MON_RAM, MON_NET, MON_CHART, MON_COUNT };
+enum { MON_CPU, MON_GPU, MON_RAM, MON_NET, MON_FPS, MON_COUNT };
 
 // ---- Touch targets: what a tap on each part of the screen does. Built with the screen and
 // cleared with it, so they always match what's drawn. ----
@@ -689,6 +692,7 @@ static void clearRefs() {
     wClock = wClockAmPm = wDate = wStatusClock = wStatusWifi = wBattery = nullptr;
     wCpuVal = wGpuVal = wRamVal = wCpuSub = wGpuSub = wRamBar = wCpuBar = wGpuBar = nullptr;
     wCpuArc = wGpuArc = wNetDown = wNetUp = wRamText = nullptr;
+    wCpuPow = wGpuClk = wGpuPow = wGpuVramVal = wRamArc = wRamName = wRamSpeed = wRamFree = wGameCardLow = wGameCardFt = nullptr;
     wGameFps = wGameFpsUnit = wGameName = wGameArc = wGameHz = wGameFt = wGameLow = wGameAvg = wGameGpu = wFpsChart = nullptr;
     wFpsSeries = nullptr;
     wChart = nullptr;
@@ -1431,49 +1435,76 @@ static void gamepadIcon(lv_obj_t *parent, int x, int y, uint32_t color) {
     box(b, 12, 5, 2, 2, color, 1);
 }
 
-static void buildGameCard(lv_obj_t *n) {
+// Monitor's frame-rate card, always there: the game and its frame rate, or "No game running"
+static void buildFpsCard(lv_obj_t *n) {
     const ThemeColors &th = theme();
-    gamepadIcon(n, 10, 11, th.muted);
-    wGameName = text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 34, 8, stats.gameName);
+    gamepadIcon(n, 12, 11, th.muted);
+    wGameName = text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 36, 8, "");
     oneLine(wGameName);
-    lv_obj_set_width(wGameName, 104);
-    wGameFps = text(n, F28, th.ok, LV_ALIGN_TOP_LEFT, 10, 30, "");
+    lv_obj_set_width(wGameName, 176);
+    wGameFps = text(n, F28, th.ok, LV_ALIGN_TOP_LEFT, 12, 30, "");
     wGameFpsUnit = text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 0, 0, "fps");
+    wGameHz = text(n, F14, th.muted, LV_ALIGN_TOP_RIGHT, -12, 44, "");
+    wGameCardLow = text(n, F14, th.warn, LV_ALIGN_BOTTOM_LEFT, 12, -8, "");
+    wGameCardFt = text(n, F14, th.muted, LV_ALIGN_BOTTOM_RIGHT, -12, -8, "");
+}
+
+// One part on Monitor: label and temperature, a round gauge with the load in it, the name in
+// the gauge's gap; the detail lines go under it (usageLine)
+static lv_obj_t *usageBlock(int x, const char *label, bool hl, lv_obj_t *&a, lv_obj_t *&val, lv_obj_t *&temp, lv_obj_t *&name) {
+    const ThemeColors &th = theme();
+    lv_obj_t *c = card(scr, x, 8, 149, 200, hl);
+    text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 6, label);
+    temp = text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -10, 6, "");
+    a = arc(c, 26, 24, 96, 8, 0, col(th.ok));
+    val = text(c, F28, th.ink, LV_ALIGN_TOP_MID, 0, 55, "");
+    name = text(c, F14, th.ink, LV_ALIGN_TOP_MID, 0, 110, "");
+    oneLine(name);
+    lv_obj_set_width(name, 129);
+    lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
+    return c;
+}
+
+// A detail line: row 0-2 from the top of the lines; the value, right-aligned, is returned
+static lv_obj_t *usageLine(lv_obj_t *c, int row, const char *name) {
+    const ThemeColors &th = theme();
+    int y = 138 + row * 19;
+    text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, y, name);
+    return text(c, F14, th.ink, LV_ALIGN_TOP_RIGHT, -10, y, "--");
 }
 
 static void buildMonitor() {
     const ThemeColors &th = theme();
     bool hl = mode == MODE_HIGHLIGHT;
-    tapTarget(gaugeCard(8, "CPU", hl && sel == MON_CPU, wCpuArc, wCpuVal, wCpuSub, wCpuExtra), TT_SEL, MON_CPU);
-    tapTarget(gaugeCard(166, "GPU", hl && sel == MON_GPU, wGpuArc, wGpuVal, wGpuSub, wGpuExtra), TT_SEL, MON_GPU);
+    lv_obj_t *dummy;
+    lv_obj_t *c = usageBlock(8, "CPU", hl && sel == MON_CPU, wCpuArc, wCpuVal, wCpuSub, wCpuName);
+    tapTarget(c, TT_SEL, MON_CPU);
+    wCpuExtra = usageLine(c, 1, "Clock");
+    wCpuPow = usageLine(c, 2, "Power");
 
-    lv_obj_t *r = card(scr, 324, 8, 148, 72, hl && sel == MON_RAM);
+    lv_obj_t *g = usageBlock(165, "GPU", hl && sel == MON_GPU, wGpuArc, wGpuVal, wGpuSub, wGpuName);
+    tapTarget(g, TT_SEL, MON_GPU);
+    wGpuClk = usageLine(g, 0, "Clock");
+    wGpuPow = usageLine(g, 1, "Power");
+    wGpuVramVal = usageLine(g, 2, "VRAM");
+
+    lv_obj_t *r = usageBlock(323, "RAM", hl && sel == MON_RAM, wRamArc, wRamVal, dummy, wRamName);
     tapTarget(r, TT_SEL, MON_RAM);
-    text(r, F14, th.muted, LV_ALIGN_TOP_LEFT, 8, 6, "RAM");
-    wRamVal = text(r, F14, th.ok, LV_ALIGN_TOP_RIGHT, -8, 6, "");
-    wRamText = text(r, F20, th.ink, LV_ALIGN_TOP_LEFT, 8, 26, "");
-    wRamBar = bar(r, 8, 56, 132, 6, 0, col(th.ok));
+    wRamSpeed = usageLine(r, 0, "Speed");
+    wRamText = usageLine(r, 1, "In use");
+    wRamFree = usageLine(r, 2, "Free");
 
-    lv_obj_t *n = card(scr, 324, 88, 148, 72, hl && sel == MON_NET);
+    lv_obj_t *n = card(scr, 8, 216, 228, 96, hl && sel == MON_NET);
     tapTarget(n, TT_SEL, MON_NET);
-    if (gameActive()) {
-        buildGameCard(n);
-    } else {
-        text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 8, 14, "Down");
-        wNetDown = text(n, F14, th.ink, LV_ALIGN_TOP_RIGHT, -8, 14, "");
-        text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 8, 40, "Up");
-        wNetUp = text(n, F14, th.ink, LV_ALIGN_TOP_RIGHT, -8, 40, "");
-    }
+    text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 12, 8, "Network");
+    text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 12, 38, "Down");
+    wNetDown = text(n, F20, th.accent, LV_ALIGN_TOP_RIGHT, -12, 34, "");
+    text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 12, 66, "Up");
+    wNetUp = text(n, F20, th.ink, LV_ALIGN_TOP_RIGHT, -12, 62, "");
 
-    lv_obj_t *c = card(scr, 8, 168, 464, 144, hl && sel == MON_CHART);
-    tapTarget(c, TT_SEL, MON_CHART);
-    text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 8, 8, "Last 60 s");
-    // Legend: the chips' short names, packed from the right in refreshValues
-    wLegendCpuBox = box(c, 0, 15, 12, 3, th.accent, 0);
-    wLegendCpu = text(c, F14, th.ink, LV_ALIGN_TOP_LEFT, 0, 8, "CPU");
-    wLegendGpuBox = box(c, 0, 15, 12, 3, th.muted, 0);
-    wLegendGpu = text(c, F14, th.ink, LV_ALIGN_TOP_RIGHT, -8, 8, "GPU");
-    makeChart(c, 8, 32, 448, 104, true, true);
+    lv_obj_t *f = card(scr, 244, 216, 228, 96, hl && sel == MON_FPS);
+    tapTarget(f, TT_SEL, MON_FPS);
+    buildFpsCard(f);
 }
 
 static void statLine(lv_obj_t *parent, int y, const char *name, lv_obj_t *&val) {
@@ -1559,7 +1590,7 @@ static void buildMonitorFocus() {
         wRamText = text(c, F28, th.ink, LV_ALIGN_TOP_RIGHT, -16, 100, "");
         wRamBar = bar(c, 16, 196, 426, 12, 0, col(th.ok));
         backHint(c, 16, -10);
-    } else if (sel == MON_NET && gameActive()) {
+    } else if (sel == MON_FPS) {
         // Like the CPU and GPU detail views: the ring fills against the screen's refresh rate
         wGameArc = arc(c, 12, 12, 192, 14, 0, col(th.ok));
         wGameFps = text(c, F40, th.ok, LV_ALIGN_TOP_LEFT, 0, 0, "");
@@ -1601,15 +1632,6 @@ static void buildMonitorFocus() {
         text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, 16, 144, LV_SYMBOL_UP " Up");
         wNetUp = text(c, F40, th.ink, LV_ALIGN_TOP_RIGHT, -16, 136, "");
         backHint(c, 16, -10);
-    } else {
-        text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, 12, 10, "Last 60 s");
-        // Legend: which line is which, packed from the right in refreshValues
-        wLegendCpuBox = box(c, 0, 21, 14, 4, th.accent, 0);
-        wLegendCpu = text(c, F14, th.ink, LV_ALIGN_TOP_LEFT, 0, 14, "CPU");
-        wLegendGpuBox = box(c, 0, 21, 14, 4, th.muted, 0);
-        wLegendGpu = text(c, F14, th.ink, LV_ALIGN_TOP_RIGHT, -14, 14, "GPU");
-        makeChart(c, 12, 44, 434, 216, true, true);
-        backHint(c, 12, -10);
     }
 }
 
@@ -3103,7 +3125,8 @@ static void refreshGame() {
     int fps = on ? (int)lroundf(stats.gameFps) : 0;
     if (on) lv_label_set_text_fmt(wGameFps, "%d", fps);
     else lv_label_set_text(wGameFps, "--");
-    if (wGameName) lv_label_set_text(wGameName, stats.gameName);
+    lv_obj_set_style_text_color(wGameFps, col(on ? th.ok : th.muted), 0);
+    if (wGameName) lv_label_set_text(wGameName, on ? stats.gameName : pcConnected() ? "No game running" : "Frame rate");
     float hz = stats.gameHz > 0 ? stats.gameHz : 60;
     if (wGameArc) {
         int pct = on ? (int)LV_MIN(100.0f, stats.gameFps * 100 / hz) : 0;
@@ -3115,9 +3138,24 @@ static void refreshGame() {
         lv_obj_update_layout(wGameFps);
         lv_obj_align_to(wGameFpsUnit, wGameFps, LV_ALIGN_OUT_RIGHT_BOTTOM, 6, -5);
     }
-    if (wGameHz) {
-        if (stats.gameHz > 0) lv_label_set_text_fmt(wGameHz, "of %d Hz", (int)lroundf(stats.gameHz));
-        else lv_label_set_text(wGameHz, "");
+    if (wGameHz) {   // the screen's refresh rate comes with every stats line, game or not
+        int h = pcConnected() && stats.gameHz > 0 ? (int)lroundf(stats.gameHz) : 0;
+        if (!h) lv_label_set_text(wGameHz, "");
+        else if (on || wGameArc) lv_label_set_text_fmt(wGameHz, "of %d Hz", h);
+        else lv_label_set_text_fmt(wGameHz, "%d Hz screen", h);
+    }
+    if (wGameCardLow) {
+        if (on && stats.gameLow >= 0) {
+            lv_label_set_text_fmt(wGameCardLow, "1%% low %d", (int)lroundf(stats.gameLow));
+            lv_obj_set_style_text_color(wGameCardLow, col(th.warn), 0);
+        } else {
+            lv_label_set_text(wGameCardLow, on || !pcConnected() ? "" : "Shows when a game is in front");
+            lv_obj_set_style_text_color(wGameCardLow, col(th.muted), 0);
+        }
+    }
+    if (wGameCardFt) {
+        if (on && stats.gameFt >= 0) lv_label_set_text_fmt(wGameCardFt, "%d.%d ms", (int)stats.gameFt, (int)(stats.gameFt * 10) % 10);
+        else lv_label_set_text(wGameCardFt, "");
     }
     auto num = [&](lv_obj_t *l, float v, const char *fmt) {
         if (!l) return;
@@ -3224,6 +3262,61 @@ static void refreshValues() {
     };
     net(wNetDown, stats.down);
     net(wNetUp, stats.up);
+    // Monitor's detail lines
+    auto watts = [&](lv_obj_t *l, float w) {
+        if (!l) return;
+        if (pc && w >= 0) lv_label_set_text_fmt(l, "%d W", (int)lroundf(w));
+        else lv_label_set_text(l, "--");
+    };
+    watts(wCpuPow, stats.cpuW);
+    watts(wGpuPow, stats.gpuW);
+    if (wGpuClk) {
+        if (pc && stats.gpuMhz > 0) {
+            int m = (int)lroundf(stats.gpuMhz);
+            lv_label_set_text_fmt(wGpuClk, "%d.%02d GHz", m / 1000, (m % 1000) / 10);
+        } else {
+            lv_label_set_text(wGpuClk, "--");
+        }
+    }
+    if (wGpuVramVal) {
+        char a1[24], a2[24];
+        if (pc && stats.vramUsed >= 0 && stats.vramTotal > 0) {
+            snprintf(a1, sizeof(a1), "%.1f / %.0f GB", stats.vramUsed, stats.vramTotal);
+            snprintf(a2, sizeof(a2), "%.1f/%.0f GB", stats.vramUsed, stats.vramTotal);
+        } else if (pc && stats.vramUsed >= 0) {
+            snprintf(a1, sizeof(a1), "%.1f GB", stats.vramUsed);
+            strlcpy(a2, a1, sizeof(a2));
+        } else {
+            strlcpy(a1, "--", sizeof(a1));
+            strlcpy(a2, a1, sizeof(a2));
+        }
+        setFitted(wGpuVramVal, 88, {a1, a2});
+    }
+    setArc(wRamArc, pc ? stats.ram : 0, cRam);
+    if (wRamName) {
+        char b[32];
+        if (pc && stats.ramTotal > 0 && stats.ramType[0]) snprintf(b, sizeof(b), "%s, %d GB", stats.ramType, (int)lroundf(stats.ramTotal));
+        else if (pc && stats.ramTotal > 0) snprintf(b, sizeof(b), "%d GB", (int)lroundf(stats.ramTotal));
+        else strlcpy(b, pc ? "RAM" : "Not connected", sizeof(b));
+        lv_label_set_text(wRamName, b);
+    }
+    if (wRamSpeed) {
+        if (pc && stats.ramMts > 0) lv_label_set_text_fmt(wRamSpeed, "%d MT/s", (int)lroundf(stats.ramMts));
+        else lv_label_set_text(wRamSpeed, "--");
+    }
+    if (wRamFree) {
+        if (pc && stats.ramUsed >= 0 && stats.ramTotal > 0) {
+            char b[16];
+            snprintf(b, sizeof(b), "%.1f GB", LV_MAX(0.0f, stats.ramTotal - stats.ramUsed));
+            lv_label_set_text(wRamFree, b);
+        } else {
+            lv_label_set_text(wRamFree, "--");
+        }
+    }
+    if (page == PAGE_MONITOR && mode != MODE_FOCUS && !pc) {   // the names' lines while the PC is away
+        if (wCpuName) lv_label_set_text(wCpuName, "Not connected");
+        if (wGpuName) lv_label_set_text(wGpuName, "Not connected");
+    }
     refreshGame();
     refreshTimerView();
     if (playing >= 0 && wPlayBar) {
@@ -5037,7 +5130,7 @@ static void handlePcLine(char *line) {
             fpsHistory[HISTORY - 1] = hf[i] >= 0 ? (uint16_t)LV_MIN(hf[i] + 0.5f, 9999.0f) : 0;
             if (wFpsChart && wFpsSeries) lv_chart_set_next_value(wFpsChart, wFpsSeries, fpsHistory[HISTORY - 1]);
         }
-        // The Network card turns into the Game card (and back) when a game starts or stops
+        // A game starting or stopping: the frame-rate card and its detail view change
         if (gameActive() != wasGame && page == PAGE_MONITOR && !locked && !controlsUp) rebuild();
         if ((micKnown && micMuted) != wasMic && !controlsUp && !timerAlert) rebuild();   // the Mic off light
         if (nc > 0) {   // each second's sample becomes one point, so none is missed or doubled
@@ -5374,9 +5467,9 @@ static void handlePcLine(char *line) {
         }
     } else if (!strcmp(cmd, "n") && text) {
         // "<cpu> | <gpu> | <cpu short> | <gpu short>"
-        char *fields[4] = {};
+        char *fields[6] = {};
         char *rest = text;
-        for (int i = 0; i < 4 && rest; i++) {
+        for (int i = 0; i < 6 && rest; i++) {
             char *bar = strchr(rest, '|');
             if (bar) *bar = 0;
             char *f = rest;
@@ -5389,6 +5482,8 @@ static void handlePcLine(char *line) {
         if (fields[1]) strlcpy(stats.gpuName, fields[1], sizeof(stats.gpuName));
         if (fields[2]) strlcpy(stats.cpuShort, fields[2], sizeof(stats.cpuShort));
         if (fields[3]) strlcpy(stats.gpuShort, fields[3], sizeof(stats.gpuShort));
+        if (fields[4]) strlcpy(stats.ramType, fields[4], sizeof(stats.ramType));   // "DDR5" (may be empty)
+        if (fields[5]) stats.ramMts = fields[5][0] ? atof(fields[5]) : -1;         // "4800"
     }
 }
 
