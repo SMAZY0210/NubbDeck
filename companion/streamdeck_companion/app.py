@@ -113,6 +113,9 @@ class Companion:
         self.audio.recent_wanted = lambda: any(self.settings.knob(k)["turn"] in ("recent", "background") for k in range(3))
         self._knobs_sent = False
         self.sched = None                # the deck's scheduled keys (None until it has told us)
+        self.deck_icons = {}             # slot -> name: icons uploaded to the deck
+        self.deck_icons_read = False
+        self.icon_ok = {}                # slot -> True/False: the deck's answer to an upload
         self._sk_buf = []
         self._sk_asked = False
         self._front_sent = None          # the app the deck was last told is in front
@@ -330,6 +333,22 @@ class Companion:
             f["at"] = time.monotonic()
             self.deck_load = f
             return
+        if parts and parts[0] == "icon" and len(parts) > 1:
+            # "icon <slot> | <name>": an uploaded icon the deck has
+            try:
+                self.deck_icons[int(parts[1])] = body.partition("|")[2].strip()
+            except ValueError:
+                pass
+            return
+        if parts and parts[0] == "iconsend":
+            self.deck_icons_read = True
+            return
+        if parts and parts[0] == "iconok" and len(parts) > 2:
+            try:
+                self.icon_ok[int(parts[1])] = parts[2] == "1"
+            except ValueError:
+                pass
+            return
         if parts and parts[0] == "sk" and len(parts) > 1:
             # "sk <i> on= h= m= days= cd= kind= mods= code= key= | name | text": one of the deck's scheduled keys
             e = parse_sched(body)
@@ -364,6 +383,8 @@ class Companion:
                 self._sk_asked = True
                 self._sk_buf = []
                 self.link.send("skget")      # the deck's scheduled keys, for the window
+                self.deck_icons = {}
+                self.link.send("iconsget")   # and the icons uploaded to it
             if not self.deck_keys:     # once per connection; "hi" repeats every 10 s
                 self.link.send("keysget")   # the saved keys, for the key editor
             return

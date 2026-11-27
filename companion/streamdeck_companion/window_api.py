@@ -17,7 +17,13 @@ RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 ICONS = ["None", "Copy", "Paste", "Cut", "Undo", "Redo", "Save", "Image", "Folder", "Home", "Lock", "Eye", "Play", "Pause",
          "Previous", "Next", "Stop", "Mute", "Volume", "Quiet", "Mic", "Video", "Tick", "Cross", "List", "Settings",
          "Keyboard", "Refresh", "Plus", "Minus", "Edit", "Trash", "Upload", "Download", "Bell", "Mail", "Call", "Wi-Fi",
-         "Power", "Bolt", "File", "Up", "Down", "Shuffle", "Loop", "Warning", "Location", "Bluetooth"]
+         "Power", "Bolt", "File", "Up", "Down", "Shuffle", "Loop", "Warning", "Location", "Bluetooth",
+         "Unlock", "Padlock", "Faster", "Slower"]
+
+
+def icon_ok(name):
+    """A built-in icon's name, or an uploaded one's ("u3")."""
+    return name in ICONS or (isinstance(name, str) and len(name) <= 3 and name[:1] == "u" and name[1:].isdigit() and int(name[1:]) < 24)
 
 
 def visible_apps():
@@ -240,7 +246,7 @@ class WindowApi:
         for p in self._app.profiles.profiles():
             if p.get("name") == name:
                 clean = {"kind": int(cfg.get("kind", 0)), "mods": int(cfg.get("mods", 0)) & 15, "code": int(cfg.get("code", 0)),
-                         "icon": cfg.get("icon") if cfg.get("icon") in ICONS else "None",
+                         "icon": cfg.get("icon") if icon_ok(cfg.get("icon")) else "None",
                          "label": str(cfg.get("label", ""))[:10], "text": str(cfg.get("text", ""))[:40]}
                 p.setdefault("keys", {})[str(int(key))] = clean
         self._app.settings.save()
@@ -318,6 +324,63 @@ class WindowApi:
         apps[name] = bool(on)
         self._app.settings.set("notify_apps", apps)
         return True
+
+    # ---- Key icons uploaded from this app (kept on the deck; previews kept here) ----
+    def icons_info(self):
+        a = self._app
+        previews = a.settings.get("icon_previews") or {}
+        user = [{"slot": s, "name": n, "preview": previews.get(str(s), {}).get("png") if (previews.get(str(s)) or {}).get("name") == n else None}
+                for s, n in sorted(a.deck_icons.items())]
+        return {"builtin": ICONS, "user": user, "connected": a.link.connected, "read": a.deck_icons_read}
+
+    def icons_refresh(self):
+        a = self._app
+        if not a.link.connected:
+            return False
+        a.deck_icons_read = False
+        a.link.send("iconsget")
+        return True
+
+    def icon_upload(self, name, mask_b64, preview_png):
+        """mask_b64: 576 bytes (24x24 alpha), made by the page from the picture; preview_png: a data URL."""
+        import base64
+        a = self._app
+        if not a.link.connected:
+            return {"ok": False, "msg": "The deck isn't connected."}
+        try:
+            if len(base64.b64decode(mask_b64)) != 576:
+                raise ValueError
+        except Exception:
+            return {"ok": False, "msg": "That picture couldn't be turned into an icon."}
+        free = [s for s in range(24) if s not in a.deck_icons]
+        if not free:
+            return {"ok": False, "msg": "The deck has 24 icons already. Remove one first."}
+        slot = free[0]
+        name = " ".join(str(name or "").replace("|", "/").split())[:23] or f"Icon {slot + 1}"
+        a.icon_ok.pop(slot, None)
+        a.link.send(f"iconput {slot} {mask_b64} | {name}")
+        for _ in range(30):            # the deck answers "!iconok <slot> 1" once it's in flash
+            if slot in a.icon_ok:
+                break
+            time.sleep(0.1)
+        if not a.icon_ok.get(slot):
+            return {"ok": False, "msg": "The deck didn't keep the icon. Try again."}
+        a.deck_icons[slot] = name
+        previews = dict(a.settings.get("icon_previews") or {})
+        previews[str(slot)] = {"name": name, "png": str(preview_png or "")[:20000]}
+        a.settings.set("icon_previews", previews)
+        return {"ok": True, "msg": f"{name} is on the deck.", "icon": f"u{slot}", "info": self.icons_info()}
+
+    def icon_delete(self, slot):
+        a = self._app
+        slot = int(slot)
+        if a.link.connected:
+            a.link.send(f"icondel {slot}")
+        a.deck_icons.pop(slot, None)
+        previews = dict(a.settings.get("icon_previews") or {})
+        previews.pop(str(slot), None)
+        a.settings.set("icon_previews", previews)
+        return self.icons_info()
 
     # ---- Deck keys: the deck's own 14 keys, saved on the deck ----
     @staticmethod

@@ -3447,7 +3447,15 @@ static void showControls() {
         int x = 8 + (i % 7) * (w + gapX), y = 192 + (i / 7) * (h + gapY);
         lv_obj_t *t = box(controlsLayer, x, y, w, h, th.surface);
         const KeyAction &a = hidKeyAction(i);
-        text(t, F20, th.ink, LV_ALIGN_TOP_MID, 0, 8, a.icon);
+        if (a.img) {   // an image icon (Unlock, Faster, ... or one uploaded from the PC app), tinted like the text
+            lv_obj_t *im = lv_image_create(t);
+            lv_image_set_src(im, a.img);
+            lv_obj_set_style_image_recolor(im, col(th.ink), 0);
+            lv_obj_set_style_image_recolor_opa(im, LV_OPA_COVER, 0);
+            lv_obj_align(im, LV_ALIGN_TOP_MID, 0, 6);
+        } else {
+            text(t, F20, th.ink, LV_ALIGN_TOP_MID, 0, 8, a.icon);
+        }
         lv_obj_t *n = text(t, F14, th.muted, LV_ALIGN_BOTTOM_MID, 0, -6, a.label);
         lv_obj_set_style_text_letter_space(n, -1, 0);
     }
@@ -4727,6 +4735,31 @@ static void handlePcLine(char *line) {
             const KeyCfg &k = hidKeyConfig(i);
             pcPrintf("!key %d kind=%u mods=%u code=%u icon=%s | %s | %s\n", i, k.kind, k.mods, k.code, hidIconName(k.icon), k.label, k.text);
         }
+    } else if (!strcmp(cmd, "iconput")) {
+        // "iconput <slot> <base64 of 576 bytes> | <name>": an icon uploaded in the PC app (24x24 alpha mask)
+        char *ss = strtok_r(nullptr, " ", &save), *b64 = strtok_r(nullptr, " ", &save);
+        int slot = ss ? atoi(ss) : -1;
+        static uint8_t px[KEY_ICON_PX];
+        size_t len = 0;
+        bool ok = b64 && slot >= 0 && slot < KEY_ICON_USER_MAX &&
+                  mbedtls_base64_decode(px, sizeof(px), &len, (const unsigned char *)b64, strlen(b64)) == 0 && len == KEY_ICON_PX;
+        char name[24] = "";
+        if (text) {
+            strlcpy(name, text, sizeof(name));
+            for (char *e = name + strlen(name); e > name && e[-1] == ' '; ) *--e = 0;
+        }
+        ok = ok && hidIconPut(slot, px, name);
+        pcPrintf("!iconok %d %d\n", slot, ok ? 1 : 0);
+        Serial.printf("icons: slot %d %s (%s)\n", slot, ok ? "saved" : "NOT saved", name);
+    } else if (!strcmp(cmd, "icondel")) {
+        char *ss = strtok_r(nullptr, " ", &save);
+        if (ss) hidIconDelete(atoi(ss));
+    } else if (!strcmp(cmd, "iconsget")) {   // the uploaded icons' slots and names: "!icon <slot> | <name>", then "!iconsend"
+        for (int s = 0; s < KEY_ICON_USER_MAX; s++) {
+            const char *n = hidIconUserName(s);
+            if (n) pcPrintf("!icon %d | %s\n", s, n);
+        }
+        pcPrintf("!iconsend\n");
     } else if (!strcmp(cmd, "keyset") || !strcmp(cmd, "keytry")) {
         // "keyset <i> kind= mods= code= icon=<name> | label | text": save one of the 14 keys (PC app's Deck keys)
         // "keytry kind= mods= code= | label | text": press that action once, to try it

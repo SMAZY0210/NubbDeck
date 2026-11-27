@@ -69,6 +69,13 @@ table{border-collapse:collapse;font-size:13px}td,th{padding:4px 10px 4px 0;text-
 dialog{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:16px;width:420px}
 dialog::backdrop{background:rgba(0,0,0,.5)}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.iconGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:6px}
+.iconGrid button{height:54px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--muted);font:inherit;font-size:10px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0 2px;overflow:hidden}
+.iconGrid button[aria-pressed=true]{border:2px solid var(--accent);background:var(--accent-bg);color:var(--ink)}
+.iconGrid button svg{width:22px;height:22px;stroke:var(--ink);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.iconGrid button img{width:22px;height:22px}
+.iconGrid .up{border:2px dashed var(--line);background:transparent;color:var(--soft)}
+.iconGrid .del{position:absolute;top:1px;right:3px;font-size:11px;color:var(--muted)}
 [hidden]{display:none!important}
 /* Scrollbars in the window's own colours (the Windows default is a light grey bar) */
 *{scrollbar-width:thin;scrollbar-color:var(--line) transparent}
@@ -403,7 +410,7 @@ function show(p) {
   page = p;
   document.querySelectorAll("nav button[data-page]").forEach(b => b.dataset.page === p ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   document.querySelectorAll("main > section").forEach(s => s.hidden = s.id !== "page-" + p);
-  ({stats: loadStats, sounds: loadSounds, music: loadMusic, deckkeys: () => { dkWait = 0; loadDeckKeys().then(dkEditShow); }, keys: loadKeys, knobs: loadKnobs, sched: () => loadSched(), notify: loadNotify, options: loadOptions, about: loadAbout})[p]?.();
+  ({stats: loadStats, sounds: loadSounds, music: loadMusic, deckkeys: () => { dkWait = 0; loadIcons(true); loadDeckKeys().then(dkEditShow); }, keys: () => { loadIcons(true); loadKeys(); }, knobs: loadKnobs, sched: () => loadSched(), notify: loadNotify, options: loadOptions, about: loadAbout})[p]?.();
 }
 
 // ---- Deck, refreshed every second ----
@@ -627,12 +634,12 @@ function editKey(prof) {
   $("kKind").value = !own ? "usual" : p >= 0 ? "preset" : String(k.kind);
   if (p >= 0) $("kPreset").value = p;
   for (const m in W) $("m" + m).checked = !!(k.mods & W[m]);
-  $("kKey").value = k.code; $("kMedia").value = k.code; $("kText").value = k.text || ""; $("kLabel").value = k.label || ""; $("kIcon").value = k.icon || "None";
+  $("kKey").value = k.code; $("kMedia").value = k.code; $("kText").value = k.text || ""; $("kLabel").value = k.label || ""; setIcon("kIcon", k.icon || "None");
   kindShown(); $("keyMsg").textContent = "";
 }
 function kindShown() { const v = $("kKind").value; $("kPresetBox").hidden = v !== "preset"; $("kShortBox").hidden = v !== "1"; $("kMediaBox").hidden = v !== "2"; $("kTextBox").hidden = v !== "3"; $("kLabelBox").hidden = $("kIconBox").hidden = v === "usual"; }
 $("kKind").addEventListener("change", kindShown);
-$("kPreset").addEventListener("change", () => { const p = P[+$("kPreset").value]; $("kLabel").value = p[1]; $("kIcon").value = p[2]; });
+$("kPreset").addEventListener("change", () => { const p = P[+$("kPreset").value]; $("kLabel").value = p[1]; setIcon("kIcon", p[2]); });
 $("kSave").addEventListener("click", async () => {
   const v = $("kKind").value;
   if (v === "usual") { await api.clear_profile_key(curProf, curKey).then(loadKeys); $("keyMsg").textContent = "Key " + (curKey + 1) + " does what it always does."; $("keyMsg").className = "msg ok"; return; }
@@ -654,6 +661,135 @@ $("addApp").addEventListener("click", async () => {
 });
 $("appCancel").addEventListener("click", () => $("appDialog").close());
 
+// ---- Key icons: a grid to click, and icons you upload (kept on the deck) ----
+const ICON_SVG = {
+  None: '<path d="M6 6l12 12" opacity=".4"/>',
+  Copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  Paste: '<rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 5V3h6v2"/>',
+  Cut: '<circle cx="6" cy="18" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8 16 19 4M16 16 5 4"/>',
+  Undo: '<path d="M15 6 9 12l6 6"/>', Redo: '<path d="m9 6 6 6-6 6"/>',
+  Save: '<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3M8 21v-7h8v7"/>',
+  Image: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m21 17-5-5-9 7"/>',
+  Folder: '<path d="M3 6h6l2 2h10v11H3z"/>', Home: '<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/>',
+  Lock: '<path d="M3 12s3.5-5 9-5 9 5 9 5-3.5 5-9 5-9-5-9-5z"/><path d="M4 20 20 4"/>',
+  Eye: '<path d="M3 12s3.5-5 9-5 9 5 9 5-3.5 5-9 5-9-5-9-5z"/><circle cx="12" cy="12" r="2.5"/>',
+  Play: '<path d="M7 5v14l11-7z"/>', Pause: '<path d="M8 5v14M16 5v14"/>',
+  Previous: '<path d="M6 5v14M18 6l-9 6 9 6z"/>', Next: '<path d="M18 5v14M6 6l9 6-9 6z"/>', Stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
+  Mute: '<path d="M11 5 6 9H3v6h3l5 4z"/><path d="m16 9 5 6M21 9l-5 6"/>', Volume: '<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15 9a4 4 0 0 1 0 6M18 6a8 8 0 0 1 0 12"/>',
+  Quiet: '<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15 9a4 4 0 0 1 0 6"/>', Mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  Video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/>', Tick: '<path d="m5 12 5 5 9-10"/>', Cross: '<path d="M6 6l12 12M18 6 6 18"/>',
+  List: '<path d="M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1"/>', Settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
+  Keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h1M10 10h1M14 10h1M18 10h0M7 14h10"/>', Refresh: '<path d="M20 11A8 8 0 1 0 18 17"/><path d="M20 4v7h-7"/>',
+  Plus: '<path d="M12 5v14M5 12h14"/>', Minus: '<path d="M5 12h14"/>', Edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+  Trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>', Upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', Download: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
+  Bell: '<path d="M6 9a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 21h4"/>', Mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  Call: '<path d="M5 3h4l2 5-3 2a11 11 0 0 0 6 6l2-3 5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2"/>', "Wi-Fi": '<path d="M2 9a15 15 0 0 1 20 0M5 13a10 10 0 0 1 14 0M8.5 16.5a5 5 0 0 1 7 0"/><circle cx="12" cy="20" r=".5"/>',
+  Power: '<path d="M12 3v9M6.3 7a8 8 0 1 0 11.4 0"/>', Bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>', File: '<path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/>',
+  Up: '<path d="m6 15 6-6 6 6"/>', Down: '<path d="m6 9 6 6 6-6"/>', Shuffle: '<path d="M3 7h4l10 10h4M3 17h4l10-10h4M18 4l3 3-3 3M18 14l3 3-3 3"/>',
+  Loop: '<path d="M4 12a6 6 0 0 1 6-6h10M17 3l3 3-3 3M20 12a6 6 0 0 1-6 6H4M7 21l-3-3 3-3"/>', Warning: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17v.5"/>',
+  Location: '<path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>', Bluetooth: '<path d="m7 7 10 10-5 4V3l5 4L7 17"/>',
+  Unlock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/><circle cx="12" cy="16" r="1.2"/>',
+  Padlock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><circle cx="12" cy="16" r="1.2"/>',
+  Faster: '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4.5-5M17 7.5 20 4.5M20 4.5h-2.7M20 4.5v2.7"/>',
+  Slower: '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17 7.5 12M7 4.5 4 7.5M4 7.5V4.8M4 7.5h2.7"/>',
+};
+let ICONS_INFO = {builtin: [], user: []};
+const pickers = [];
+function setIcon(selId, v) {   // an uploaded icon ("u3") needs its option before it can be chosen
+  const sel = $(selId); v = v || "None";
+  if (![...sel.options].some(o => o.value === v)) sel.append(el("option", {value: v}, v));
+  sel.value = v; refreshPickers();
+}
+function refreshPickers() { pickers.forEach(p => p.render()); }
+async function loadIcons(fromDeck) {
+  if (fromDeck && await api.icons_refresh()) await new Promise(r => setTimeout(r, 600));
+  ICONS_INFO = await api.icons_info();
+  refreshPickers();
+}
+function iconPicker(selId, titleOf) {
+  const sel = $(selId), label = sel.closest("label"), grid = label.closest("div");
+  label.hidden = true;
+  const msg = el("span", {class: "msg"}), file = el("input", {type: "file", accept: "image/png,image/jpeg,image/svg+xml,image/webp,image/gif", hidden: true});
+  const box = el("div", {style: "grid-column:1/3;display:flex;flex-direction:column;gap:6px"});
+  grid.after(box);
+  const pick = v => { setIcon(selId, v); };
+  box.render = () => {
+    const cur = sel.value || "None";
+    box.innerHTML = "";
+    const g1 = el("div", {class: "iconGrid", role: "radiogroup", "aria-label": "Icon"});
+    (ICONS_INFO.builtin.length ? ICONS_INFO.builtin : Object.keys(ICON_SVG)).forEach(n => {
+      const b = el("button", {type: "button", title: n, "aria-pressed": String(cur === n), onclick: () => pick(n)});
+      b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON_SVG[n] || ""}</svg>`; b.append(n === "None" ? "No icon" : n);
+      g1.append(b);
+    });
+    const g2 = el("div", {class: "iconGrid"});
+    ICONS_INFO.user.forEach(u => {
+      const v = "u" + u.slot;
+      if (![...sel.options].some(o => o.value === v)) sel.append(el("option", {value: v}, u.name));
+      const b = el("button", {type: "button", title: u.name, "aria-pressed": String(cur === v), style: "position:relative", onclick: () => pick(v)},
+        u.preview ? el("img", {src: u.preview, alt: ""}) : el("span", {style: "font-size:16px"}, "?"), u.name);
+      const x = el("span", {class: "del", title: `Remove ${u.name} from the deck`, role: "button",
+        onclick: async ev => { ev.stopPropagation(); if (confirm(`Remove the icon ${u.name} from the deck? Keys using it show no icon.`)) { ICONS_INFO = await api.icon_delete(u.slot); if (cur === v) setIcon(selId, "None"); refreshPickers(); } }}, "\u00d7");
+      b.append(x); g2.append(b);
+    });
+    const up = el("button", {type: "button", class: "up", title: "Upload a picture as an icon", onclick: () => file.click()});
+    up.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" style="stroke:var(--soft)"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>'; up.append("Upload");
+    g2.append(up);
+    box.append(el("span", {class: "small muted"}, "Icon"), g1,
+      el("span", {class: "small muted"}, "Yours ", el("span", {style: "opacity:.7"}, `(kept on the deck; ${ICONS_INFO.user.length} of 24)`)), g2,
+      el("span", {class: "small muted"}, "PNG, JPG or SVG. It becomes a one-colour icon that follows the deck's theme; a simple shape on a clear background works best."), msg, file);
+  };
+  file.addEventListener("change", async () => {
+    const f = file.files[0]; file.value = "";
+    if (!f) return;
+    msg.textContent = "Making the icon..."; msg.className = "msg";
+    try {
+      const {mask, png} = await iconFromFile(f);
+      const r = await api.icon_upload(f.name.replace(/\.[^.]+$/, ""), mask, png);
+      msg.textContent = r.msg; msg.className = "msg " + (r.ok ? "ok" : "bad");
+      if (r.ok) { ICONS_INFO = r.info; setIcon(selId, r.icon); }
+    } catch (e) { msg.textContent = "That picture couldn't be read."; msg.className = "msg bad"; }
+  });
+  pickers.push(box);
+  box.render();
+}
+// A picture -> a 24x24 alpha mask (the deck tints it) and a preview. Transparent pictures use their
+// shape; solid ones use dark-on-light (or light-on-dark) contrast.
+function iconFromFile(f) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(f), img = new Image();
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("unreadable")); };
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const N = 24, PAD = 1, c = document.createElement("canvas"); c.width = c.height = N;
+      const g = c.getContext("2d"); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+      const w = img.naturalWidth || 96, h = img.naturalHeight || 96, k = (N - 2 * PAD) / Math.max(w, h);
+      g.drawImage(img, (N - w * k) / 2, (N - h * k) / 2, w * k, h * k);
+      const d = g.getImageData(0, 0, N, N).data, mask = new Uint8Array(N * N);
+      let clear = 0; for (let i = 0; i < N * N; i++) if (d[i * 4 + 3] < 200) clear++;
+      if (clear > N * N * 0.08) {
+        for (let i = 0; i < N * N; i++) mask[i] = d[i * 4 + 3];
+      } else {
+        const lum = i => 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+        let edge = 0, n = 0;
+        for (let i = 0; i < N; i++) for (const j of [i, (N - 1) * N + i, i * N, i * N + N - 1]) { edge += lum(j); n++; }
+        const dark = edge / n > 128;   // light background: the shape is the dark part
+        let lo = 255, hi = 0; const v = [];
+        for (let i = 0; i < N * N; i++) { const x = dark ? 255 - lum(i) : lum(i); v.push(x); lo = Math.min(lo, x); hi = Math.max(hi, x); }
+        for (let i = 0; i < N * N; i++) mask[i] = Math.round(Math.max(0, (v[i] - lo) / Math.max(1, hi - lo)) * 255);
+      }
+      const p = document.createElement("canvas"); p.width = p.height = 48;
+      const pg = p.getContext("2d"), small = pg.createImageData(N, N);
+      for (let i = 0; i < N * N; i++) { small.data[i * 4] = small.data[i * 4 + 1] = small.data[i * 4 + 2] = 232; small.data[i * 4 + 3] = mask[i]; }
+      const t = document.createElement("canvas"); t.width = t.height = N; t.getContext("2d").putImageData(small, 0, 0);
+      pg.imageSmoothingEnabled = false; pg.drawImage(t, 0, 0, 48, 48);
+      resolve({mask: btoa(String.fromCharCode(...mask)), png: p.toDataURL("image/png")});
+    };
+    img.src = url;
+  });
+}
+iconPicker("dkIcon"); iconPicker("kIcon");
+
 // ---- Deck keys: the deck's own 14 keys ----
 let DK = null, dkCur = 0, dkWait = 0;
 async function loadDeckKeys(data) {
@@ -664,7 +800,7 @@ async function loadDeckKeys(data) {
     if (dkWait++ === 0) await api.deck_keys_refresh();
     if (dkWait < 15) setTimeout(() => loadDeckKeys(), 400);
   } else { dkWait = 0; $("dkWhen").textContent = "Read from the deck just now"; }
-  if ($("dkIcon").options.length !== DK.icons.length) opts($("dkIcon"), DK.icons.map(n => [n, n]));
+  if (!$("dkIcon").dataset.filled) { opts($("dkIcon"), DK.icons.map(n => [n, n])); $("dkIcon").dataset.filled = "1"; }
   const g = $("dkGrid"); g.innerHTML = "";
   DK.keys.forEach((k, i) => g.append(el("button", {"aria-pressed": String(i === dkCur), onclick: () => { dkCur = i; loadDeckKeys(DK); dkEditShow(); }},
     el("b", {}, String(i + 1)), k ? (k.label || (k.kind ? "(no label)" : "Nothing")) : "...")));
@@ -676,7 +812,7 @@ function dkEditShow() {
   $("dkKind").value = p >= 0 ? "preset" : String(k.kind);
   if (p >= 0) $("dkPreset").value = p;
   for (const m in W) $("dk" + m).checked = !!(k.mods & W[m]);
-  $("dkKey").value = k.code; $("dkMedia").value = k.code; $("dkText").value = k.text || ""; $("dkLabel").value = k.label || ""; $("dkIcon").value = k.icon || "None";
+  $("dkKey").value = k.code; $("dkMedia").value = k.code; $("dkText").value = k.text || ""; $("dkLabel").value = k.label || ""; setIcon("dkIcon", k.icon || "None");
   dkKindShown(); $("dkMsg").textContent = "";
 }
 function dkKindShown() { const v = $("dkKind").value; $("dkPresetBox").hidden = v !== "preset"; $("dkShortBox").hidden = v !== "1"; $("dkMediaBox").hidden = v !== "2"; $("dkTextBox").hidden = v !== "3"; }
@@ -691,7 +827,7 @@ function dkFromForm() {
 function dkSay(r) { $("dkMsg").textContent = r.msg; $("dkMsg").className = "msg grow " + (r.ok ? "ok" : "bad"); }
 opts($("dkKey"), KEYS); opts($("dkMedia"), MEDIA); opts($("dkPreset"), P.map((p, i) => [p[0], i]));
 $("dkKind").addEventListener("change", dkKindShown);
-$("dkPreset").addEventListener("change", () => { const p = P[+$("dkPreset").value]; $("dkLabel").value = p[1]; $("dkIcon").value = p[2]; });
+$("dkPreset").addEventListener("change", () => { const p = P[+$("dkPreset").value]; $("dkLabel").value = p[1]; setIcon("dkIcon", p[2]); });
 $("dkSave").addEventListener("click", async () => {
   const r = await api.deck_key_set(dkCur, dkFromForm()); dkSay(r);
   if (r.ok) setTimeout(async () => { await loadDeckKeys(); }, 500);

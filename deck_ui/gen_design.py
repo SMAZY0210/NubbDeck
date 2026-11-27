@@ -1155,6 +1155,35 @@ knob_recent_bg = knob_recent("Spotify", "45%", "Playing in the background (Chrom
 knob_recent_next = knob_recent("Discord", "60%", "Press again for the next app", [0, 1, 0])
 knob_background = knob_recent("Spotify", "45%", "Playing behind Chrome", [1, 0]).replace("Knob 2: ", "Knob 3: ")
 
+ICONS.setdefault("copy", '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>')
+ICONS.setdefault("paste", '<rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 5V3h6v2"/>')
+ICONS.setdefault("unlock", '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/><circle cx="12" cy="16" r="1.2"/>')
+ICONS.setdefault("faster", '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4.5-5"/><path d="M17 4.5h3v3"/><path d="M20 4.5l-3 3"/>')
+ICONS.setdefault("slower", '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17L7.5 12"/><path d="M4 4.5h3v3" transform="rotate(180 5.5 6)"/>')
+ICONS.setdefault("padlock", '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>')
+ICONS.setdefault("uploaded", '<path d="M8 15a4 4 0 1 1 3.5-6H21v3h-2v3h-3v-3h-4.5A4 4 0 0 1 8 15z"/><circle cx="8" cy="11" r="1.2"/>')
+
+def controls_keys(keys):
+    tiles = ""
+    for ic, lab, tag in keys:
+        badge = (f'<span style="position: absolute; top: 3px; right: 4px; font-size: 9px; line-height: 11px; padding: 0 3px; border-radius: 3px; background: {ACC}; color: {BG}">{tag}</span>' if tag else "")
+        tiles += (f'<div style="position: relative; height: 56px; border-radius: 8px; background: {SURF}; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px">'
+                  f'{badge}{icon(ic, 22, INK)}{t(lab, 14, MUTED, "letter-spacing: -1px")}</div>')
+    return f'<div style="position: absolute; left: 8px; top: 192px; width: 464px; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px 6px">{tiles}</div>'
+
+USER_KEYS = [("copy", "Copy", ""), ("paste", "Paste", ""), ("prev", "Undo", ""), ("shot", "Snip", ""), ("terminal", "Tasks", ""), ("home", "Desktop", ""), ("padlock", "Lock", "new"),
+             ("prev", "Prev", ""), ("play", "Play", ""), ("next", "Next", ""), ("slower", "SpeedDown", "new"), ("faster", "SpeedUP", "new"), ("uploaded", "pass", "yours"), ("unlock", "Unlock", "new")]
+key_icons_board = (status("Controls", 0) + card(8, 32, 304, 152, f'<div style="height: 100%; padding: 16px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px">{t("Controls", 28)}{t("Home page", 20, MUTED)}{t("Release Knob 4 to hide", 14, MUTED)}</div>')
+                   + controls_keys(USER_KEYS))
+
+def icon_sheet():
+    items = [("unlock", "Unlock", "an open padlock"), ("padlock", "Padlock", "a closed one (Lock)"), ("faster", "Faster", "speed up: the dial turned up"),
+             ("slower", "Slower", "speed down: the dial turned down"), ("uploaded", "Uploaded", "your own, from the PC app")]
+    cells = "".join(f'<div style="display: flex; align-items: center; gap: 14px; height: 52px; padding: 0 14px; border-radius: 8px; background: {SURF}">{icon(ic, 32, INK)}'
+                    f'<div style="display: flex; flex-direction: column">{t(n, 20)}{t(d, 14, MUTED)}</div></div>' for ic, n, d in items)
+    return (f'<div style="position: absolute; inset: 8px; display: flex; flex-direction: column; gap: 6px">{t("New key icons", 20)}{cells}</div>')
+icon_sheet_board = icon_sheet()
+
 files_more = {
  "MusicControls.dc.html": ("Sounds: Previous, Play/Pause, Next (tap, or Knob 4)", sounds_controls),
  "LockMusicControls.dc.html": ("Lock screen: the song line gets the same three buttons", lock_music_ctrl),
@@ -1172,6 +1201,8 @@ files_more = {
  "KnobRecent.dc.html": ("Knob on recent apps: the app in front is silent, so Spotify", knob_recent_bg),
  "KnobRecentNext.dc.html": ("Knob press: the next recent app (dots: which of 3)", knob_recent_next),
  "KnobBackground.dc.html": ("Knob 3 on the background app: whatever plays behind the app in front", knob_background),
+ "KeyIcons.dc.html": ("Your keys with the new icons (Unlock, SpeedDown, SpeedUP, Lock) and an uploaded one (pass)", key_icons_board),
+ "KeyIconSheet.dc.html": ("The new icons, at full size", icon_sheet_board),
 }
 files = {
  "Main.dc.html": ("Device layout", 1046, 693, device),

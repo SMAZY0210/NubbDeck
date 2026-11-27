@@ -21,8 +21,13 @@ struct KeyCfg {
 
 struct KeyAction {
     const char *label;   // short, fits a 61 px key tile
-    const char *icon;    // an LV_SYMBOL_* string
+    const char *icon;    // an LV_SYMBOL_* string ("" when the icon is an image)
+    const void *img;     // an lv_image_dsc_t (24x24 alpha mask, tint it), or nullptr
 };
+
+// Icons people upload from the PC app: kept in flash, any key can use them. A key's icon index
+// is KEY_ICON_USER + slot for these (their name is "u<slot>", e.g. "u3").
+static const int KEY_ICON_USER = 100, KEY_ICON_USER_MAX = 24, KEY_ICON_PX = 24 * 24;
 
 static const int KEY_COUNT = 14;
 
@@ -61,7 +66,11 @@ const KeyCfg &hidKeyConfig(int key);
 void hidSetKeyConfig(int key, const KeyCfg &cfg);   // in memory; call hidSaveKeys() to keep it
 void hidSaveKeys();
 void hidResetKeys();                   // back to the built-in layout, and saved
-int hidIconCount();
+int hidIconCount();                   // the built-in icons (uploaded ones aren't counted)
+void hidIconsBegin();                  // mounts the flash storage and loads the uploaded icons
+bool hidIconPut(int slot, const uint8_t *px, const char *name);   // px: 24x24 alpha mask
+void hidIconDelete(int slot);
+const char *hidIconUserName(int slot); // nullptr when the slot is empty
 const char *hidIconName(int i);
 const char *hidIconSymbol(int i);
 

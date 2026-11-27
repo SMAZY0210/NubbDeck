@@ -3,6 +3,15 @@
 Things built but not yet checked on the real hardware, newest first. Tick them off as they pass;
 note anything odd next to the item.
 
+## Key icons
+
+- [ ] Controls overlay (hold Knob 4): SpeedDown, SpeedUP and Unlock show the dial and padlock icons
+- [ ] PC app, Deck keys: the icon grid; clicking one and saving changes the deck's tile
+- [ ] Upload a PNG with a clear background, and a JPG: both look right on the deck
+- [ ] An uploaded icon on a Keys per app key works while that app is in front
+- [ ] Remove an uploaded icon (the x): keys that used it show no icon
+- [ ] Restart the deck: uploaded icons are still there
+
 ## Sounds: also play on
 
 - [x] Play through CABLE Input and Also play on the headset: friends hear the sounds in the call, you hear them, not your own voice

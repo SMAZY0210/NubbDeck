@@ -877,6 +877,20 @@
    "w": 480,
    "h": 320,
    "title": "Knob 3 on the background app: whatever plays behind the app in front"
+  },
+  "KeyIcons.dc.html": {
+   "x": 0,
+   "y": 16740,
+   "w": 480,
+   "h": 320,
+   "title": "Your keys with the new icons (Unlock, SpeedDown, SpeedUP, Lock) and an uploaded one (pass)"
+  },
+  "KeyIconSheet.dc.html": {
+   "x": 560,
+   "y": 16740,
+   "w": 480,
+   "h": 320,
+   "title": "The new icons, at full size"
   }
  },
  "order": [
@@ -1003,7 +1017,9 @@
   "SchedList.dc.html",
   "KnobRecent.dc.html",
   "KnobRecentNext.dc.html",
-  "KnobBackground.dc.html"
+  "KnobBackground.dc.html",
+  "KeyIcons.dc.html",
+  "KeyIconSheet.dc.html"
  ],
  "notes": {
   "pages": {

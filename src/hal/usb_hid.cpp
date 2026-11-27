@@ -7,6 +7,8 @@
 #include "USBHIDConsumerControl.h"
 #include "USBHIDMouse.h"
 #include "ble_hid.h"
+#include "key_icons.h"
+#include <LittleFS.h>
 #include "safe_serial.h"   // Serial that never waits (see the header)
 
 // Every action goes out over USB and, when a device is paired and connected, Bluetooth too
@@ -19,7 +21,7 @@ static USBHIDMouse mouse;
 
 // Icons a key can show. Order matters: saved key settings store the index, so add new
 // ones at the end only.
-static const struct { const char *name, *symbol; } ICONS[] = {
+static const struct { const char *name, *symbol; const uint8_t *img; } ICONS[] = {
     {"None", ""}, {"Copy", LV_SYMBOL_COPY}, {"Paste", LV_SYMBOL_PASTE}, {"Cut", LV_SYMBOL_CUT},
     {"Undo", LV_SYMBOL_LEFT}, {"Redo", LV_SYMBOL_RIGHT}, {"Save", LV_SYMBOL_SAVE}, {"Image", LV_SYMBOL_IMAGE},
     {"Folder", LV_SYMBOL_DIRECTORY}, {"Home", LV_SYMBOL_HOME}, {"Lock", LV_SYMBOL_EYE_CLOSE}, {"Eye", LV_SYMBOL_EYE_OPEN},
@@ -32,8 +34,11 @@ static const struct { const char *name, *symbol; } ICONS[] = {
     {"Call", LV_SYMBOL_CALL}, {"Wi-Fi", LV_SYMBOL_WIFI}, {"Power", LV_SYMBOL_POWER}, {"Bolt", LV_SYMBOL_CHARGE},
     {"File", LV_SYMBOL_FILE}, {"Up", LV_SYMBOL_UP}, {"Down", LV_SYMBOL_DOWN}, {"Shuffle", LV_SYMBOL_SHUFFLE},
     {"Loop", LV_SYMBOL_LOOP}, {"Warning", LV_SYMBOL_WARNING}, {"Location", LV_SYMBOL_GPS}, {"Bluetooth", LV_SYMBOL_BLUETOOTH},
+    // Image icons (tools/make_key_icons.py): no symbol in the font fits these
+    {"Unlock", "", KEY_ICON_UNLOCK}, {"Padlock", "", KEY_ICON_PADLOCK}, {"Faster", "", KEY_ICON_FASTER}, {"Slower", "", KEY_ICON_SLOWER},
 };
 static const int ICON_COUNT = sizeof(ICONS) / sizeof(ICONS[0]);
+const void *iconImage(int i);   // an image icon's descriptor (built-in or uploaded), or nullptr
 
 static int iconIndex(const char *symbol) {
     for (int i = 0; i < ICON_COUNT; i++) if (strcmp(ICONS[i].symbol, symbol) == 0) return i;
@@ -86,7 +91,7 @@ static void loadKeys() {
             k.label[sizeof(k.label) - 1] = 0;
             k.text[sizeof(k.text) - 1] = 0;
             if (k.kind >= KK_KIND_COUNT) k.kind = KK_NONE;
-            if (k.icon >= ICON_COUNT) k.icon = 0;
+            if (k.icon >= ICON_COUNT && (k.icon < KEY_ICON_USER || k.icon >= KEY_ICON_USER + KEY_ICON_USER_MAX)) k.icon = 0;
         }
     }
     p.end();
@@ -110,6 +115,7 @@ void hidBegin() {
     media.begin();
     mouse.begin();
     loadKeys();
+    hidIconsBegin();
 }
 
 bool hidReady() { return (bool)USB; }   // started, and the PC has set the device up
@@ -121,7 +127,7 @@ void hidSetKeyConfig(int key, const KeyCfg &cfg) {
     keys[key].label[sizeof(cfg.label) - 1] = 0;
     keys[key].text[sizeof(cfg.text) - 1] = 0;
     if (keys[key].kind >= KK_KIND_COUNT) keys[key].kind = KK_NONE;
-    if (keys[key].icon >= ICON_COUNT) keys[key].icon = 0;
+    if (keys[key].icon >= ICON_COUNT && (keys[key].icon < KEY_ICON_USER || keys[key].icon >= KEY_ICON_USER + KEY_ICON_USER_MAX)) keys[key].icon = 0;
 }
 
 static KeyCfg overrideKeys[KEY_COUNT];
@@ -130,7 +136,7 @@ static bool overrideSet[KEY_COUNT];
 void hidSetKeyOverride(int key, const KeyCfg &cfg) {
     if (key < 0 || key >= KEY_COUNT) return;
     overrideKeys[key] = cfg;
-    overrideKeys[key].icon = constrain(cfg.icon, 0, ICON_COUNT - 1);
+    if (cfg.icon >= ICON_COUNT && (cfg.icon < KEY_ICON_USER || cfg.icon >= KEY_ICON_USER + KEY_ICON_USER_MAX)) overrideKeys[key].icon = 0;
     overrideSet[key] = true;
 }
 
@@ -140,6 +146,10 @@ void hidClearKeyOverrides() {
 
 int hidIconByName(const char *name) {
     for (int i = 0; i < ICON_COUNT; i++) if (!strcasecmp(ICONS[i].name, name)) return i;
+    if ((name[0] == 'u' || name[0] == 'U') && isdigit((unsigned char)name[1])) {   // "u3": an uploaded icon
+        int slot = atoi(name + 1);
+        if (slot >= 0 && slot < KEY_ICON_USER_MAX) return KEY_ICON_USER + slot;
+    }
     return -1;
 }
 
@@ -148,11 +158,107 @@ static const KeyCfg &activeKey(int key) { return overrideSet[key] ? overrideKeys
 
 KeyAction hidKeyAction(int key) {
     const KeyCfg &k = activeKey(key);
-    return {k.label, ICONS[k.icon].symbol};
+    return {k.label, k.icon < ICON_COUNT ? ICONS[k.icon].symbol : "", iconImage(k.icon)};
 }
 
 int hidIconCount() { return ICON_COUNT; }
-const char *hidIconName(int i) { return ICONS[constrain(i, 0, ICON_COUNT - 1)].name; }
+const char *hidIconName(int i) {
+    if (i >= KEY_ICON_USER && i < KEY_ICON_USER + KEY_ICON_USER_MAX) {
+        static char names[KEY_ICON_USER_MAX][5];
+        snprintf(names[i - KEY_ICON_USER], 5, "u%d", i - KEY_ICON_USER);
+        return names[i - KEY_ICON_USER];
+    }
+    return ICONS[constrain(i, 0, ICON_COUNT - 1)].name;
+}
+
+// ---- Image icons: the built-in ones, and those uploaded from the PC app (in flash) ----
+static lv_image_dsc_t builtinDsc[ICON_COUNT];
+static lv_image_dsc_t userDsc[KEY_ICON_USER_MAX];
+static uint8_t *userPx[KEY_ICON_USER_MAX];
+static char userNames[KEY_ICON_USER_MAX][24];
+static bool fsReady = false;
+
+static void a8(lv_image_dsc_t &d, const uint8_t *px) {
+    memset(&d, 0, sizeof(d));
+    d.header.magic = LV_IMAGE_HEADER_MAGIC;
+    d.header.cf = LV_COLOR_FORMAT_A8;
+    d.header.w = KEY_ICON_SIZE;
+    d.header.h = KEY_ICON_SIZE;
+    d.header.stride = KEY_ICON_SIZE;
+    d.data_size = KEY_ICON_PX;
+    d.data = px;
+}
+
+const void *iconImage(int i) {
+    if (i >= 0 && i < ICON_COUNT && ICONS[i].img) {
+        if (!builtinDsc[i].data) a8(builtinDsc[i], ICONS[i].img);
+        return &builtinDsc[i];
+    }
+    if (i >= KEY_ICON_USER && i < KEY_ICON_USER + KEY_ICON_USER_MAX && userPx[i - KEY_ICON_USER]) return &userDsc[i - KEY_ICON_USER];
+    return nullptr;
+}
+
+static String iconPath(int slot) { return "/icons/" + String(slot) + ".a8"; }
+
+void hidIconsBegin() {
+    // The "spiffs" partition (3.4 MB) holds LittleFS; it's formatted the first time
+    fsReady = LittleFS.begin(true, "/littlefs", 4, "spiffs");
+    if (!fsReady) {
+        Serial.println("icons: flash storage didn't mount");
+        return;
+    }
+    if (!LittleFS.exists("/icons")) LittleFS.mkdir("/icons");
+    int n = 0;
+    for (int s = 0; s < KEY_ICON_USER_MAX; s++) {
+        File f = LittleFS.open(iconPath(s), "r");
+        if (!f) continue;
+        uint8_t *px = (uint8_t *)ps_malloc(KEY_ICON_PX);
+        if (px && f.read(px, KEY_ICON_PX) == KEY_ICON_PX) {
+            userPx[s] = px;
+            a8(userDsc[s], px);
+            size_t len = f.readBytes(userNames[s], sizeof(userNames[s]) - 1);
+            userNames[s][len] = 0;
+            n++;
+        } else if (px) {
+            free(px);
+        }
+        f.close();
+    }
+    Serial.printf("icons: %d uploaded, %u KB free in flash storage\n", n, (unsigned)((LittleFS.totalBytes() - LittleFS.usedBytes()) / 1024));
+}
+
+bool hidIconPut(int slot, const uint8_t *px, const char *name) {
+    if (!fsReady || slot < 0 || slot >= KEY_ICON_USER_MAX) return false;
+    File f = LittleFS.open(iconPath(slot), "w");
+    if (!f) return false;
+    char nm[24] = {0};
+    strlcpy(nm, name ? name : "", sizeof(nm));
+    bool ok = f.write(px, KEY_ICON_PX) == KEY_ICON_PX && f.write((const uint8_t *)nm, strlen(nm)) == strlen(nm);
+    f.close();
+    if (!ok) return false;
+    if (!userPx[slot]) userPx[slot] = (uint8_t *)ps_malloc(KEY_ICON_PX);
+    if (!userPx[slot]) return false;
+    memcpy(userPx[slot], px, KEY_ICON_PX);
+    a8(userDsc[slot], userPx[slot]);
+    strlcpy(userNames[slot], nm, sizeof(userNames[slot]));
+    lv_image_cache_drop(&userDsc[slot]);   // the same descriptor, new pixels
+    return true;
+}
+
+void hidIconDelete(int slot) {
+    if (slot < 0 || slot >= KEY_ICON_USER_MAX) return;
+    if (fsReady) LittleFS.remove(iconPath(slot));
+    if (userPx[slot]) {
+        lv_image_cache_drop(&userDsc[slot]);
+        free(userPx[slot]);
+        userPx[slot] = nullptr;
+    }
+    userNames[slot][0] = 0;
+}
+
+const char *hidIconUserName(int slot) {
+    return (slot >= 0 && slot < KEY_ICON_USER_MAX && userPx[slot]) ? userNames[slot] : nullptr;
+}
 const char *hidIconSymbol(int i) { return ICONS[constrain(i, 0, ICON_COUNT - 1)].symbol; }
 const char *hidKnobName(int k) { return KNOB_NAMES[k]; }
 const char *hidKnobIcon(int k) { return KNOB_ICONS[k]; }

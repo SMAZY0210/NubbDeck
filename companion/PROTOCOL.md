@@ -138,3 +138,15 @@ heard most recently behind it (why: "Playing behind Chrome"), and the press step
 | `@keyset <i> kind=<k> mods=<m> code=<c> icon=<name> \| <label> \| <text>` | PC to deck | Save key i (0-13) on the deck, as the phone page does. The deck answers with that key's `!key` line. |
 | `@keytry kind=<k> mods=<m> code=<c> \| <label> \| <text>` | PC to deck | Press that action once, to try it. Nothing is saved. |
 | `@keyreset` | PC to deck | All 14 keys back to the original layout; the deck then sends all 14 `!key` lines. |
+
+## Key icons
+
+Built-in icons are named (`Copy`, ..., `Unlock`, `Padlock`, `Faster`, `Slower`). Icons uploaded
+from the PC app are named `u<slot>` (0-23) in `icon=` fields; the deck keeps them in flash
+(LittleFS on the `spiffs` partition), as 24x24 alpha masks it tints with the theme.
+
+| Line | Direction | Meaning |
+|---|---|---|
+| `@iconput <slot> <base64 of 576 bytes> \| <name>` | PC to deck | Keep this icon in that slot. The deck answers `!iconok <slot> 1` (or `0`). |
+| `@icondel <slot>` | PC to deck | Remove it (keys using it show no icon). |
+| `@iconsget` | PC to deck | The uploaded icons: `!icon <slot> \| <name>` each, then `!iconsend`. |

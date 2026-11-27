@@ -149,6 +149,13 @@
    "w": 960,
    "h": 640,
    "title": "Sounds: play into the call and on your headphones"
+  },
+  "KeyIconPicker.dc.html": {
+   "x": 7280,
+   "y": 5400,
+   "w": 960,
+   "h": 760,
+   "title": "Key icons: pick one, or upload your own"
   }
  },
  "order": [
@@ -171,7 +178,8 @@
   "KnobsRecent.dc.html",
   "DeckKeys.dc.html",
   "About.dc.html",
-  "SoundsAlso.dc.html"
+  "SoundsAlso.dc.html",
+  "KeyIconPicker.dc.html"
  ],
  "notes": {
   "window": {
