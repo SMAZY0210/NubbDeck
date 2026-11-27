@@ -22,7 +22,7 @@ abcd
 - [x] Press: the next app (dots move); turning keeps that app for 20 s, then back to the automatic pick
 - [ ] Press set to Mute it: mutes the picked app
 - [ ] Nothing with sound open: "No app is making sound"
-- [ ] A knob on "Background app's volume": music behind the app in front turns ("Playing behind <app>"); bring the music app to the front and the knob moves to the next app playing behind it
+- [x] A knob on "Background app's volume": music behind the app in front turns ("Playing behind <app>"); bring the music app to the front and the knob moves to the next app playing behind it
 - [ ] Background app, press: the next app playing in the background
 - [ ] App switch card: Opera GX to another app says "Switched to <app>", not "Usual keys again"
 
