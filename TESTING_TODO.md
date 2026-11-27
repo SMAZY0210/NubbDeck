@@ -18,6 +18,7 @@ note anything odd next to the item.
 
 ## Deck keys page (PC app)
 
+- [ ] Drag Copy onto Undo: the two keys swap action, label and icon on the deck
 - [x] A text key with 
 abcd
  types Enter, abcd, Enter (also 	 for Tab), over USB, Bluetooth and from anywhere. Passed over USB with the pauses; Bluetooth and from anywhere not tried

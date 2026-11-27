@@ -412,6 +412,20 @@ class WindowApi:
         a.link.send(self._key_line(f"keyset {i}", k))
         return {"ok": True, "msg": f"Saved on the deck: key {i + 1} is {k.get('label') or 'set'}."}
 
+    def deck_keys_swap(self, i, j):
+        """Key i takes key j's action, label and icon, and the other way round (dragged in the window)."""
+        a = self._app
+        i, j = int(i), int(j)
+        if not a.link.connected:
+            return {"ok": False, "msg": "The deck isn't connected, so nothing was moved."}
+        keys = list(a.deck_keys) + [None] * (14 - len(a.deck_keys))
+        if not (0 <= i < 14 and 0 <= j < 14) or i == j or not keys[i] or not keys[j]:
+            return {"ok": False, "msg": "The keys aren't read from the deck yet. Try again in a moment."}
+        ki, kj = keys[i], keys[j]
+        a.link.send(self._key_line(f"keyset {i}", kj))
+        a.link.send(self._key_line(f"keyset {j}", ki))
+        return {"ok": True, "msg": f"Swapped key {i + 1} ({ki.get('label') or 'no label'}) and key {j + 1} ({kj.get('label') or 'no label'})."}
+
     def deck_key_try(self, k):
         a = self._app
         if not a.link.connected:

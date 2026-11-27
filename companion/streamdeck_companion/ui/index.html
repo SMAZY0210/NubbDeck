@@ -233,6 +233,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
     <p class="small muted">The 14 keys the deck always has. They're saved on the deck, so they work on any PC, even without this app.
       Keys per app replace some of them while that app is in front. The phone page (Settings, Keys on the deck) changes the same keys.</p>
     <div class="keys" id="dkGrid" role="group" aria-label="The deck's 14 keys"></div>
+    <p class="small muted" style="margin:-4px 0 0">Drag a key onto another to swap what they do.</p>
     <div class="card" id="dkEdit">
       <h2 id="dkTitle">Key 1</h2>
       <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
@@ -802,8 +803,24 @@ async function loadDeckKeys(data) {
   } else { dkWait = 0; $("dkWhen").textContent = "Read from the deck just now"; }
   if (!$("dkIcon").dataset.filled) { opts($("dkIcon"), DK.icons.map(n => [n, n])); $("dkIcon").dataset.filled = "1"; }
   const g = $("dkGrid"); g.innerHTML = "";
-  DK.keys.forEach((k, i) => g.append(el("button", {"aria-pressed": String(i === dkCur), onclick: () => { dkCur = i; loadDeckKeys(DK); dkEditShow(); }},
-    el("b", {}, String(i + 1)), k ? (k.label || (k.kind ? "(no label)" : "Nothing")) : "...")));
+  DK.keys.forEach((k, i) => {
+    const b = el("button", {"aria-pressed": String(i === dkCur), draggable: "true", title: "Click to change it; drag it onto another key to swap them",
+      onclick: () => { dkCur = i; loadDeckKeys(DK); dkEditShow(); }},
+      el("b", {}, String(i + 1)), k ? (k.label || (k.kind ? "(no label)" : "Nothing")) : "...");
+    // Drag a key onto another: the two swap what they do (action, label and icon)
+    b.addEventListener("dragstart", e => { e.dataTransfer.setData("text/plain", String(i)); e.dataTransfer.effectAllowed = "move"; b.style.opacity = ".4"; });
+    b.addEventListener("dragend", () => { b.style.opacity = ""; });
+    b.addEventListener("dragover", e => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; b.style.outline = "2px dashed var(--accent)"; });
+    b.addEventListener("dragleave", () => { b.style.outline = ""; });
+    b.addEventListener("drop", async e => {
+      e.preventDefault(); b.style.outline = "";
+      const from = Number(e.dataTransfer.getData("text/plain"));
+      if (Number.isNaN(from) || from === i) return;
+      const r = await api.deck_keys_swap(from, i); dkSay(r);
+      if (r.ok) { if (dkCur === from) dkCur = i; else if (dkCur === i) dkCur = from; setTimeout(async () => { await loadDeckKeys(); dkEditShow(); }, 500); }
+    });
+    g.append(b);
+  });
 }
 function dkEditShow() {
   const k = DK.keys[dkCur] || {kind: 0, mods: 0, code: 0, icon: "None", label: "", text: ""};
