@@ -3,6 +3,10 @@
 Things built but not yet checked on the real hardware, newest first. Tick them off as they pass;
 note anything odd next to the item.
 
+## Sounds: also play on
+
+- [x] Play through CABLE Input and Also play on the headset: friends hear the sounds in the call, you hear them, not your own voice
+
 ## Deck keys page (PC app)
 
 - [x] A text key with 
