@@ -5,10 +5,10 @@ note anything odd next to the item.
 
 ## Monitor, redesigned
 
-- [ ] Monitor: round gauges for CPU, GPU and RAM with the name in the gap; no graph
-- [ ] CPU lines: Clock, Power; GPU lines: Clock, Power, VRAM; temperatures top right
-- [ ] RAM: "DDR5, 16 GB" under the gauge; Speed 4800 MT/s, In use, Free
-- [ ] Network and frame rate side by side; no game: "No game running" and "165 Hz screen"
+- [x] Monitor: round gauges for CPU, GPU and RAM with the name in the gap; no graph
+- [x] CPU lines: Clock, Power; GPU lines: Clock, Power, VRAM; temperatures top right
+- [x] RAM: "DDR5, 16 GB" under the gauge; Speed 4800 MT/s, In use, Free
+- [x] Network and frame rate side by side; no game: "No game running" and "165 Hz screen"
 - [ ] A game running: its name, fps, "of 165 Hz", 1% low and frame time on the card
 - [ ] Knob 4 highlighter goes CPU, GPU, RAM, Network, Frame rate; a press opens each one's detail (Frame rate: the game view)
 - [ ] PC app closed: values show "--", names say "Not connected"
