@@ -130,3 +130,11 @@ heard most recently behind it (why: "Playing behind Chrome"), and the press step
 | Line | Direction | Meaning |
 |---|---|---|
 | `@lvl <k> <pct> mute=0\|1 n=<apps> i=<which> \| <app> \| <why>` | PC to deck | As `@lvl`, plus how many recent apps (dots), which one this is, and why it was picked ("Playing in the background (Chrome is silent)"). `pct` -1: nothing to turn; `<app>` says why. |
+
+## Deck keys (the deck's own 14 keys, from the PC app)
+
+| Line | Direction | Meaning |
+|---|---|---|
+| `@keyset <i> kind=<k> mods=<m> code=<c> icon=<name> \| <label> \| <text>` | PC to deck | Save key i (0-13) on the deck, as the phone page does. The deck answers with that key's `!key` line. |
+| `@keytry kind=<k> mods=<m> code=<c> \| <label> \| <text>` | PC to deck | Press that action once, to try it. Nothing is saved. |
+| `@keyreset` | PC to deck | All 14 keys back to the original layout; the deck then sends all 14 `!key` lines. |

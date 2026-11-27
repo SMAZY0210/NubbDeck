@@ -128,6 +128,13 @@
    "w": 960,
    "h": 640,
    "title": "Knobs: recent apps' volume (in front, else what's playing)"
+  },
+  "DeckKeys.dc.html": {
+   "x": 4160,
+   "y": 5400,
+   "w": 960,
+   "h": 640,
+   "title": "Deck keys: change the deck's own 14 keys from the PC"
   }
  },
  "order": [
@@ -147,7 +154,8 @@
   "RemoteSetup.dc.html",
   "NotifySettings.dc.html",
   "ScheduledKeys.dc.html",
-  "KnobsRecent.dc.html"
+  "KnobsRecent.dc.html",
+  "DeckKeys.dc.html"
  ],
  "notes": {
   "window": {

@@ -79,6 +79,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
   <button data-page="stats">Stats</button>
   <button data-page="sounds">Sounds</button>
   <button data-page="music">Now playing</button>
+  <button data-page="deckkeys">Deck keys</button>
   <button data-page="keys">Keys per app</button>
   <button data-page="knobs">Knobs</button>
   <button data-page="sched">Scheduled keys</button>
@@ -204,6 +205,28 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
   </section>
 
   <!-- Keys per app -->
+  <section id="page-deckkeys" hidden>
+    <div class="row"><h1 class="grow">Deck keys</h1><span class="small muted" id="dkWhen"></span></div>
+    <p class="small muted">The 14 keys the deck always has. They're saved on the deck, so they work on any PC, even without this app.
+      Keys per app replace some of them while that app is in front. The phone page (Settings, Keys on the deck) changes the same keys.</p>
+    <div class="keys" id="dkGrid" role="group" aria-label="The deck's 14 keys"></div>
+    <div class="card" id="dkEdit">
+      <h2 id="dkTitle">Key 1</h2>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
+        <label class="small muted">Action<br><select id="dkKind" style="width:100%"><option value="preset">Ready-made action</option><option value="1">Keyboard shortcut</option><option value="2">Media key</option><option value="3">Type text</option><option value="0">Nothing</option></select></label>
+        <label class="small muted" id="dkPresetBox">Ready-made action<br><select id="dkPreset" style="width:100%"></select></label>
+        <div id="dkShortBox" class="row" style="grid-column:1/3"><label class="check small"><input type="checkbox" id="dkCtrl">Ctrl</label><label class="check small"><input type="checkbox" id="dkShift">Shift</label><label class="check small"><input type="checkbox" id="dkAlt">Alt</label><label class="check small"><input type="checkbox" id="dkWin">Win</label><label class="small muted">then <select id="dkKey"></select></label></div>
+        <label class="small muted" id="dkMediaBox">Media key<br><select id="dkMedia" style="width:100%"></select></label>
+        <label class="small muted" id="dkTextBox">Text to type<br><input type="text" id="dkText" maxlength="40" style="width:100%"></label>
+        <label class="small muted">Label on the deck<br><input type="text" id="dkLabel" maxlength="10" style="width:100%"></label>
+        <label class="small muted">Icon<br><select id="dkIcon" style="width:100%"></select></label>
+      </div>
+      <div class="row"><span class="msg grow" id="dkMsg"></span><button class="btn" id="dkTry">Try it on the PC</button><button class="btn primary" id="dkSave">Save to the deck</button></div>
+    </div>
+    <div class="row"><button class="btn small" id="dkReset" style="color:var(--bad);background:transparent;border:1px solid var(--line)">Reset all keys to the original layout</button>
+      <span class="small muted">Asks first; key sets for apps stay as they are</span></div>
+  </section>
+
   <section id="page-keys" hidden>
     <div style="display:flex;gap:16px;min-height:0">
       <div style="width:220px;flex:none;display:flex;flex-direction:column;gap:6px">
@@ -341,7 +364,7 @@ function show(p) {
   page = p;
   document.querySelectorAll("nav button[data-page]").forEach(b => b.dataset.page === p ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   document.querySelectorAll("main > section").forEach(s => s.hidden = s.id !== "page-" + p);
-  ({stats: loadStats, sounds: loadSounds, music: loadMusic, keys: loadKeys, knobs: loadKnobs, sched: () => loadSched(), notify: loadNotify, options: loadOptions})[p]?.();
+  ({stats: loadStats, sounds: loadSounds, music: loadMusic, deckkeys: () => { dkWait = 0; loadDeckKeys().then(dkEditShow); }, keys: loadKeys, knobs: loadKnobs, sched: () => loadSched(), notify: loadNotify, options: loadOptions})[p]?.();
 }
 
 // ---- Deck, refreshed every second ----
@@ -583,6 +606,55 @@ $("addApp").addEventListener("click", async () => {
   $("appDialog").showModal();
 });
 $("appCancel").addEventListener("click", () => $("appDialog").close());
+
+// ---- Deck keys: the deck's own 14 keys ----
+let DK = null, dkCur = 0, dkWait = 0;
+async function loadDeckKeys(data) {
+  DK = data || await api.deck_keys_info();
+  if (!DK.connected) { $("dkWhen").textContent = "The deck isn't connected"; }
+  else if (!DK.complete) {
+    $("dkWhen").textContent = "Reading the keys from the deck...";
+    if (dkWait++ === 0) await api.deck_keys_refresh();
+    if (dkWait < 15) setTimeout(() => loadDeckKeys(), 400);
+  } else { dkWait = 0; $("dkWhen").textContent = "Read from the deck just now"; }
+  if ($("dkIcon").options.length !== DK.icons.length) opts($("dkIcon"), DK.icons.map(n => [n, n]));
+  const g = $("dkGrid"); g.innerHTML = "";
+  DK.keys.forEach((k, i) => g.append(el("button", {"aria-pressed": String(i === dkCur), onclick: () => { dkCur = i; loadDeckKeys(DK); dkEditShow(); }},
+    el("b", {}, String(i + 1)), k ? (k.label || (k.kind ? "(no label)" : "Nothing")) : "...")));
+}
+function dkEditShow() {
+  const k = DK.keys[dkCur] || {kind: 0, mods: 0, code: 0, icon: "None", label: "", text: ""};
+  $("dkTitle").textContent = `Key ${dkCur + 1}`;
+  const p = P.findIndex(x => x[3] === k.kind && x[4] === k.mods && x[5] === k.code);
+  $("dkKind").value = p >= 0 ? "preset" : String(k.kind);
+  if (p >= 0) $("dkPreset").value = p;
+  for (const m in W) $("dk" + m).checked = !!(k.mods & W[m]);
+  $("dkKey").value = k.code; $("dkMedia").value = k.code; $("dkText").value = k.text || ""; $("dkLabel").value = k.label || ""; $("dkIcon").value = k.icon || "None";
+  dkKindShown(); $("dkMsg").textContent = "";
+}
+function dkKindShown() { const v = $("dkKind").value; $("dkPresetBox").hidden = v !== "preset"; $("dkShortBox").hidden = v !== "1"; $("dkMediaBox").hidden = v !== "2"; $("dkTextBox").hidden = v !== "3"; }
+function dkFromForm() {
+  const v = $("dkKind").value, k = {label: $("dkLabel").value, icon: $("dkIcon").value, mods: 0, code: 0, text: "", kind: 0};
+  if (v === "preset") { const p = P[+$("dkPreset").value]; k.kind = p[3]; k.mods = p[4]; k.code = p[5]; }
+  else if (v === "1") { k.kind = 1; for (const m in W) if ($("dk" + m).checked) k.mods |= W[m]; k.code = +$("dkKey").value; }
+  else if (v === "2") { k.kind = 2; k.code = +$("dkMedia").value; }
+  else if (v === "3") { k.kind = 3; k.text = $("dkText").value; }
+  return k;
+}
+function dkSay(r) { $("dkMsg").textContent = r.msg; $("dkMsg").className = "msg grow " + (r.ok ? "ok" : "bad"); }
+opts($("dkKey"), KEYS); opts($("dkMedia"), MEDIA); opts($("dkPreset"), P.map((p, i) => [p[0], i]));
+$("dkKind").addEventListener("change", dkKindShown);
+$("dkPreset").addEventListener("change", () => { const p = P[+$("dkPreset").value]; $("dkLabel").value = p[1]; $("dkIcon").value = p[2]; });
+$("dkSave").addEventListener("click", async () => {
+  const r = await api.deck_key_set(dkCur, dkFromForm()); dkSay(r);
+  if (r.ok) setTimeout(async () => { await loadDeckKeys(); }, 500);
+});
+$("dkTry").addEventListener("click", async () => dkSay(await api.deck_key_try(dkFromForm())));
+$("dkReset").addEventListener("click", async () => {
+  if (!confirm("Put all 14 keys back to the original layout?")) return;
+  const r = await api.deck_keys_reset(); dkSay(r); dkWait = 0;
+  if (r.ok) setTimeout(async () => { await loadDeckKeys(); dkEditShow(); }, 600);
+});
 
 // ---- Knobs ----
 const TURNS = [["recent", "Recent apps' volume"], ["background", "Background app's volume"], ["sysvol", "Whole PC volume"], ["app", "One app's volume"], ["mic", "Microphone level"], ["scroll", "Scroll"], ["zoom", "Zoom"], ["tracks", "Previous / next track"]];

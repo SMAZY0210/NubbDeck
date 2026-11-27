@@ -4715,11 +4715,53 @@ static void handlePcLine(char *line) {
             else if (!strncmp(kv, "lock=", 5)) musicOnLockOn = kv[5] == '1';
         }
         musicDirty = true;
-    } else if (!strcmp(cmd, "keysget")) {
+    } else if (!strcmp(cmd, "keysget") || !strcmp(cmd, "keyreset")) {
         // the saved keys, for the PC app's key editor: "!key <i> kind= mods= code= icon=<name> | label | text"
+        // "keyreset": first back to the original layout (the PC app's Deck keys page)
+        if (!strcmp(cmd, "keyreset")) {
+            hidResetKeys();
+            Serial.println("keys: reset to the original layout (from the PC app)");
+            if (!locked && !controlsUp && !timerAlert) rebuild();
+        }
         for (int i = 0; i < KEY_COUNT; i++) {
             const KeyCfg &k = hidKeyConfig(i);
             pcPrintf("!key %d kind=%u mods=%u code=%u icon=%s | %s | %s\n", i, k.kind, k.mods, k.code, hidIconName(k.icon), k.label, k.text);
+        }
+    } else if (!strcmp(cmd, "keyset") || !strcmp(cmd, "keytry")) {
+        // "keyset <i> kind= mods= code= icon=<name> | label | text": save one of the 14 keys (PC app's Deck keys)
+        // "keytry kind= mods= code= | label | text": press that action once, to try it
+        int i = -1;
+        if (!strcmp(cmd, "keyset")) {
+            char *is = strtok_r(nullptr, " ", &save);
+            i = is ? atoi(is) : -1;
+            if (i < 0 || i >= KEY_COUNT) return;
+        }
+        KeyCfg k = {};
+        for (char *kv = strtok_r(nullptr, " ", &save); kv; kv = strtok_r(nullptr, " ", &save)) {
+            char *eq = strchr(kv, '=');
+            if (!eq) continue;
+            *eq = 0;
+            if (!strcmp(kv, "kind")) k.kind = atoi(eq + 1) < KK_KIND_COUNT ? atoi(eq + 1) : KK_NONE;
+            else if (!strcmp(kv, "mods")) k.mods = atoi(eq + 1) & 15;
+            else if (!strcmp(kv, "code")) k.code = (uint16_t)atoi(eq + 1);
+            else if (!strcmp(kv, "icon")) k.icon = max(0, hidIconByName(eq + 1));
+        }
+        if (text) {
+            char *bar = strchr(text, '|');
+            if (bar) *bar = 0;
+            for (char *e = text + strlen(text); e > text && e[-1] == ' '; ) *--e = 0;
+            strlcpy(k.label, text, sizeof(k.label));
+            if (bar) strlcpy(k.text, bar[1] == ' ' ? bar + 2 : bar + 1, sizeof(k.text));
+        }
+        if (i < 0) {
+            hidRunConfig(k);
+        } else {
+            hidSetKeyConfig(i, k);
+            hidSaveKeys();
+            const KeyCfg &s = hidKeyConfig(i);
+            pcPrintf("!key %d kind=%u mods=%u code=%u icon=%s | %s | %s\n", i, s.kind, s.mods, s.code, hidIconName(s.icon), s.label, s.text);
+            Serial.printf("keys: key %d saved from the PC app (%s)\n", i + 1, s.label);
+            if (!locked && !controlsUp && !timerAlert) rebuild();
         }
     } else if (!strcmp(cmd, "kp")) {
         // "kp | <name>": a key set starts ("kp |" alone: back to the usual keys); 'kk' lines follow

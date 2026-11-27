@@ -295,6 +295,51 @@ class WindowApi:
         self._app.settings.set("notify_apps", apps)
         return True
 
+    # ---- Deck keys: the deck's own 14 keys, saved on the deck ----
+    @staticmethod
+    def _key_line(cmd, k):
+        clean = lambda v, n: " ".join(str(v or "").replace("|", "/").split())[:n]
+        kind = int(k.get("kind", 0))
+        return (f"{cmd} kind={kind if 0 <= kind <= 3 else 0} mods={max(0, min(15, int(k.get('mods', 0))))} "
+                f"code={max(0, min(0xFFFF, int(k.get('code', 0))))} icon={clean(k.get('icon') or 'None', 16).replace(' ', '') or 'None'} "
+                f"| {clean(k.get('label'), 10)} | {str(k.get('text') or '').replace('|', '/').replace(chr(10), ' ')[:40]}")
+
+    def deck_keys_info(self):
+        a = self._app
+        keys = list(a.deck_keys) + [None] * (14 - len(a.deck_keys))
+        return {"connected": a.link.connected, "keys": keys[:14], "icons": ICONS, "complete": all(keys[:14])}
+
+    def deck_keys_refresh(self):
+        a = self._app
+        if not a.link.connected:
+            return False
+        a.deck_keys = []
+        a.link.send("keysget")
+        return True
+
+    def deck_key_set(self, i, k):
+        a = self._app
+        i = int(i)
+        if not a.link.connected or not 0 <= i < 14:
+            return {"ok": False, "msg": "The deck isn't connected, so nothing was saved."}
+        a.link.send(self._key_line(f"keyset {i}", k))
+        return {"ok": True, "msg": f"Saved on the deck: key {i + 1} is {k.get('label') or 'set'}."}
+
+    def deck_key_try(self, k):
+        a = self._app
+        if not a.link.connected:
+            return {"ok": False, "msg": "The deck isn't connected."}
+        a.link.send(self._key_line("keytry", k))
+        return {"ok": True, "msg": "The deck pressed it."}
+
+    def deck_keys_reset(self):
+        a = self._app
+        if not a.link.connected:
+            return {"ok": False, "msg": "The deck isn't connected."}
+        a.deck_keys = []
+        a.link.send("keyreset")
+        return {"ok": True, "msg": "All 14 keys are back to the original layout."}
+
     # ---- Scheduled keys ----
     def sched_info(self):
         a = self._app

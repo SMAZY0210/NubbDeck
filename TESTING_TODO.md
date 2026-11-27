@@ -3,6 +3,14 @@
 Things built but not yet checked on the real hardware, newest first. Tick them off as they pass;
 note anything odd next to the item.
 
+## Deck keys page (PC app)
+
+- [ ] Deck keys page shows the 14 keys as the deck has them
+- [ ] Change a key, Save to the deck: the deck's tile changes at once, and it stays after a deck restart
+- [ ] Try it on the PC presses the action without saving it
+- [ ] Reset all keys asks first, then puts the original layout back (key sets for apps unchanged)
+- [ ] A key saved on the phone page shows on the PC app's page after switching away and back
+
 ## Knob on recent apps
 
 - [x] PC app, Knobs: a knob on "Recent apps' volume"; the list shows the apps with sound, marked playing / in front / minutes ago
