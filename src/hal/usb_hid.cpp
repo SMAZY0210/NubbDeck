@@ -220,6 +220,21 @@ void hidRunConfig(const KeyCfg &k) { runCfg(k, -1); }
 
 bool hidConnected() { return hidReady() || bleConnected() || viaRemote(); }
 
+// Typed text: a backslash then n types Enter, then t Tab, and two backslashes type one
+// (the text boxes are one line, so Enter can't be typed into them)
+static void expandText(const char *in, char *out, size_t n) {
+    size_t o = 0;
+    for (const char *p = in; *p && o + 1 < n; p++) {
+        if (p[0] == '\\' && (p[1] == 'n' || p[1] == 't' || p[1] == '\\')) {
+            out[o++] = p[1] == 'n' ? '\n' : p[1] == 't' ? '\t' : '\\';
+            p++;
+        } else {
+            out[o++] = *p;
+        }
+    }
+    out[o] = 0;
+}
+
 static void runCfg(const KeyCfg &k, int key) {
     if (viaRemote() && k.kind != KK_NONE) {
         char line[96];
@@ -239,10 +254,13 @@ static void runCfg(const KeyCfg &k, int key) {
         case KK_MEDIA:
             tapMedia(k.code);
             break;
-        case KK_TEXT:
-            keyboard.print(k.text);
-            if (viaBle()) bleText(k.text);
+        case KK_TEXT: {
+            char t[sizeof(k.text)];
+            expandText(k.text, t, sizeof(t));
+            keyboard.print(t);
+            if (viaBle()) bleText(t);
             break;
+        }
         default:
             break;
     }

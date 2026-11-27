@@ -5,6 +5,9 @@ note anything odd next to the item.
 
 ## Deck keys page (PC app)
 
+- [ ] A text key with 
+abcd
+ types Enter, abcd, Enter (also 	 for Tab), over USB, Bluetooth and from anywhere
 - [ ] Deck keys page shows the 14 keys as the deck has them
 - [ ] Change a key, Save to the deck: the deck's tile changes at once, and it stays after a deck restart
 - [ ] Try it on the PC presses the action without saving it

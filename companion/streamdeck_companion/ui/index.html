@@ -217,7 +217,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
         <label class="small muted" id="dkPresetBox">Ready-made action<br><select id="dkPreset" style="width:100%"></select></label>
         <div id="dkShortBox" class="row" style="grid-column:1/3"><label class="check small"><input type="checkbox" id="dkCtrl">Ctrl</label><label class="check small"><input type="checkbox" id="dkShift">Shift</label><label class="check small"><input type="checkbox" id="dkAlt">Alt</label><label class="check small"><input type="checkbox" id="dkWin">Win</label><label class="small muted">then <select id="dkKey"></select></label></div>
         <label class="small muted" id="dkMediaBox">Media key<br><select id="dkMedia" style="width:100%"></select></label>
-        <label class="small muted" id="dkTextBox">Text to type<br><input type="text" id="dkText" maxlength="40" style="width:100%"></label>
+        <label class="small muted" id="dkTextBox">Text to type <span class="small muted">(\n = Enter, \t = Tab)</span><br><input type="text" id="dkText" maxlength="40" style="width:100%"></label>
         <label class="small muted">Label on the deck<br><input type="text" id="dkLabel" maxlength="10" style="width:100%"></label>
         <label class="small muted">Icon<br><select id="dkIcon" style="width:100%"></select></label>
       </div>
@@ -246,7 +246,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
             <label class="small muted" id="kPresetBox">Ready-made action<br><select id="kPreset" style="width:100%"></select></label>
             <div id="kShortBox" class="row" style="grid-column:1/3"><label class="check small"><input type="checkbox" id="mCtrl">Ctrl</label><label class="check small"><input type="checkbox" id="mShift">Shift</label><label class="check small"><input type="checkbox" id="mAlt">Alt</label><label class="check small"><input type="checkbox" id="mWin">Win</label><label class="small muted">then <select id="kKey"></select></label></div>
             <label class="small muted" id="kMediaBox">Media key<br><select id="kMedia" style="width:100%"></select></label>
-            <label class="small muted" id="kTextBox">Text to type<br><input type="text" id="kText" maxlength="40" style="width:100%"></label>
+            <label class="small muted" id="kTextBox">Text to type <span class="small muted">(\n = Enter, \t = Tab)</span><br><input type="text" id="kText" maxlength="40" style="width:100%"></label>
             <label class="small muted" id="kLabelBox">Label on the deck<br><input type="text" id="kLabel" maxlength="10" style="width:100%"></label>
             <label class="small muted" id="kIconBox">Icon<br><select id="kIcon" style="width:100%"></select></label>
           </div>
@@ -281,7 +281,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
         <label class="check small"><input type="checkbox" id="skAlt">Alt</label><label class="check small"><input type="checkbox" id="skWin">Win</label><label class="small muted">then <select id="skKey"></select></label>
         <button class="btn small" id="skRec">Record keys</button></div>
       <div class="row" id="skMediaBox"><span style="width:70px"></span><select id="skMedia"></select></div>
-      <div class="row" id="skTextBox"><span style="width:70px"></span><input type="text" id="skText" maxlength="40" style="width:320px" placeholder="Text to type"></div>
+      <div class="row" id="skTextBox"><span style="width:70px"></span><input type="text" id="skText" maxlength="40" style="width:320px" placeholder="Text to type"><span class="small muted">\n = Enter, \t = Tab</span></div>
       <div class="row" id="skDeckBox"><span style="width:70px"></span><select id="skDeckKey"></select></div>
       <div class="row"><span class="small muted" style="width:70px">Name</span><input type="text" id="skName" maxlength="23" style="width:220px"><span class="small muted">Shown on the deck</span></div>
       <label class="check"><span style="width:60px"></span><input type="checkbox" id="skCd"> 5 s countdown on the deck first, with Cancel</label>

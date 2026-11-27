@@ -77,7 +77,28 @@ class _INPUT(ctypes.Structure):
 
 
 def _type_text(text):
-    """Types text as Unicode characters, whatever the keyboard layout."""
+    r"""Types text as Unicode characters, whatever the keyboard layout. \n presses Enter and
+    \t Tab (the deck's text boxes are one line), \\ types a backslash."""
+    out, i = [], 0
+    while i < len(text):
+        if text[i] == "\\" and i + 1 < len(text) and text[i + 1] in "nt\\":
+            out.append({"n": "\n", "t": "\t", "\\": "\\"}[text[i + 1]])
+            i += 2
+        else:
+            out.append(text[i])
+            i += 1
+    run = ""
+    for ch in out:
+        if ch in "\n\t":
+            _type_unicode(run)
+            run = ""
+            _tap(0x0D if ch == "\n" else 0x09)   # Enter / Tab as real key presses
+        else:
+            run += ch
+    _type_unicode(run)
+
+
+def _type_unicode(text):
     events = []
     for ch in text[:200]:
         for flags in (KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP):
