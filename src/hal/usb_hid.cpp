@@ -343,7 +343,15 @@ static void expandText(const char *in, char *out, size_t n) {
     out[o] = 0;
 }
 
+static void (*soundPlay)(int) = nullptr;
+void hidSetSoundHandler(void (*play)(int sound)) { soundPlay = play; }
+
 static void runCfg(const KeyCfg &k, int key) {
+    if (k.kind == KK_SOUND) {   // the soundboard: the PC app plays it (over the cable or the internet)
+        if (soundPlay) soundPlay(k.code);
+        Serial.printf("hid: key %d -> sound %u\n", key + 1, k.code + 1);
+        return;
+    }
     if (viaRemote() && k.kind != KK_NONE) {
         char line[96];
         snprintf(line, sizeof(line), "!rkey kind=%u mods=%u code=%u | %s\n", k.kind, k.mods, k.code, k.kind == KK_TEXT ? k.text : "");

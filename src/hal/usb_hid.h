@@ -5,7 +5,8 @@
 #pragma once
 #include <stdint.h>
 
-enum KeyKind : uint8_t { KK_NONE, KK_SHORTCUT, KK_MEDIA, KK_TEXT, KK_KIND_COUNT };
+// KK_SOUND: plays one of the soundboard's 12 sounds (code = 0-11) through the PC app
+enum KeyKind : uint8_t { KK_NONE, KK_SHORTCUT, KK_MEDIA, KK_TEXT, KK_SOUND, KK_KIND_COUNT };
 
 // Modifier bits for a shortcut
 enum : uint8_t { MOD_CTRL = 1, MOD_SHIFT = 2, MOD_ALT = 4, MOD_WIN = 8 };
@@ -36,7 +37,9 @@ bool hidReady();                       // the PC has set the deck up as a keyboa
 // Away from the PC (From anywhere): while USB isn't set up and active() says the PC app is
 // reachable over the internet, keys and the knobs' own actions go to it as '!rkey'/'!rknob' lines
 void hidSetRemote(bool (*active)(), void (*send)(const char *line));
-void hidMediaKey(int which);           // 0 previous, 1 play/pause, 2 next (when the PC app isn't there)
+void hidMediaKey(int which);
+void hidSetSoundHandler(void (*play)(int sound));   // what a Sound key does (the app plays it through the PC)
+const char *appSoundName(int i);       // the soundboard's names (app.cpp), for the phone page           // 0 previous, 1 play/pause, 2 next (when the PC app isn't there)
 KeyAction hidKeyAction(int key);       // key 0..13
 void hidKey(int key);                  // run that key's action
 void hidRunConfig(const KeyCfg &k);    // run an action that isn't one of the keys (scheduled keys)

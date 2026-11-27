@@ -53,13 +53,14 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 <strong id="title">Key 1</strong>
 <label for="kind">Action<select id="kind">
 <option value="preset">Ready-made action</option><option value="1">Keyboard shortcut</option>
-<option value="2">Media key</option><option value="3">Type text</option><option value="0">Nothing</option></select></label>
+<option value="2">Media key</option><option value="3">Type text</option><option value="4">Play a sound</option><option value="0">Nothing</option></select></label>
 <label for="preset" id="presetBox">Ready-made action<select id="preset"></select></label>
 <div id="shortcutBox" hidden><div class="mods" role="group" aria-label="Hold these">
 <label><input type="checkbox" id="mCtrl">Ctrl</label><label><input type="checkbox" id="mShift">Shift</label>
 <label><input type="checkbox" id="mAlt">Alt</label><label><input type="checkbox" id="mWin">Win</label></div>
 <label for="key">Then press<select id="key"></select></label></div>
 <label for="media" id="mediaBox" hidden>Media key<select id="media"></select></label>
+<label for="sound" id="soundBox" hidden>Sound (played on the PC, needs the PC app)<select id="sound"></select></label>
 <label for="text" id="textBox" hidden>Text to type (letters, numbers and symbols, up to 40)<input type="text" id="text" maxlength="40" autocomplete="off"></label>
 <label for="label">Label on the deck (up to 10 characters)<input type="text" id="label" maxlength="10" autocomplete="off"></label>
 <label for="icon">Icon<select id="icon"></select></label>
@@ -100,16 +101,17 @@ function say(t,ok){$("msg").textContent=t;$("msg").style.color=ok===false?"var(-
 function grid(){$("grid").innerHTML="";keys.forEach((k,i)=>{const b=document.createElement("button");b.type="button";
 b.setAttribute("aria-pressed",i==cur);b.setAttribute("aria-label","Key "+(i+1)+": "+(k.label||"nothing"));
 b.innerHTML="<b>"+(i+1)+"</b>";b.append(k.label||"-");b.onclick=()=>{cur=i;show()};$("grid").appendChild(b)})}
-function showKind(){const v=$("kind").value;$("presetBox").hidden=v!="preset";$("shortcutBox").hidden=v!="1";$("mediaBox").hidden=v!="2";$("textBox").hidden=v!="3"}
+function showKind(){const v=$("kind").value;$("presetBox").hidden=v!="preset";$("shortcutBox").hidden=v!="1";$("mediaBox").hidden=v!="2";$("textBox").hidden=v!="3";$("soundBox").hidden=v!="4"}
 function show(){const k=keys[cur];$("title").textContent="Key "+(cur+1);grid();
 const p=P.findIndex(x=>x[3]==k.kind&&x[4]==k.mods&&x[5]==k.code);
 $("kind").value=k.kind==0?"0":p>=0?"preset":String(k.kind);if(p>=0)$("preset").value=p;
-for(const m in W)$("m"+m).checked=!!(k.mods&W[m]);$("key").value=k.code;$("media").value=k.code;
+for(const m in W)$("m"+m).checked=!!(k.mods&W[m]);$("key").value=k.code;$("media").value=k.code;$("sound").value=k.kind==4?k.code:0;
 $("text").value=k.text||"";$("label").value=k.label||"";$("icon").value=k.icon;showKind();say("")}
 function read(){const v=$("kind").value,k={label:$("label").value.slice(0,10),icon:+$("icon").value,mods:0,code:0,text:"",kind:0};
 if(v=="preset"){const p=P[+$("preset").value];k.kind=p[3];k.mods=p[4];k.code=p[5]}
 else if(v=="1"){k.kind=1;for(const m in W)if($("m"+m).checked)k.mods|=W[m];k.code=+$("key").value}
-else if(v=="2"){k.kind=2;k.code=+$("media").value}else if(v=="3"){k.kind=3;k.text=$("text").value.slice(0,40)}return k}
+else if(v=="2"){k.kind=2;k.code=+$("media").value}else if(v=="3"){k.kind=3;k.text=$("text").value.slice(0,40)}
+else if(v=="4"){k.kind=4;k.code=+$("sound").value}return k}
 async function api(path,body){const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:body?JSON.stringify(body):"{}"});
 if(r.status==401&&path.indexOf("/api/auth")<0){showAuth(true);throw new Error("Please sign in again")}
 if(!r.ok)throw new Error(await r.text()||r.statusText);return r}
@@ -129,7 +131,7 @@ $("save").onclick=async()=>{try{const k=read();await api("/api/key?i="+cur,k);ke
 $("test").onclick=async()=>{try{await api("/api/press?i="+cur);say("Sent the saved action for key "+(cur+1)+" to the PC.")}catch(e){say("Couldn't reach the deck: "+e.message,false)}};
 $("reset").onclick=async()=>{if(!window.confirm||confirm("Put all 14 keys back to the original layout?")){try{await api("/api/reset");await load();say("All keys are back to the original layout.",true)}catch(e){say("Couldn't reset: "+e.message,false)}}};
 async function load(){const r=await fetch("/api/keys");if(r.status==401){showAuth(true);return}
-const d=await r.json();keys=d.keys;icons=d.icons;
+const d=await r.json();keys=d.keys;icons=d.icons;opt($("sound"),(d.sounds||[]).map((n,i)=>[(i+1)+" "+n,i]));
 opt($("icon"),icons.map((n,i)=>[n,i]));opt($("preset"),P.map((p,i)=>[p[0],i]));opt($("key"),KEYS);opt($("media"),MEDIA);show();calLoad()}
 function calSay(t,ok){$("calMsg").textContent=t;$("calMsg").style.color=ok?"var(--ok)":"var(--bad)"}
 async function calLoad(){try{const r=await fetch("/api/calendar");if(!r.ok)return;const c=await r.json();
@@ -296,6 +298,8 @@ static void sendJsonKeys() {
     }
     JsonArray icons = doc["icons"].to<JsonArray>();
     for (int i = 0; i < hidIconCount(); i++) icons.add(hidIconName(i));
+    JsonArray sounds = doc["sounds"].to<JsonArray>();
+    for (int i = 0; i < 12; i++) sounds.add(appSoundName(i));
     String out;
     serializeJson(doc, out);
     server.send(200, "application/json", out);

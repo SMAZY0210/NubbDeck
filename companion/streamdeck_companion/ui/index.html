@@ -237,10 +237,11 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
     <div class="card" id="dkEdit">
       <h2 id="dkTitle">Key 1</h2>
       <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
-        <label class="small muted">Action<br><select id="dkKind" style="width:100%"><option value="preset">Ready-made action</option><option value="1">Keyboard shortcut</option><option value="2">Media key</option><option value="3">Type text</option><option value="0">Nothing</option></select></label>
+        <label class="small muted">Action<br><select id="dkKind" style="width:100%"><option value="preset">Ready-made action</option><option value="1">Keyboard shortcut</option><option value="2">Media key</option><option value="3">Type text</option><option value="4">Play a sound</option><option value="0">Nothing</option></select></label>
         <label class="small muted" id="dkPresetBox">Ready-made action<br><select id="dkPreset" style="width:100%"></select></label>
         <div id="dkShortBox" class="row" style="grid-column:1/3"><label class="check small"><input type="checkbox" id="dkCtrl">Ctrl</label><label class="check small"><input type="checkbox" id="dkShift">Shift</label><label class="check small"><input type="checkbox" id="dkAlt">Alt</label><label class="check small"><input type="checkbox" id="dkWin">Win</label><label class="small muted">then <select id="dkKey"></select></label></div>
         <label class="small muted" id="dkMediaBox">Media key<br><select id="dkMedia" style="width:100%"></select></label>
+        <label class="small muted" id="dkSoundBox">Sound <span class="small muted">(from the Sounds page, played on the PC)</span><br><select id="dkSound" class="soundPick" style="width:100%"></select></label>
         <label class="small muted" id="dkTextBox">Text to type <span class="small muted">(\n = Enter, \t = Tab)</span><br><input type="text" id="dkText" maxlength="40" style="width:100%"></label>
         <label class="small muted">Label on the deck<br><input type="text" id="dkLabel" maxlength="10" style="width:100%"></label>
         <label class="small muted">Icon<br><select id="dkIcon" style="width:100%"></select></label>
@@ -266,10 +267,11 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
         <div class="card" id="keyEdit">
           <h2 id="keyTitle">Key</h2>
           <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
-            <label class="small muted">Action<br><select id="kKind" style="width:100%"><option value="usual">Do what it always does</option><option value="preset">Ready-made action</option><option value="1">Keyboard shortcut</option><option value="2">Media key</option><option value="3">Type text</option><option value="0">Nothing</option></select></label>
+            <label class="small muted">Action<br><select id="kKind" style="width:100%"><option value="usual">Do what it always does</option><option value="preset">Ready-made action</option><option value="1">Keyboard shortcut</option><option value="2">Media key</option><option value="3">Type text</option><option value="4">Play a sound</option><option value="0">Nothing</option></select></label>
             <label class="small muted" id="kPresetBox">Ready-made action<br><select id="kPreset" style="width:100%"></select></label>
             <div id="kShortBox" class="row" style="grid-column:1/3"><label class="check small"><input type="checkbox" id="mCtrl">Ctrl</label><label class="check small"><input type="checkbox" id="mShift">Shift</label><label class="check small"><input type="checkbox" id="mAlt">Alt</label><label class="check small"><input type="checkbox" id="mWin">Win</label><label class="small muted">then <select id="kKey"></select></label></div>
             <label class="small muted" id="kMediaBox">Media key<br><select id="kMedia" style="width:100%"></select></label>
+        <label class="small muted" id="kSoundBox">Sound <span class="small muted">(from the Sounds page, played on the PC)</span><br><select id="kSound" class="soundPick" style="width:100%"></select></label>
             <label class="small muted" id="kTextBox">Text to type <span class="small muted">(\n = Enter, \t = Tab)</span><br><input type="text" id="kText" maxlength="40" style="width:100%"></label>
             <label class="small muted" id="kLabelBox">Label on the deck<br><input type="text" id="kLabel" maxlength="10" style="width:100%"></label>
             <label class="small muted" id="kIconBox">Icon<br><select id="kIcon" style="width:100%"></select></label>
@@ -411,7 +413,7 @@ function show(p) {
   page = p;
   document.querySelectorAll("nav button[data-page]").forEach(b => b.dataset.page === p ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   document.querySelectorAll("main > section").forEach(s => s.hidden = s.id !== "page-" + p);
-  ({stats: loadStats, sounds: loadSounds, music: loadMusic, deckkeys: () => { dkWait = 0; loadIcons(true); loadDeckKeys().then(dkEditShow); }, keys: () => { loadIcons(true); loadKeys(); }, knobs: loadKnobs, sched: () => loadSched(), notify: loadNotify, options: loadOptions, about: loadAbout})[p]?.();
+  ({stats: loadStats, sounds: loadSounds, music: loadMusic, deckkeys: () => { dkWait = 0; loadIcons(true); fillSoundPicks().then(() => loadDeckKeys()).then(dkEditShow); }, keys: () => { loadIcons(true); fillSoundPicks().then(loadKeys); }, knobs: loadKnobs, sched: () => loadSched(), notify: loadNotify, options: loadOptions, about: loadAbout})[p]?.();
 }
 
 // ---- Deck, refreshed every second ----
@@ -635,10 +637,10 @@ function editKey(prof) {
   $("kKind").value = !own ? "usual" : p >= 0 ? "preset" : String(k.kind);
   if (p >= 0) $("kPreset").value = p;
   for (const m in W) $("m" + m).checked = !!(k.mods & W[m]);
-  $("kKey").value = k.code; $("kMedia").value = k.code; $("kText").value = k.text || ""; $("kLabel").value = k.label || ""; setIcon("kIcon", k.icon || "None");
+  $("kKey").value = k.code; $("kMedia").value = k.code; $("kSound").value = k.kind === 4 ? k.code : 0; $("kText").value = k.text || ""; $("kLabel").value = k.label || ""; setIcon("kIcon", k.icon || "None");
   kindShown(); $("keyMsg").textContent = "";
 }
-function kindShown() { const v = $("kKind").value; $("kPresetBox").hidden = v !== "preset"; $("kShortBox").hidden = v !== "1"; $("kMediaBox").hidden = v !== "2"; $("kTextBox").hidden = v !== "3"; $("kLabelBox").hidden = $("kIconBox").hidden = v === "usual"; }
+function kindShown() { const v = $("kKind").value; $("kPresetBox").hidden = v !== "preset"; $("kShortBox").hidden = v !== "1"; $("kMediaBox").hidden = v !== "2"; $("kTextBox").hidden = v !== "3"; $("kSoundBox").hidden = v !== "4"; $("kLabelBox").hidden = $("kIconBox").hidden = v === "usual"; }
 $("kKind").addEventListener("change", kindShown);
 $("kPreset").addEventListener("change", () => { const p = P[+$("kPreset").value]; $("kLabel").value = p[1]; setIcon("kIcon", p[2]); });
 $("kSave").addEventListener("click", async () => {
@@ -649,6 +651,7 @@ $("kSave").addEventListener("click", async () => {
   else if (v === "1") { k.kind = 1; for (const m in W) if ($("m" + m).checked) k.mods |= W[m]; k.code = +$("kKey").value; }
   else if (v === "2") { k.kind = 2; k.code = +$("kMedia").value; }
   else if (v === "3") { k.kind = 3; k.text = $("kText").value; }
+  else if (v === "4") { k.kind = 4; k.code = +$("kSound").value; }
   await api.set_profile_key(curProf, curKey, k).then(loadKeys);
   $("keyMsg").textContent = "Saved. The deck uses it while this app is in front."; $("keyMsg").className = "msg ok";
 });
@@ -661,6 +664,16 @@ $("addApp").addEventListener("click", async () => {
   $("appDialog").showModal();
 });
 $("appCancel").addEventListener("click", () => $("appDialog").close());
+
+// The soundboard's 12 sounds, for keys set to "Play a sound"
+async function fillSoundPicks() {
+  const d = await api.sounds();
+  document.querySelectorAll(".soundPick").forEach(sel => {
+    const v = sel.value;
+    opts(sel, d.slots.map((x, i) => [`${i + 1}  ${x.name}${x.file ? "" : " (no file yet)"}`, i]));
+    if (v !== "") sel.value = v;
+  });
+}
 
 // ---- Key icons: a grid to click, and icons you upload (kept on the deck) ----
 const ICON_SVG = {
@@ -829,16 +842,17 @@ function dkEditShow() {
   $("dkKind").value = p >= 0 ? "preset" : String(k.kind);
   if (p >= 0) $("dkPreset").value = p;
   for (const m in W) $("dk" + m).checked = !!(k.mods & W[m]);
-  $("dkKey").value = k.code; $("dkMedia").value = k.code; $("dkText").value = k.text || ""; $("dkLabel").value = k.label || ""; setIcon("dkIcon", k.icon || "None");
+  $("dkKey").value = k.code; $("dkMedia").value = k.code; $("dkSound").value = k.kind === 4 ? k.code : 0; $("dkText").value = k.text || ""; $("dkLabel").value = k.label || ""; setIcon("dkIcon", k.icon || "None");
   dkKindShown(); $("dkMsg").textContent = "";
 }
-function dkKindShown() { const v = $("dkKind").value; $("dkPresetBox").hidden = v !== "preset"; $("dkShortBox").hidden = v !== "1"; $("dkMediaBox").hidden = v !== "2"; $("dkTextBox").hidden = v !== "3"; }
+function dkKindShown() { const v = $("dkKind").value; $("dkPresetBox").hidden = v !== "preset"; $("dkShortBox").hidden = v !== "1"; $("dkMediaBox").hidden = v !== "2"; $("dkTextBox").hidden = v !== "3"; $("dkSoundBox").hidden = v !== "4"; }
 function dkFromForm() {
   const v = $("dkKind").value, k = {label: $("dkLabel").value, icon: $("dkIcon").value, mods: 0, code: 0, text: "", kind: 0};
   if (v === "preset") { const p = P[+$("dkPreset").value]; k.kind = p[3]; k.mods = p[4]; k.code = p[5]; }
   else if (v === "1") { k.kind = 1; for (const m in W) if ($("dk" + m).checked) k.mods |= W[m]; k.code = +$("dkKey").value; }
   else if (v === "2") { k.kind = 2; k.code = +$("dkMedia").value; }
   else if (v === "3") { k.kind = 3; k.text = $("dkText").value; }
+  else if (v === "4") { k.kind = 4; k.code = +$("dkSound").value; }
   return k;
 }
 function dkSay(r) { $("dkMsg").textContent = r.msg; $("dkMsg").className = "msg grow " + (r.ok ? "ok" : "bad"); }

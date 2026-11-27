@@ -245,7 +245,8 @@ class WindowApi:
     def set_profile_key(self, name, key, cfg):
         for p in self._app.profiles.profiles():
             if p.get("name") == name:
-                clean = {"kind": int(cfg.get("kind", 0)), "mods": int(cfg.get("mods", 0)) & 15, "code": int(cfg.get("code", 0)),
+                kind = int(cfg.get("kind", 0))
+                clean = {"kind": kind if 0 <= kind <= 4 else 0, "mods": int(cfg.get("mods", 0)) & 15, "code": int(cfg.get("code", 0)),
                          "icon": cfg.get("icon") if icon_ok(cfg.get("icon")) else "None",
                          "label": str(cfg.get("label", ""))[:10], "text": str(cfg.get("text", ""))[:40]}
                 p.setdefault("keys", {})[str(int(key))] = clean
@@ -387,7 +388,7 @@ class WindowApi:
     def _key_line(cmd, k):
         clean = lambda v, n: " ".join(str(v or "").replace("|", "/").split())[:n]
         kind = int(k.get("kind", 0))
-        return (f"{cmd} kind={kind if 0 <= kind <= 3 else 0} mods={max(0, min(15, int(k.get('mods', 0))))} "
+        return (f"{cmd} kind={kind if 0 <= kind <= 4 else 0} mods={max(0, min(15, int(k.get('mods', 0))))} "
                 f"code={max(0, min(0xFFFF, int(k.get('code', 0))))} icon={clean(k.get('icon') or 'None', 16).replace(' ', '') or 'None'} "
                 f"| {clean(k.get('label'), 10)} | {str(k.get('text') or '').replace('|', '/').replace(chr(10), ' ')[:40]}")
 

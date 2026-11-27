@@ -265,6 +265,7 @@ static int robotTest = -1;         // serial 'b' steps through every expression
 static const int SOUND_COUNT = 12;
 // Names and lengths come from the PC app's sounds (companion/PROTOCOL.md, phase 3); these until then
 static char SOUND_NAMES[14][16] = {"Airhorn", "Laugh", "Drums", "Bell", "Win", "Fail", "Intro", "Crowd", "Boo", "Ding", "Rimshot", "Outro", "", ""};
+const char *appSoundName(int i) { return (i >= 0 && i < 12) ? SOUND_NAMES[i] : ""; }
 static float SOUND_SECONDS[14] = {3, 2, 2, 1, 4, 3, 8, 5, 2, 1, 1, 8, 0, 0};
 static bool soundsFromPc = false;      // names and lengths came from the PC
 static char soundNote[64] = "";        // a short message on the Sounds page ("No file on the PC for Bell")
@@ -3095,6 +3096,7 @@ static const char *schedKeyName(uint16_t c, char *b, size_t n) {
 static void schedWhat(const SchedKey &e, char *b, size_t n) {
     if (e.key >= 0) { snprintf(b, n, "Key %d (%s)", e.key + 1, hidKeyAction(e.key).label); return; }
     if (e.kind == KK_TEXT) { snprintf(b, n, "the text \"%s\"", e.text); return; }
+    if (e.kind == KK_SOUND) { snprintf(b, n, "the sound %s", e.code < 12 ? SOUND_NAMES[e.code] : "?"); return; }
     if (e.kind == KK_MEDIA) {
         static const struct { uint16_t c; const char *n; } M[] = {{0xCD, "Play / pause"}, {0xB5, "Next track"}, {0xB6, "Previous track"},
                                                                   {0xB7, "Stop"}, {0xE2, "Mute"}, {0xE9, "Volume up"}, {0xEA, "Volume down"}};
@@ -5129,6 +5131,10 @@ void appBegin() {
     memMark("Bluetooth stack");
     remoteBegin();
     hidSetRemote([]() { return remoteLinkActive(); }, pcSendLine);
+    hidSetSoundHandler([](int i) {   // a key set to a sound plays it, as the Sounds page does
+        startSound(i);
+        if (page == PAGE_SOUNDS && !locked && !controlsUp && !timerAlert) rebuild();
+    });
     weatherBegin();
     calBegin();
     memMark("weather, calendar tasks");

@@ -150,3 +150,5 @@ from the PC app are named `u<slot>` (0-23) in `icon=` fields; the deck keeps the
 | `@iconput <slot> <base64 of 576 bytes> \| <name>` | PC to deck | Keep this icon in that slot. The deck answers `!iconok <slot> 1` (or `0`). |
 | `@icondel <slot>` | PC to deck | Remove it (keys using it show no icon). |
 | `@iconsget` | PC to deck | The uploaded icons: `!icon <slot> \| <name>` each, then `!iconsend`. |
+
+Key kind 4 (`KK_SOUND`) plays soundboard sound `code` (0-11): the deck sends `!sound <code>` as its Sounds page does, so it needs the PC app.
