@@ -5,7 +5,7 @@ note anything odd next to the item.
 
 ## Key icons
 
-- [ ] Controls overlay (hold Knob 4): SpeedDown, SpeedUP and Unlock show the dial and padlock icons
+- [x] Controls overlay (hold Knob 4): SpeedDown, SpeedUP and Unlock show the dial and padlock icons
 - [ ] PC app, Deck keys: the icon grid; clicking one and saving changes the deck's tile
 - [ ] Upload a PNG with a clear background, and a JPG: both look right on the deck
 - [ ] An uploaded icon on a Keys per app key works while that app is in front
