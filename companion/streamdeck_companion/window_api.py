@@ -251,8 +251,18 @@ class WindowApi:
         return {"knobs": [dict(a.settings.knob(k), label=a.knob_label(k)) for k in range(3)],
                 "recent": a.audio.recent_view() if a.audio.recent_wanted() else [],
                 "background": a.audio.recent_view("background") if a.audio.recent_wanted() else [],
+                "skipped": [{"exe": e, "name": friendly(e)} for e in (a.settings.get("knob_skip_apps") or [])],
                 "apps": [{"exe": e, "name": friendly(e)} for e in dict.fromkeys(a.audio.apps() + a.settings.data["recent_apps"]) if e.lower() not in SKIP],
                 "windows": IS_WINDOWS}
+
+    def knob_skip(self, exe, skip):
+        """The recent / background knobs never pick this app (skip), or may again."""
+        st = self._app.settings
+        lst = [e for e in (st.get("knob_skip_apps") or []) if e.lower() != str(exe).lower()]
+        if skip:
+            lst.append(str(exe))
+        st.set("knob_skip_apps", lst)
+        return self.knobs()
 
     def set_knob(self, k, turn, press, app=None):
         self._app.set_knob(int(k), turn=turn, press=press, app=app)

@@ -691,18 +691,24 @@ $("dkReset").addEventListener("click", async () => {
 const TURNS = [["recent", "Recent apps' volume"], ["background", "Background app's volume"], ["sysvol", "Whole PC volume"], ["app", "One app's volume"], ["mic", "Microphone level"], ["scroll", "Scroll"], ["zoom", "Zoom"], ["tracks", "Previous / next track"]];
 const PRESSES = [["default", "The knob's own (mute, middle click, reset zoom)"], ["mute", "Mute"], ["play", "Play / pause"], ["none", "Nothing"]];
 const PRESSES_RECENT = [["default", "Next app"], ["mute", "Mute it"], ["play", "Play / pause"], ["none", "Nothing"]];
-function fillRecent(box, recent) {
+function fillRecent(box, recent, skipped) {
   box.innerHTML = "";
-  if (!recent.length) { box.append(el("span", {class: "small muted"}, "No app has sound open yet.")); return; }
+  if (!recent.length) box.append(el("span", {class: "small muted"}, "No app has sound open yet."));
   recent.forEach((r, i) => box.append(el("div", {class: "row", style: `gap:8px;padding:6px 8px;border-radius:8px;${i === 0 ? "background:var(--accent-bg);outline:2px solid var(--accent)" : ""}`},
     el("span", {style: `width:8px;height:8px;border-radius:4px;flex:none;background:${r.why === "playing" ? "var(--ok)" : "var(--muted)"}`}),
-    el("span", {class: "grow"}, r.name), el("span", {class: "small muted"}, r.why))));
+    el("span", {class: "grow"}, r.name), el("span", {class: "small muted"}, r.why),
+    el("button", {class: "btn small", title: `The knob never picks ${r.name}`, onclick: () => api.knob_skip(r.exe, true).then(loadKnobs)}, "Skip"))));
+  if (skipped && skipped.length) {
+    const line = el("div", {class: "row", style: "gap:6px;margin-top:4px"}, el("span", {class: "small muted"}, "Skipped:"));
+    skipped.forEach(sk => line.append(el("button", {class: "chip", title: `Let the knob pick ${sk.name} again`, onclick: () => api.knob_skip(sk.exe, false).then(loadKnobs)}, sk.name + " \u00d7")));
+    box.append(line);
+  }
 }
 // While the Knobs page is open, the recent apps list follows what's playing
 setInterval(async () => {
   if (document.hidden || $("page-knobs").hidden || !document.querySelector(".recentList")) return;
   const d = await api.knobs();
-  document.querySelectorAll(".recentList").forEach(b => fillRecent(b, d[b.dataset.kind] || []));
+  document.querySelectorAll(".recentList").forEach(b => fillRecent(b, d[b.dataset.kind] || [], d.skipped));
 }, 2000);
 async function loadKnobs(data) {
   const d = data || await api.knobs();
@@ -726,7 +732,7 @@ async function loadKnobs(data) {
       card.append(el("span", {class: "small muted"}, k.turn === "recent" ? "The app in front if it makes sound; if not, the one playing in the background. Press to step to the next one."
         : "The app making sound behind the one in front: the one heard most recently. Never the app in front. Press to step to the next one."));
       const list = el("div", {class: "recentList", "data-kind": k.turn, style: "display:flex;flex-direction:column;gap:2px"});
-      fillRecent(list, d[k.turn] || []);
+      fillRecent(list, d[k.turn] || [], d.skipped);
       card.append(list);
     }
     card.append(el("label", {class: "small muted"}, "Press", el("br"), press));

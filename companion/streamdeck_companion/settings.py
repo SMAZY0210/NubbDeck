@@ -33,6 +33,8 @@ DEFAULTS = {
     "notify_quiet_game": True, "notify_quiet_night": False, "notify_appswitch": True,
     # Scheduled keys: the deck keeps the list (a copy here for the window); sched_last: what happened last
     "sched_keys": [], "sched_last": {},
+    # Apps the recent / background app knobs never pick: lighting apps mirror what you hear
+    "knob_skip_apps": ["SignalRgb.exe", "OpenRGB.exe", "iCUE.exe"],
     "remote_on": False, "remote_host": "", "remote_port": 8883, "remote_user": "", "remote_pass": "",
     "remote_id": "", "remote_key": "", "remote_sent": "",   # remote_sent: when the deck last got them           # "off", "ask" (each start) or "task" (a Windows task, asks once)
     "theme": "dark",             # "dark", "light" or "system"

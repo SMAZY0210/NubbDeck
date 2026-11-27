@@ -61,6 +61,7 @@ class AudioControl:
         self._mic = None          # the microphone muted (True/False), None without one (audio thread)
         self._mic_ep, self._mic_at = None, 0.0
         self.recent_wanted = lambda: False   # set by the app: a knob is on "recent apps"
+        self.skip_apps = lambda: ()          # set by the app: apps the recent / background knobs never pick
         self._recent = {}         # exe -> {"heard": t, "front": t} (monotonic), audio thread only
         self._live = set()        # apps with a sound session now
         self._front_now = None
@@ -171,6 +172,7 @@ class AudioControl:
         if front and front.lower() in SKIP:
             front = self._front_now   # our own window, the taskbar: keep the app from before
         live = set()
+        skip = {a.lower() for a in self.skip_apps()}
         for s in AudioUtilities.GetAllSessions():
             try:
                 if not s.Process:
@@ -178,12 +180,14 @@ class AudioControl:
                 n = s.Process.name()
             except Exception:
                 continue
-            if n.lower() in SKIP:
+            if n.lower() in SKIP or n.lower() in skip:
                 continue
             live.add(n)
-            e = self._recent.setdefault(n, {"heard": 0.0, "front": 0.0})
+            e = self._recent.setdefault(n, {"heard": 0.0, "front": 0.0, "started": 0.0})
             try:
                 if s._ctl.QueryInterface(IAudioMeterInformation).GetPeakValue() > 0.0005:
+                    if now - e["heard"] >= PLAYING_S:
+                        e["started"] = now   # it was quiet before: it just started playing
                     e["heard"] = now
             except Exception:
                 pass
@@ -203,7 +207,7 @@ class AudioControl:
         if front in live and playing(front):
             auto, why = front, "In front, playing"
         else:
-            bg = sorted((n for n in names if playing(n)), key=lambda n: -self._recent[n]["heard"])
+            bg = sorted((n for n in names if playing(n)), key=lambda n: -self._recent[n].get("started", 0.0))
             if bg:
                 auto = bg[0]
                 why = f"Playing in the background ({friendly(front)} is silent)" if front in live else "Playing in the background"
@@ -217,13 +221,16 @@ class AudioControl:
         return order[:3], why
 
     def _background_ranked(self):
-        """(apps in order, why the first): apps making sound behind the one in front, the one
-        heard most recently first; never the app in front."""
+        """(apps in order, why the first): apps making sound behind the one in front: those playing
+        now, the one that started last first (several playing at once all look "heard just now"),
+        then the rest by when they were last heard; never the app in front."""
         now = time.monotonic()
         front, live = self._front_now, self._live
         names = [n for n in live if n in self._recent and n != front]
-        heard = sorted((n for n in names if self._recent[n]["heard"]), key=lambda n: -self._recent[n]["heard"])
-        order = heard or sorted(names, key=lambda n: -self._recent[n]["front"])
+        rec = self._recent
+        playing = sorted((n for n in names if now - rec[n]["heard"] < PLAYING_S), key=lambda n: -rec[n].get("started", 0.0))
+        quiet = sorted((n for n in names if rec[n]["heard"] and n not in playing), key=lambda n: -rec[n]["heard"])
+        order = (playing + quiet) or sorted(names, key=lambda n: -rec[n]["front"])
         if not order:
             return [], ""
         h = self._recent[order[0]]["heard"]
@@ -251,7 +258,7 @@ class AudioControl:
                 why = _ago(now - e["heard"])
             else:
                 why = "silent"
-            out.append({"name": friendly(n), "why": why})
+            out.append({"name": friendly(n), "exe": n, "why": why})
         return out
 
     def _recent_target(self, target):

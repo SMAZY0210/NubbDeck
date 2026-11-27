@@ -107,6 +107,7 @@ class Companion:
         self._load_asked = 0.0
         self._mopt_sent = False
         self.audio = AudioControl()
+        self.audio.skip_apps = lambda: self.settings.get("knob_skip_apps") or []
         self.audio.recent_wanted = lambda: any(self.settings.knob(k)["turn"] in ("recent", "background") for k in range(3))
         self._knobs_sent = False
         self.sched = None                # the deck's scheduled keys (None until it has told us)
