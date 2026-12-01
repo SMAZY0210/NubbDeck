@@ -47,6 +47,8 @@ note anything odd next to the item.
 ## Sounds: also play on
 
 - [x] Play through CABLE Input and Also play on the headset: friends hear the sounds in the call, you hear them, not your own voice
+- [x] After restarting the PC app, deck sound presses play again
+- [ ] After a full PC restart, the first deck sound press plays (the app re-reads the sound devices before playing)
 
 ## Deck keys page (PC app)
 
