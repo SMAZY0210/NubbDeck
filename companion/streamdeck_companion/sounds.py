@@ -12,6 +12,27 @@ import threading
 import time
 
 log = logging.getLogger("sounds")
+
+# PortAudio reads Windows' list of sound devices once. At login the app starts while Windows is
+# still setting audio up, and a device it recreates later (a virtual cable, a USB headset) is then
+# played into silently. So the list is read again before a sound when it's older than this.
+_DEVICES_MAX_AGE = 30.0
+_pa = {"at": 0.0}
+_pa_lock = threading.Lock()
+
+
+def _fresh_devices(force=False):
+    """Reads the sound devices again if the list is old. Call only with no stream of ours open."""
+    with _pa_lock:
+        if not force and time.monotonic() - _pa["at"] < _DEVICES_MAX_AGE:
+            return
+        try:
+            import sounddevice as sd
+            sd._terminate()
+            sd._initialize()
+            _pa["at"] = time.monotonic()
+        except Exception as e:
+            log.warning("can't read the sound devices again: %s", e)
 SLOTS = 12
 DEFAULT_NAMES = ["Airhorn", "Laugh", "Drums", "Bell", "Win", "Fail", "Intro", "Crowd", "Boo", "Ding", "Rimshot", "Outro"]
 EXTENSIONS = (".mp3", ".wav", ".ogg", ".flac")
@@ -178,6 +199,7 @@ class SoundBoard:
             log.warning("can't read %s: %s", path, e)
             return
         self.stop()
+        _fresh_devices()
         outs = [(self.device, self.volume)]
         if self.device2 and self.device2 != self.device:
             outs.append((self.device2, self.volume2))
@@ -189,6 +211,7 @@ class SoundBoard:
                 log.warning("can't play %s on %s: %s", os.path.basename(path), dev or "the default output", e)
         with self._lock:
             self._streams = streams
+        log.info("playing %s on %s", os.path.basename(path), ", ".join(d or "the default output" for d, _ in outs[:len(streams)]) or "nothing")
 
     @staticmethod
     def _start(data, rate, device):
@@ -222,11 +245,12 @@ class SoundBoard:
                 pass
 
     # ---- for the settings window ----
-    @staticmethod
-    def outputs():
+    def outputs(self):
         """Output device names (one entry per device, as Windows' sound settings list them)."""
         try:
             import sounddevice as sd
+            if not self._streams:
+                _fresh_devices()   # a headset plugged in since shows up
             default_api = sd.default.hostapi if isinstance(sd.default.hostapi, int) else 0
             names = []
             for d in sd.query_devices():
