@@ -131,7 +131,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 .glassPrev{position:relative;width:221px;height:147px;border-radius:6px;overflow:hidden;background:#07090C;flex:none}
 .glassPrev > div{position:absolute;left:0;top:0;width:480px;height:320px;transform:scale(.46);transform-origin:0 0;color:#fff;background-size:cover;font-family:Montserrat,"Segoe UI",sans-serif;font-weight:500}
 .glassPrev span{position:absolute;white-space:nowrap;line-height:1.2}
-.glassPrev i{position:absolute;box-sizing:border-box;border:1px solid rgba(255,255,255,.24);border-top-color:rgba(255,255,255,.42);border-radius:14px;background:linear-gradient(rgba(255,255,255,.10),rgba(255,255,255,.03)),rgba(14,18,34,var(--glass,.4));backdrop-filter:blur(14px)}
+.glassPrev i{position:absolute;box-sizing:border-box;border:1px solid rgba(255,255,255,.24);border-top-color:rgba(255,255,255,.42);border-radius:14px;background:linear-gradient(rgba(255,255,255,calc(.1*var(--fog,1))),rgba(255,255,255,calc(.03*var(--fog,1)))),rgba(14,18,34,var(--glass,.4));backdrop-filter:blur(calc(14px*var(--fog,1)))}
 [hidden]{display:none!important}
 /* Scrollbars in the window's own colours (the Windows default is a light grey bar) */
 *{scrollbar-width:thin;scrollbar-color:var(--line) transparent}
@@ -323,9 +323,11 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
     <div id="wallBody" style="display:flex;flex-direction:column;gap:14px" hidden>
       <div class="card" id="wallTheme" style="flex-direction:row;align-items:center;padding:10px 14px"><span class="grow" id="wallThemeMsg"></span><button class="btn small primary" id="wallGlass">Switch to Frosted glass</button></div>
       <div class="card" id="wallOp" style="flex-direction:row;align-items:center;gap:18px">
-        <label style="flex:1;display:flex;flex-direction:column;gap:6px"><span style="display:flex;justify-content:space-between">Card opacity<span class="muted" id="wallOpV"></span></span>
-          <input type="range" id="wallOpR" min="0" max="100" step="10" style="width:100%;margin:0">
-          <span class="small muted" style="display:flex;justify-content:space-between"><span>Clear</span><span>Solid</span></span></label>
+        <div style="flex:1;display:flex;flex-direction:column;gap:14px">
+          <label style="display:flex;flex-direction:column;gap:6px"><span style="display:flex;justify-content:space-between">Card opacity<span class="muted" id="opacityV"></span></span>
+            <input type="range" id="opacityR" min="0" max="100" step="10" style="width:100%;margin:0"></label>
+          <label id="fogBox" style="display:flex;flex-direction:column;gap:6px"><span style="display:flex;justify-content:space-between">Fog<span class="muted" id="fogV"></span></span>
+            <input type="range" id="fogR" min="0" max="100" step="10" style="width:100%;margin:0"></label></div>
         <div class="glassPrev" style="width:158px;height:105px" aria-hidden="true"><div id="wallOpPrev" style="transform:scale(.329)"><span style="left:12px;top:6px;font-size:20px">Home</span>
           <i style="left:8px;top:36px;width:307px;height:134px"></i><i style="left:323px;top:36px;width:149px;height:134px"></i><i style="left:8px;top:178px;width:228px;height:134px"></i><i style="left:244px;top:178px;width:228px;height:134px"></i>
           <span style="left:20px;top:40px;font-size:92px">21:47</span><span style="right:16px;top:44px;font-size:40px">6&deg;</span><span style="left:20px;top:190px;font-size:20px">Notifications</span><span style="left:256px;top:190px;font-size:20px">Next event</span></div></div>
@@ -447,6 +449,10 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
   <section id="page-notify" hidden>
     <div class="row"><h1 class="grow">Notifications</h1><label class="check small"><input type="checkbox" id="nOn"> Show on the deck</label></div>
     <p class="small muted">A short card on the deck for 6 seconds. Pick what's worth it.</p>
+    <div class="card" id="nKept" style="flex-direction:row;align-items:center" hidden>
+      <div style="flex:1;display:flex;flex-direction:column;gap:4px"><h2>Kept on the deck</h2><span class="small muted" id="nKeptMsg"></span></div>
+      <button class="btn" id="nClear">Clear all</button>
+    </div>
     <div class="card">
       <div class="row"><h2 class="grow">Apps on this PC</h2><span class="small muted">Only ticked apps</span></div>
       <span class="small muted" id="nAccess">Apps that sent notifications lately.</span>
@@ -586,6 +592,7 @@ async function tick() {
   $("sCpu").textContent = pct(st.cpu); $("sCpuSub").textContent = [st.cput != null ? Math.round(st.cput) + "°C" : null, st.cpumhz ? (st.cpumhz / 1000).toFixed(1) + " GHz" : null].filter(Boolean).join(", ");
   if (page === "stats" && !cpuBusy) loadCpu();
   if (page === "walls") loadWalls();
+  if (page === "notify") loadKept();
   $("sGpu").textContent = pct(st.gpu); $("sGpuSub").textContent = [st.gput != null ? st.gput + "°C" : null, st.gpuname].filter(Boolean).join(", ");
   $("sRam").textContent = pct(st.ram); $("sRamSub").textContent = st.ramu != null ? `${st.ramu.toFixed(1)} of ${Math.round(st.ramt)} GB` : "";
   $("sNet").textContent = st.down != null ? st.down.toFixed(1) + " MB/s" : "-"; $("sNetSub").textContent = st.up != null ? `down, ${st.up.toFixed(1)} MB/s up` : "";
@@ -1367,7 +1374,18 @@ $("skRec").addEventListener("click", () => {
 });
 
 // ---- Notifications ----
+async function loadKept(k) {
+  if (k === undefined) k = await api.notes_kept();
+  $("nKept").hidden = !k;
+  if (!k) return;
+  $("nKeptMsg").textContent = !k.kept ? "No notifications" : `${k.kept} notification${k.kept > 1 ? "s" : ""}, ${k.new || "none"} of them new`;
+  $("nClear").disabled = !k.kept;
+}
+$("nClear").addEventListener("click", async () => {
+  if (confirm("Clear all notifications on the deck? The ones in Windows stay.")) loadKept(await api.notes_clear());
+});
 async function loadNotify() {
+  loadKept();
   const n = await api.notify_info();
   $("nOn").checked = n.on; $("nDl").checked = n.downloads; $("nSwitch").checked = n.appswitch; $("nGame").checked = n.quiet_game; $("nNight").checked = n.quiet_night;
   $("nFolder").textContent = `Watches ${n.folder}; partial files (.crdownload, .part) are ignored`;
@@ -1448,7 +1466,8 @@ async function loadWalls(data) {
   }
   $("wallTheme").hidden = d.glass;
   $("wallOp").hidden = !d.glass || d.opacity == null;
-  if (d.opacity != null && !wallOpTimer) { $("wallOpR").value = d.opacity; wallOpShow(d.opacity); }
+  $("fogBox").hidden = d.fog == null;
+  for (const k in GLASS) if (d[k] != null && !GLASS[k].timer) { $(k + "R").value = d[k]; glassShow(k, d[k]); }
   const mine = d.own.find(w => w.id === d.current), pic = mine ? wallThumbs[mine.pic] : `wallpapers/${d.current}.jpg`;
   $("wallOpPrev").style.backgroundImage = pic ? `url("${pic}")` : "";
   $("wallThemeMsg").textContent = `The deck's theme is ${d.theme}, so you won't see the wallpaper yet.`;
@@ -1473,14 +1492,14 @@ async function wallDo(call) {
   wallBusy = true;
   try { await loadWalls(await call); } finally { wallBusy = false; }
 }
-// Card opacity: the preview follows at once, the deck when the slider rests for a moment
-let wallOpTimer = 0;
-function wallOpShow(v) { $("wallOpV").textContent = v + "%"; $("page-walls").style.setProperty("--glass", v / 100); }
-$("wallOpR").addEventListener("input", e => {
+// Card opacity and Fog: the preview follows at once, the deck when the slider rests for a moment
+const GLASS = {opacity: {css: "--glass", ends: "clear to solid", timer: 0}, fog: {css: "--fog", ends: "sharp to misty", timer: 0}};
+function glassShow(k, v) { $(k + "V").textContent = `${v}%, ${GLASS[k].ends}`; $("page-walls").style.setProperty(GLASS[k].css, v / 100); }
+for (const k in GLASS) $(k + "R").addEventListener("input", e => {
   const v = +e.target.value;
-  wallOpShow(v);
-  clearTimeout(wallOpTimer);
-  wallOpTimer = setTimeout(() => { wallOpTimer = 0; wallDo(api.wallpaper_opacity(v)); }, 250);
+  glassShow(k, v);
+  clearTimeout(GLASS[k].timer);
+  GLASS[k].timer = setTimeout(() => { GLASS[k].timer = 0; wallDo(api.wallpaper_glass_set(k, v)); }, 250);
 });
 $("wallGlass").addEventListener("click", () => wallDo(api.wallpaper_glass()));
 

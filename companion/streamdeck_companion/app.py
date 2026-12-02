@@ -131,6 +131,7 @@ class Companion:
         self._sounds_sent = None         # SoundBoard.version the deck has
         self._cover_sent = None          # id of the cover the deck has (reset on reconnect)
         self._cover_busy = threading.Lock()
+        self.deck_notes = None
         self.walls = Wallpapers(self.link, os.path.join(data_dir(), "wallpapers"), self._cover_busy)
         self.stats = StatsReader()
         self.stats.choice = self.settings.get("gpu")
@@ -355,6 +356,12 @@ class Companion:
         if parts and parts[0] == "layerr" and len(parts) > 1:
             self.layout_answer[parts[1]] = False
             return
+        if parts and parts[0] == "notes":
+            # "notes kept=<n> new=<n>": the notifications the deck keeps
+            f = dict(p.split("=", 1) for p in parts[1:] if "=" in p)
+            if f.get("kept", "").isdigit() and f.get("new", "").isdigit():
+                self.deck_notes = {"kept": int(f["kept"]), "new": int(f["new"])}
+            return
         if parts and parts[0].startswith("wp"):
             self.walls.on_line(parts, body)
             return
@@ -429,6 +436,8 @@ class Companion:
                 self.link.send("layget")     # and what's where on its pages
                 self.walls.reset()
                 self.walls.ask()
+                self.deck_notes = None
+                self.link.send("notesget")   # how many notifications it keeps
             if not self.deck_keys:     # once per connection; "hi" repeats every 10 s
                 self.link.send("keysget")   # the saved keys, for the key editor
             return
@@ -582,6 +591,7 @@ class Companion:
                     self._nopt_sent = False
                     self._sk_asked = False
                     self.walls.reset()
+                    self.deck_notes = None
                     self.deck_layout = {}
                     self.deck_keys = []
             except Exception:

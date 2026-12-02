@@ -159,6 +159,7 @@ Key kind 4 (`KK_SOUND`) plays soundboard sound `code` (0-11): the deck sends `!s
 | `@pcinfo ver=<version>` | PC to deck | The PC app's version, once per connection, for the deck's About screen. |
 
 The deck keeps the latest 20 notification cards (PC notifications, downloads, calendar reminders, scheduled keys) in flash (`/notes.bin`) for its notification hub.
+`!notes kept=<n> new=<n>` says how many there are: the answer to `@notesget`, and sent when it changes. `@notesclear` clears them all.
 
 ## Deck layout
 
@@ -184,10 +185,11 @@ user's own (`own0` to `own5`) are in the deck's flash storage. The PC keeps smal
 | Line | Direction | Meaning |
 |---|---|---|
 | `@wpget` | PC to deck | Send the wallpapers. Once per connection, and after a change. |
-| `!wpinfo glass=<0/1> cur=<id> op=<0-100> \| <theme>` | deck to PC | The wallpaper in use, whether the theme is Frosted glass, the cards' opacity, and the theme's name. Also when one of them changes on the deck. |
+| `!wpinfo glass=<0/1> cur=<id> op=<0-100> fog=<0-100> \| <theme>` | deck to PC | The wallpaper in use, whether the theme is Frosted glass, the cards' opacity and fog, and the theme's name. Also when one of them changes on the deck. |
 | `!wp <slot> <picture id> \| <name>` | deck to PC | One of the user's pictures. After them, `!wpend`. |
 | `@wpuse <id>` | PC to deck | Use this wallpaper. |
 | `@wpop <0-100>` | PC to deck | Card opacity, in tens: 0 clear, 100 solid. |
+| `@wpfog <0-100>` | PC to deck | Fog, in tens: 0 the wallpaper is sharp behind the cards, 100 the most blurred. |
 | `@wpglass` | PC to deck | Switch to the Frosted glass theme. |
 | `@wpdel <slot>` | PC to deck | Remove the user's picture. The deck answers as for `@wpget`. |
 | `@wpv slot=<0-5> id=<picture id> n=456 \| <name>` | PC to deck | A picture follows: 480x320 RGB565, little-endian, USB only. |

@@ -37,6 +37,7 @@ static char inUse[12] = "";
 static uint32_t accent = OWN_ACCENT;
 static int tint = 102;                 // how much of the cards is TINT, of 256
 static const int TINT[3] = {14, 18, 34};
+static int fog = 100, frostFog = -1;   // percent: as set, and as frost was worked out (-1: not yet)
 
 static void *psram(size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }
 
@@ -191,16 +192,19 @@ static inline uint16_t pack(int r, int g, int b, int d) {   // d: 0..15
     return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
 }
 
-// One box blur along a line of n pixels, step apart (three of them come close to a real blur)
-static void boxBlur(uint8_t (*p)[3], int n, int step, int r) {
+// One box blur along a line of n pixels, step apart (three of them come close to a real blur).
+// r256: the radius, of 256: the pixels just outside the whole ones count for the rest of it.
+static void boxBlur(uint8_t (*p)[3], int n, int step, int r256) {
     static uint8_t line[QW][3];
+    int r = r256 >> 8, part = r256 & 255;
     for (int i = 0; i < n; i++) memcpy(line[i], p[i * step], 3);
     for (int c = 0; c < 3; c++) {
-        int sum = 0, w = 2 * r + 1;
+        int sum = 0, w = (2 * r + 1) * 256 + 2 * part;
         for (int k = -r; k <= r; k++) sum += line[LV_CLAMP(0, k, n - 1)][c];
         for (int i = 0; i < n; i++) {
-            p[i * step][c] = sum / w;
-            sum += line[LV_MIN(i + r + 1, n - 1)][c] - line[LV_MAX(i - r, 0)][c];
+            int next = line[LV_MIN(i + r + 1, n - 1)][c], before = line[LV_MAX(i - r - 1, 0)][c];
+            p[i * step][c] = (sum * 256 + (next + before) * part) / w;
+            sum += next - line[LV_MAX(i - r, 0)][c];
         }
     }
 }
@@ -224,10 +228,7 @@ static bool buffers() {
     return frost != nullptr;
 }
 
-bool glassUse(const char *id) {
-    if (!buffers()) return false;
-    if (!strcmp(id, inUse)) return true;
-    uint32_t t0 = millis();
+static void pickWall(const char *id) {
     int i = glassFind(id), s = ownAt(i);
     if (s >= 0) {
         char path[16];
@@ -241,6 +242,18 @@ bool glassUse(const char *id) {
     if (s < 0) wall = (const uint16_t *)(WALLS + (size_t)i * GLASS_PIC_BYTES);
     accent = s >= 0 ? OWN_ACCENT : BUILTIN[i].accent;
     strlcpy(inUse, id, sizeof(inUse));
+}
+
+// Below this much fog the glass is the sharp wallpaper mixed with the small one, which is a light blur by itself
+static const int FOG_MIX = 20;
+
+bool glassUse(const char *id) {
+    if (!buffers()) return false;
+    bool same = !strcmp(id, inUse);
+    if (same && fog == frostFog) return true;
+    uint32_t t0 = millis();
+    if (!same) pickWall(id);
+    frostFog = fog;
 
     for (int qy = 0; qy < QH; qy++) {
         for (int qx = 0; qx < QW; qx++) {
@@ -261,15 +274,17 @@ bool glassUse(const char *id) {
             o[2] = sb / (Q * Q);
         }
     }
-    for (int pass = 0; pass < 3; pass++) {
-        for (int y = 0; y < QH; y++) boxBlur(frost + y * QW, QW, 1, 3);
-        for (int x = 0; x < QW; x++) boxBlur(frost + x, QH, QW, 3);
+    int r256 = LV_MAX(0, fog - FOG_MIX) * 3 * 256 / (100 - FOG_MIX);
+    for (int pass = 0; pass < 3 && r256; pass++) {
+        for (int y = 0; y < QH; y++) boxBlur(frost + y * QW, QW, 1, r256);
+        for (int x = 0; x < QW; x++) boxBlur(frost + x, QH, QW, r256);
     }
     Serial.printf("wallpaper: %s, ready in %u ms\n", id, (unsigned)(millis() - t0));
     return true;
 }
 
 uint32_t glassAccent() { return accent; }
+void glassFog(int percent) { fog = LV_CLAMP(0, percent, 100); }
 void glassOpacity(int percent) { tint = LV_CLAMP(0, percent, 100) * 256 / 100; }
 const lv_image_dsc_t *glassImage() { return &dsc[cur]; }
 
@@ -288,14 +303,15 @@ void glassPane(int x0, int y0, int w, int h, int radius, bool hl) {
     int r = LV_MIN(radius, LV_MIN(w, h) / 2);
     int ar = (accent >> 16) & 0xFF, ag = (accent >> 8) & 0xFF, ab = accent & 0xFF;
     float edgeW = hl ? 2.0f : 1.0f;
+    int mix = LV_MIN(256, fog * 256 / FOG_MIX);   // how much of the blurred picture, the rest is the sharp one
     static int32_t row[QW + 1][3];   // the blurred picture on this line, 8 more bits
     for (int y = LV_MAX(0, -y0); y < h && y0 + y < H; y++) {
         int py = y0 + y;
         // Between two lines of the small blurred picture, with the glass's dark tint, plus a white shine:
-        // 10% at the top, 3% below
+        // 10% at the top, 3% below (less with less fog)
         int fy = LV_CLAMP(0, py * 2 - (Q - 1), (QH - 1) * 2 * Q), y1 = fy / (2 * Q), ty = fy % (2 * Q);
         int y2 = LV_MIN(y1 + 1, QH - 1);
-        int shine = 26 - 18 * y / h;
+        int shine = (26 - 18 * y / h) * fog / 100;
         for (int q = 0; q < QW; q++) {
             for (int c = 0; c < 3; c++) {
                 int v = (frost[y1 * QW + q][c] * (2 * Q - ty) + frost[y2 * QW + q][c] * ty) * (256 / (2 * Q));
@@ -306,6 +322,8 @@ void glassPane(int x0, int y0, int w, int h, int radius, bool hl) {
         memcpy(row[QW], row[QW - 1], sizeof(row[0]));
         uint16_t *out = page[cur] + py * W;
         const uint8_t *bay = BAYER[py & 3];
+        const uint16_t *in = wall + py * W;
+        bool plain = !mix && !tint;   // the wallpaper as it is: it has its own dither
         bool cornerRow = y < r || y >= h - r;
         int edgeA = hl ? 256 : y < 14 ? 107 - 46 * y / 14 : 61;   // the edge catches light at the top
         for (int x = LV_MAX(0, -x0); x < w && x0 + x < W; x++) {
@@ -315,6 +333,17 @@ void glassPane(int x0, int y0, int w, int h, int radius, bool hl) {
             int cr = (a[0] * (2 * Q - tx) + b[0] * tx) >> 11;   // 8 = 2 * Q: 3 bits, and the 8 above
             int cg = (a[1] * (2 * Q - tx) + b[1] * tx) >> 11;
             int cb = (a[2] * (2 * Q - tx) + b[2] * tx) >> 11;
+            if (mix < 256) {
+                int s[3];
+                unpack(in[px], s[0], s[1], s[2]);
+                for (int &v : s) {
+                    v = (v * (256 - tint) + TINT[&v - s] * tint) >> 8;
+                    v += (255 - v) * shine >> 8;
+                }
+                cr = s[0] + ((cr - s[0]) * mix >> 8);
+                cg = s[1] + ((cg - s[1]) * mix >> 8);
+                cb = s[2] + ((cb - s[2]) * mix >> 8);
+            }
             int cover = 256, edge;
             if (cornerRow && (x < r || x >= w - r)) {
                 float dx = x < r ? r - x - 0.5f : x - (w - r) + 0.5f, dy = y < r ? r - y - 0.5f : y - (h - r) + 0.5f;
@@ -323,8 +352,8 @@ void glassPane(int x0, int y0, int w, int h, int radius, bool hl) {
                 if (!cover) continue;
                 edge = (int)(LV_CLAMP(0.0f, d - (r - edgeW) + 0.5f, 1.0f) * edgeA);
             } else {
-                int in = LV_MIN(LV_MIN(x, w - 1 - x), LV_MIN(y, h - 1 - y));
-                edge = in < (int)edgeW ? edgeA : 0;
+                int side = LV_MIN(LV_MIN(x, w - 1 - x), LV_MIN(y, h - 1 - y));
+                edge = side < (int)edgeW ? edgeA : 0;
             }
             if (edge) {
                 cr += ((hl ? ar : 255) - cr) * edge >> 8;
@@ -338,7 +367,7 @@ void glassPane(int x0, int y0, int w, int h, int radius, bool hl) {
                 cg = ug + ((cg - ug) * cover >> 8);
                 cb = ub + ((cb - ub) * cover >> 8);
             }
-            out[px] = pack(cr, cg, cb, bay[px & 3]);
+            out[px] = pack(cr, cg, cb, plain ? 0 : bay[px & 3]);
         }
     }
 }

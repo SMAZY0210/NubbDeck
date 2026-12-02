@@ -333,6 +333,15 @@ class WindowApi:
                 "quiet_game": bool(st.get("notify_quiet_game")), "quiet_night": bool(st.get("notify_quiet_night")),
                 "appswitch": bool(st.get("notify_appswitch"))}
 
+    def notes_kept(self):
+        """What the deck keeps in its list: {"kept", "new"}, or None (no deck, or an older firmware)"""
+        return self._app.deck_notes if self._app.link.connected else None
+
+    def notes_clear(self):
+        self._app.link.send("notesclear")
+        time.sleep(0.4)      # the deck answers with what's left
+        return self.notes_kept()
+
     def notify_set(self, key, value):
         if key not in ("notify_on", "notify_downloads", "notify_cal_min", "notify_quiet_game", "notify_quiet_night", "notify_appswitch"):
             return False
@@ -404,11 +413,13 @@ class WindowApi:
         time.sleep(0.4)      # the deck answers with its theme
         return self._app.walls.info()
 
-    def wallpaper_opacity(self, percent):
+    def wallpaper_glass_set(self, what, percent):
+        """what: "opacity" (how solid the cards are) or "fog" (how blurred the wallpaper is behind them)"""
         a = self._app
         v = max(0, min(100, round(int(percent) / 10) * 10))
-        if a.link.send(f"wpop {v}"):
-            a.walls.opacity = v
+        cmd = {"opacity": "wpop", "fog": "wpfog"}.get(what)
+        if cmd and a.link.send(f"{cmd} {v}"):
+            setattr(a.walls, what, v)
         return a.walls.info()
 
     def wallpaper_remove(self, slot):

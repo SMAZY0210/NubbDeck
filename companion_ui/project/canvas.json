@@ -226,6 +226,20 @@
    "w": 960,
    "h": 720,
    "title": "Shorter menu: Screen, Wallpapers tab with Card opacity"
+  },
+  "ScreenFog.dc.html": {
+   "x": 0,
+   "y": 10800,
+   "w": 960,
+   "h": 720,
+   "title": "Screen, Wallpapers: Card opacity and Fog"
+  },
+  "NotifyClear.dc.html": {
+   "x": 1040,
+   "y": 10800,
+   "w": 960,
+   "h": 900,
+   "title": "Notifications: clear what the deck keeps"
   }
  },
  "order": [
@@ -259,7 +273,9 @@
   "WallpaperAdd.dc.html",
   "MenuDeck.dc.html",
   "MenuKeys.dc.html",
-  "MenuScreen.dc.html"
+  "MenuScreen.dc.html",
+  "ScreenFog.dc.html",
+  "NotifyClear.dc.html"
  ],
  "notes": {
   "window": {
@@ -324,6 +340,13 @@
    "text": "Shorter side menu, and card opacity (Dec 3)",
    "kind": "title1",
    "maxW": 3000
+  },
+  "fog": {
+   "x": 0,
+   "y": 10560,
+   "text": "Fog, and clear notifications (Dec 3)",
+   "kind": "title1",
+   "maxW": 2000
   }
  },
  "designSystems": []

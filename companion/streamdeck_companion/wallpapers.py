@@ -45,6 +45,7 @@ class Wallpapers:
         self.current = None
         self.glass = False
         self.opacity = None              # 0 to 100; None: a firmware without it
+        self.fog = None                  # the same, how blurred the wallpaper is behind the cards
         self.theme = ""
         self.own = {}                    # slot -> (picture id, name)
         self._buf = {}
@@ -63,7 +64,7 @@ class Wallpapers:
         if cmd == "wpinfo":
             f = dict(p.split("=", 1) for p in parts[1:] if "=" in p)
             self.glass, self.current, self.theme = f.get("glass") == "1", f.get("cur"), text
-            self.opacity = int(f["op"]) if f.get("op", "").isdigit() else None
+            self.opacity, self.fog = (int(f[k]) if f.get(k, "").isdigit() else None for k in ("op", "fog"))
             self._buf = {}
         elif cmd == "wp" and len(parts) > 2 and parts[1].isdigit():
             self._buf[int(parts[1])] = (parts[2], text)
@@ -79,7 +80,7 @@ class Wallpapers:
         return {"connected": on, "usb": on and self.link.via == "usb", "read": self.read,
                 # an older firmware doesn't know "wpget" and never answers it
                 "old": on and not self.read and self.asked > 0 and time.monotonic() - self.asked > 5,
-                "glass": self.glass, "theme": self.theme, "current": self.current, "opacity": self.opacity, "slots": SLOTS,
+                "glass": self.glass, "theme": self.theme, "current": self.current, "opacity": self.opacity, "fog": self.fog, "slots": SLOTS,
                 "builtin": [{"id": i, "name": n} for i, n in BUILTIN],
                 "own": [{"id": f"own{s}", "slot": s, "name": n, "pic": p} for s, (p, n) in sorted(self.own.items())],
                 "sending": self.sending, "error": self.error}

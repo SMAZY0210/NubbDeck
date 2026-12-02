@@ -1178,6 +1178,55 @@
    "w": 480,
    "h": 320,
    "title": "Card opacity 80%: calm and dark"
+  },
+  "GlassFogPick.dc.html": {
+   "x": 0,
+   "y": 21400,
+   "w": 480,
+   "h": 320,
+   "title": "Settings, Fog: the cards change as Knob 4 turns"
+  },
+  "GlassFog0.dc.html": {
+   "x": 560,
+   "y": 21400,
+   "w": 480,
+   "h": 320,
+   "title": "Opacity 0%, Fog 0%: really clear"
+  },
+  "GlassFog30.dc.html": {
+   "x": 1120,
+   "y": 21400,
+   "w": 480,
+   "h": 320,
+   "title": "Opacity 20%, Fog 30%: a light haze"
+  },
+  "GlassFog100.dc.html": {
+   "x": 1680,
+   "y": 21400,
+   "w": 480,
+   "h": 320,
+   "title": "Opacity 0%, Fog 100%: what 0% looks like today"
+  },
+  "GlassNotesClear.dc.html": {
+   "x": 0,
+   "y": 22080,
+   "w": 480,
+   "h": 320,
+   "title": "Notifications: one turn left of the first picks Clear all"
+  },
+  "GlassNotesSure.dc.html": {
+   "x": 560,
+   "y": 22080,
+   "w": 480,
+   "h": 320,
+   "title": "Clear all asks once more"
+  },
+  "GlassNoteClear.dc.html": {
+   "x": 1120,
+   "y": 22080,
+   "w": 480,
+   "h": 320,
+   "title": "One notification open: press Knob 4 (or tap) clears it"
   }
  },
  "order": [
@@ -1347,7 +1396,14 @@
   "GlassOpacityPick.dc.html",
   "GlassOpacity10.dc.html",
   "GlassOpacity40.dc.html",
-  "GlassOpacity80.dc.html"
+  "GlassOpacity80.dc.html",
+  "GlassFogPick.dc.html",
+  "GlassFog0.dc.html",
+  "GlassFog30.dc.html",
+  "GlassFog100.dc.html",
+  "GlassNotesClear.dc.html",
+  "GlassNotesSure.dc.html",
+  "GlassNoteClear.dc.html"
  ],
  "notes": {
   "snd2": {
@@ -1515,6 +1571,20 @@
    "x": 0,
    "y": 20400,
    "text": "Frosted glass: card opacity (Dec 3)",
+   "kind": "title1",
+   "maxW": 2200
+  },
+  "glassfog": {
+   "x": 0,
+   "y": 21160,
+   "text": "Frosted glass: fog (Dec 3)",
+   "kind": "title1",
+   "maxW": 2200
+  },
+  "notesclear": {
+   "x": 0,
+   "y": 21840,
+   "text": "Clear notifications (Dec 3)",
    "kind": "title1",
    "maxW": 2200
   }

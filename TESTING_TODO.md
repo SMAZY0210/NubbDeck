@@ -3,6 +3,19 @@
 Things built but not yet checked on the real hardware, newest first. Tick them off as they pass;
 note anything odd next to the item.
 
+## Fog, and clearing notifications
+
+Seen on the deck (Dec 3): Home at opacity 0% and fog 0%; Clear all and clearing one by Knob 4, with made-up notifications.
+The deck's 20 real ones were gone during those checks, with no restart: find out if the user cleared them by touch.
+
+- [ ] Settings, Fog: the cards change as Knob 4 turns; press keeps it, hold goes back; kept after a restart
+- [ ] Opacity 0% and Fog 0%: really clear, text still readable on your wallpaper
+- [ ] PC app, Screen, Wallpapers: the Fog slider and the deck follow each other
+- [x] Notifications on the deck: turn left from the first to Clear all; it asks once more
+- [ ] Clear all and "Press: clear it" by touch
+- [x] Open one, press Knob 4: it's cleared and the list shows again; a quick double press only opens it
+- [ ] PC app, Notifications: the count follows the deck; Clear all empties the deck's list
+
 ## Card opacity and the shorter side menu
 
 The PC app's pages were tried in a browser with made-up data (Dec 3).

@@ -32,6 +32,7 @@ void glassTick();
 bool glassUse(const char *id);           // loads and blurs this wallpaper unless it's the one in use
 uint32_t glassAccent();
 void glassOpacity(int percent);          // how solid the cards are: 0 clear, 100 the plain dark card
+void glassFog(int percent);              // how blurred the wallpaper is behind them: 0 sharp. Set before glassUse
 void glassStart();                       // a new page: the bare wallpaper
 void glassPane(int x, int y, int w, int h, int radius, bool highlighted);
 const lv_image_dsc_t *glassImage();      // the page's picture

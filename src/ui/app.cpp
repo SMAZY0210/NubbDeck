@@ -50,7 +50,7 @@ enum Page { PAGE_HOME, PAGE_MONITOR, PAGE_SOUNDS, PAGE_TIMER, PAGE_SETTINGS, PAG
 enum Mode { MODE_NONE, MODE_HIGHLIGHT, MODE_FOCUS, MODE_LIST, MODE_WIFI, MODE_KEYS, MODE_PAIR, MODE_FORECAST, MODE_REMOTE,
             MODE_NOTES, MODE_NOTE, MODE_ABOUT };   // the notification hub (list, one opened) and Settings, About
 enum ListKind { LIST_THEME, LIST_CLOCK, LIST_COUNTRY, LIST_CITY, LIST_UNIT, LIST_FOCUS, LIST_BREAK, LIST_ROBOT, LIST_BLE, LIST_SLEEP,
-                LIST_TIMER, LIST_COUNTDOWN, LIST_WORLD, LIST_WORLD_COUNT, LIST_LOCKCLK, LIST_LOCKLAYOUT, LIST_SCHED, LIST_FONT, LIST_WALL, LIST_OPACITY };
+                LIST_TIMER, LIST_COUNTDOWN, LIST_WORLD, LIST_WORLD_COUNT, LIST_LOCKCLK, LIST_LOCKLAYOUT, LIST_SCHED, LIST_FONT, LIST_WALL, LIST_OPACITY, LIST_FOG };
 
 static const uint8_t KNOB_MAIN = 3;   // Knob 4 drives the display
 
@@ -347,6 +347,9 @@ struct NoteItem {
 static const int NOTES_MAX = 20;
 static NoteItem *notes = nullptr;    // in PSRAM
 static int noteCount = 0, noteSel = 0;
+enum { NC_NO, NC_PICKED, NC_SURE };
+static int noteClr = NC_NO;         // the list's Clear all button: highlighted, asking once more
+static uint32_t noteOpenAt = 0;     // a double press opens one without clearing it
 static char pcVersion[16] = "";      // the PC app's version ('@pcinfo')
 static int notesUnread();
 static void notesSave();
@@ -462,6 +465,7 @@ static bool glassy = false;
 static int fontChoice = -1;           // Settings, Font: -1 the theme's own
 static char wallChoice[12] = "soft";  // Settings, Wallpaper: a glassId()
 static int cardOpacity = 40;          // Settings, Card opacity: 0 to 100 in tens, for the Frosted glass theme
+static int cardFog = 100;             // Settings, Fog: 0 (sharp) to 100 in tens, how blurred the wallpaper is behind them
 
 // A small shape on the glass (pills): dark and see-through, with a light edge
 static void seeThrough(lv_obj_t *o) {
@@ -551,6 +555,7 @@ enum TouchKind : uint8_t {
     TT_NOTES,      // open the notification hub (Home's card, the bell in the status bar)
     TT_NOTE,       // open notification idx in the hub
     TT_NOTES_CLEAR,
+    TT_NOTE_DEL,   // clear the one that's open
 };
 struct TouchTarget { lv_obj_t *obj; int16_t x, y, w, h; TouchKind kind; int16_t idx; };
 static const int TOUCH_TARGETS_MAX = 40;
@@ -1152,27 +1157,28 @@ static void buildNotesList() {
     for (int r = 0; r < VIS && first + r < noteCount; r++) {
         int i = first + r;
         const NoteItem &n = notes[i];
-        lv_obj_t *row = card(scr, 8, 36 + r * 52, 464, 48, i == noteSel);
-        noteBadge(row, 6, 6, 34, n.kind, n.app);
-        lv_obj_t *a = text(row, F14, n.unread ? noteTone(n.kind) : th.muted, LV_ALIGN_TOP_LEFT, 50, 3, n.app);
+        lv_obj_t *row = card(scr, 8, 36 + r * 49, 464, 45, i == noteSel && !noteClr);
+        noteBadge(row, 6, 5, 34, n.kind, n.app);
+        lv_obj_t *a = text(row, F14, n.unread ? noteTone(n.kind) : th.muted, LV_ALIGN_TOP_LEFT, 50, 2, n.app);
         oneLine(a);
         lv_obj_set_width(a, 320);
         char ago[12];
         noteAgo(ago, sizeof(ago), n.at);
-        text(row, F14, th.muted, LV_ALIGN_TOP_RIGHT, -24, 3, ago);
-        lv_obj_t *t = text(row, F20, th.ink, LV_ALIGN_TOP_LEFT, 50, 20, n.title[0] ? n.title : n.body);
+        text(row, F14, th.muted, LV_ALIGN_TOP_RIGHT, -24, 2, ago);
+        lv_obj_t *t = text(row, F20, th.ink, LV_ALIGN_TOP_LEFT, 50, 18, n.title[0] ? n.title : n.body);
         oneLine(t);
         lv_obj_set_width(t, 380);
-        if (n.unread) box(row, 444, 20, 8, 8, th.accent, 4);
+        if (n.unread) box(row, 444, 18, 8, 8, th.accent, 4);
         tapTarget(row, TT_NOTE, i);
     }
     char line[48];
     int unread = notesUnread();
-    snprintf(line, sizeof(line), "%d new, %d kept. Tap one to read it", unread, noteCount);
-    text(scr, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 298, line);
-    lv_obj_t *clr = text(scr, F14, th.accent, LV_ALIGN_TOP_RIGHT, -10, 298, "Clear all");
-    (void)clr;
-    tapArea(380, 290, 100, 30, TT_NOTES_CLEAR);
+    snprintf(line, sizeof(line), "%d new, %d kept", unread, noteCount);
+    text(scr, F14, th.muted, LV_ALIGN_TOP_LEFT, 12, 293, line);
+    int w = noteClr == NC_SURE ? 196 : 112;
+    lv_obj_t *clr = card(scr, 472 - w, 284, w, 32, noteClr != NC_NO);
+    setFitted(text(clr, F14, th.ink, LV_ALIGN_CENTER, 0, 0, ""), w - 16, {noteClr == NC_SURE ? "Press again to clear" : "Clear all", noteClr == NC_SURE ? "Clear: sure?" : "Clear"});
+    tapArea(472 - w - 8, 278, w + 16, 42, TT_NOTES_CLEAR);
 }
 
 static void buildNoteRead() {
@@ -1215,8 +1221,12 @@ static void buildNoteRead() {
     lv_obj_set_width(b, 432);
     char pos[48];
     snprintf(pos, sizeof(pos), "%d of %d. Turn Knob 4 for the next", noteSel + 1, noteCount);
-    text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 14, -10, pos);
-    text(c, F14, th.muted, LV_ALIGN_BOTTOM_RIGHT, -14, -10, "Hold: back to the list");
+    char pos2[24];
+    snprintf(pos2, sizeof(pos2), "%d of %d", noteSel + 1, noteCount);
+    setFitted(text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 14, -15, ""), 292, {pos, pos2});
+    lv_obj_t *del = card(scr, 322, 272, 142, 32, true);
+    setFitted(text(del, F14, th.ink, LV_ALIGN_CENTER, 0, 0, ""), 126, {"Press: clear it", "Clear it"});
+    tapArea(314, 264, 158, 48, TT_NOTE_DEL);
     if (n.unread) {
         n.unread = 0;
         notesSave();
@@ -1226,7 +1236,23 @@ static void buildNoteRead() {
 static void notesClear() {
     noteCount = 0;
     noteSel = 0;
+    noteClr = NC_NO;
     notesSave();
+}
+
+static void noteClearOne() {   // the one that's open, then back to the list
+    if (noteSel >= 0 && noteSel < noteCount) {
+        noteCount--;
+        memmove(&notes[noteSel], &notes[noteSel + 1], sizeof(NoteItem) * (noteCount - noteSel));
+        noteSel = constrain(noteSel, 0, max(0, noteCount - 1));
+        notesSave();
+    }
+    mode = MODE_NOTES;
+}
+
+static void noteClearPress() {   // Clear all asks once more
+    if (noteClr == NC_SURE) notesClear();
+    else if (noteCount) noteClr = NC_SURE;
 }
 
 // ---- Settings, About ----
@@ -2098,11 +2124,11 @@ static void soundsBlock(int x, int y, int w, int h) {
 }
 
 // Settings rows
-enum { SET_THEME, SET_FONT, SET_WALL, SET_OPACITY, SET_CLOCK, SET_ROBOT, SET_SLEEP, SET_LOCKCLK, SET_CAL, SET_NOTES, SET_WORLD, SET_KEYS, SET_SCHED, SET_BLE, SET_PAIR, SET_WIFI, SET_REGION, SET_UNIT, SET_SERVER, SET_TOUCH, SET_ABOUT, SET_COUNT };
+enum { SET_THEME, SET_FONT, SET_WALL, SET_OPACITY, SET_FOG, SET_CLOCK, SET_ROBOT, SET_SLEEP, SET_LOCKCLK, SET_CAL, SET_NOTES, SET_WORLD, SET_KEYS, SET_SCHED, SET_BLE, SET_PAIR, SET_WIFI, SET_REGION, SET_UNIT, SET_SERVER, SET_TOUCH, SET_ABOUT, SET_COUNT };
 static const int VISIBLE_ROWS = 6;
 
 // The rows' order on screen (the PC app's Deck layout page changes it); their names in '@lay settings'
-static const char *SET_IDS[SET_COUNT] = {"theme", "font", "wallpaper", "opacity", "clockafter", "robot", "sleep", "lockclocks", "calendar", "notes", "world", "keys",
+static const char *SET_IDS[SET_COUNT] = {"theme", "font", "wallpaper", "opacity", "fog", "clockafter", "robot", "sleep", "lockclocks", "calendar", "notes", "world", "keys",
                                          "sched", "bluetooth", "pair", "wifi", "region", "unit", "remote", "touch", "about"};
 static uint8_t setOrder[SET_COUNT];
 
@@ -2168,7 +2194,8 @@ static int listCount() {
         case LIST_THEME: return themeCount();
         case LIST_FONT: return 1 + themeFontCount();
         case LIST_WALL: return glassCount();
-        case LIST_OPACITY: return 11;
+        case LIST_OPACITY:
+        case LIST_FOG: return 11;
         case LIST_CLOCK: return CLOCK_CHOICE_COUNT;
         case LIST_COUNTRY: return regionCountryCount();
         case LIST_CITY: return regionCountry(listCountry).count;
@@ -2194,6 +2221,7 @@ static const char *listTitle() {
         case LIST_FONT: return "Font";
         case LIST_WALL: return "Wallpaper";
         case LIST_OPACITY: return "Card opacity";
+        case LIST_FOG: return "Fog";
         case LIST_CLOCK: return "Clock after";
         case LIST_COUNTRY: return pickTarget == PICK_WORLD ? "World clock: country" : pickTarget == PICK_LOCK2 ? "Second clock: country" : "Region: country";
         case LIST_CITY: return regionCountry(listCountry).name;
@@ -2240,9 +2268,10 @@ static void buildList() {
                 else if (item >= glassBuiltinCount()) snprintf(value, sizeof(value), "Yours");
                 break;
             case LIST_OPACITY:
+            case LIST_FOG:
                 snprintf(name, sizeof(name), "%d%%", item * 10);
-                if (item * 10 == cardOpacity) snprintf(value, sizeof(value), "In use");
-                else if (item == 0 || item == 10) snprintf(value, sizeof(value), item ? "Solid" : "Clear");
+                if (item * 10 == (listKind == LIST_FOG ? cardFog : cardOpacity)) snprintf(value, sizeof(value), "In use");
+                else if (item == 0 || item == 10) snprintf(value, sizeof(value), listKind == LIST_FOG ? (item ? "Misty" : "Sharp") : item ? "Solid" : "Clear");
                 break;
             case LIST_CLOCK:
                 clockChoiceText(name, sizeof(name), CLOCK_CHOICES[item]);
@@ -2351,9 +2380,9 @@ static void buildList() {
                 else snprintf(value, sizeof(value), item ? DEG "F" : DEG "C");
                 break;
         }
-        tapTarget(settingRow(36 + i * 46, name, value, item == listSel, listKind == LIST_WALL || listKind == LIST_OPACITY ? 300 : 464), TT_LIST, item);
+        tapTarget(settingRow(36 + i * 46, name, value, item == listSel, listKind == LIST_WALL || listKind == LIST_OPACITY || listKind == LIST_FOG ? 300 : 464), TT_LIST, item);
     }
-    if (listKind == LIST_WALL || listKind == LIST_OPACITY) {   // the rest of the screen shows the picture
+    if (listKind == LIST_WALL || listKind == LIST_OPACITY || listKind == LIST_FOG) {   // the rest of the screen shows the picture
         const ThemeColors &th = theme();
         bool wall = listKind == LIST_WALL;
         if (!wall) {
@@ -2623,9 +2652,10 @@ static void buildSettings() {
     }
     statusBar("Settings", true);
     bool hl = mode == MODE_HIGHLIGHT;
-    char clockBuf[12], wifiBuf[40], regionBuf[48], wallBuf[80], opBuf[32];
+    char clockBuf[12], wifiBuf[40], regionBuf[48], wallBuf[80], opBuf[32], fogBuf[32];
     snprintf(wallBuf, sizeof(wallBuf), themeIsGlass() ? "%s" : "%s, with Frosted glass", glassName(glassFind(wallChoice)));
     snprintf(opBuf, sizeof(opBuf), themeIsGlass() ? "%d%%" : "%d%%, with Frosted glass", cardOpacity);
+    snprintf(fogBuf, sizeof(fogBuf), themeIsGlass() ? "%d%%" : "%d%%, with Frosted glass", cardFog);
     clockChoiceText(clockBuf, sizeof(clockBuf), clockAfterMin);
     if (wifiConnected()) snprintf(wifiBuf, sizeof(wifiBuf), "%s", wifiSsid().c_str());
     else if (wifiHasSaved()) snprintf(wifiBuf, sizeof(wifiBuf), "Connecting to %s", wifiSsid().c_str());
@@ -2669,6 +2699,7 @@ static void buildSettings() {
         {"Font", fontChoice < 0 ? "Theme's own" : themeAt(fontChoice).name},
         {"Wallpaper", wallBuf},
         {"Card opacity", opBuf},
+        {"Fog", fogBuf},
         {"Clock after", clockBuf},
         {"Robot face", ROBOT_CHOICES[robotFreq]},
         {"Night sleep", SLEEP_CHOICES[sleepChoice].name},
@@ -3383,15 +3414,17 @@ static void rebuild() {
     lockRobot = nullptr;
     lv_obj_clean(scr);
     clearRefs();
+    if (locked || mode != MODE_NOTES) noteClr = NC_NO;
     if (page == PAGE_HOME && mode == MODE_HIGHLIGHT) mode = MODE_NONE;   // Home has no highlighter: Knob 4 locks there
     findStops();
     if (page < LAY_PAGES && mode == MODE_HIGHLIGHT) {
         if (!stopCount) mode = MODE_NONE;
         else if (sel >= stopCount) sel = 0;
     }
-    // The Font, Wallpaper and Card opacity lists show the highlighted choice while they're open
+    // The Font, Wallpaper, Card opacity and Fog lists show the highlighted choice while they're open
     bool trying = mode == MODE_LIST && !locked;
     themeFontSelect(trying && listKind == LIST_FONT ? listSel - 1 : fontChoice);
+    glassFog(trying && listKind == LIST_FOG ? listSel * 10 : cardFog);
     glassy = themeIsGlass() && glassUse(trying && listKind == LIST_WALL ? glassId(listSel) : wallChoice);
     glassOpacity(trying && listKind == LIST_OPACITY ? listSel * 10 : cardOpacity);
     if (glassy) themeGlassAccent(glassAccent());
@@ -3828,6 +3861,10 @@ static int notesUnread() {
     return n;
 }
 
+static void sendNotesInfo() {   // the PC app's Notifications page
+    if (pcConnected()) pcPrintf("!notes kept=%d new=%d\n", noteCount, notesUnread());
+}
+
 static void notesSave() {
     File f = LittleFS.open("/notes.bin", "w");
     if (!f) return;
@@ -3835,6 +3872,7 @@ static void notesSave() {
     f.write(&n, 1);
     f.write((const uint8_t *)notes, sizeof(NoteItem) * noteCount);
     f.close();
+    sendNotesInfo();
 }
 
 static void notesLoad() {
@@ -3868,7 +3906,8 @@ static void notesAdd(const char *kind, const char *app, const char *title, const
     localtime_r(&now, &t);
     n.at = t.tm_year >= 124 ? (uint32_t)now : 0;
     n.unread = 1;
-    if (noteSel > 0 && noteSel < noteCount - 1) noteSel++;   // the list keeps showing the same one
+    if ((noteSel > 0 || mode == MODE_NOTE) && noteSel < noteCount - 1) noteSel++;   // keeps showing the same one
+    if (noteClr == NC_SURE) noteClr = NC_PICKED;   // not this one too, unseen
     notesSave();
     // Home's card, the bell and the hub show it
     if (!locked && !controlsUp && !timerAlert && (mode == MODE_NONE || mode == MODE_NOTES)) rebuild();
@@ -4559,7 +4598,7 @@ static int highlightCount() {
 static int wrap(int v, int n) { return ((v % n) + n) % n; }
 
 static void sendWallInfo() {
-    if (pcConnected()) pcPrintf("!wpinfo glass=%d cur=%s op=%d | %s\n", themeIsGlass(), glassId(glassFind(wallChoice)), cardOpacity, theme().name);
+    if (pcConnected()) pcPrintf("!wpinfo glass=%d cur=%s op=%d fog=%d | %s\n", themeIsGlass(), glassId(glassFind(wallChoice)), cardOpacity, cardFog, theme().name);
 }
 
 static void sendWalls() {
@@ -4576,6 +4615,7 @@ static void savePrefs() {
     p.putInt("font", fontChoice);
     p.putString("wall", wallChoice);
     p.putInt("opacity", cardOpacity);
+    p.putInt("fog", cardFog);
     p.putInt("clockMin", clockAfterMin);
     p.putString("country", regionCountry(regionCountryIdx).name);
     p.putString("city", city().name);
@@ -4600,11 +4640,12 @@ static void savePrefs() {
     p.putInt("lockLayout", lockLayout);
     put("lock2", lock2);
     p.end();
-    static int sentTheme = -1, sentOpacity = -1;
+    static int sentTheme = -1, sentOpacity = -1, sentFog = -1;
     static char sentWall[12] = "";
-    if (sentTheme != themeIndex() || sentOpacity != cardOpacity || strcmp(sentWall, wallChoice)) {   // the PC app's Wallpapers page follows
+    if (sentTheme != themeIndex() || sentOpacity != cardOpacity || sentFog != cardFog || strcmp(sentWall, wallChoice)) {   // the PC app's Wallpapers page follows
         sentTheme = themeIndex();
         sentOpacity = cardOpacity;
+        sentFog = cardFog;
         strlcpy(sentWall, wallChoice, sizeof(sentWall));
         sendWallInfo();
     }
@@ -4617,6 +4658,7 @@ static void loadPrefs() {
     fontChoice = constrain((int)p.getInt("font", -1), -1, themeFontCount() - 1);
     if (p.isKey("wall")) strlcpy(wallChoice, p.getString("wall", "soft").c_str(), sizeof(wallChoice));
     cardOpacity = constrain((int)p.getInt("opacity", 40), 0, 100) / 10 * 10;
+    cardFog = constrain((int)p.getInt("fog", 100), 0, 100) / 10 * 10;
     clockAfterMin = p.getInt("clockMin", CLOCK_AFTER_DEFAULT_MIN);
     String country = p.getString("country", REGION_DEFAULT_COUNTRY);
     String cityName = p.getString("city", REGION_DEFAULT_CITY);
@@ -4711,8 +4753,12 @@ static void mainTurn(int delta) {
             rebuild();
             break;
         case MODE_NOTES:
-        case MODE_NOTE:   // the list's highlight, or the next one to read
-            if (noteCount) {
+        case MODE_NOTE:   // the list's highlight (Clear all is before the first), or the next one to read
+            if (mode == MODE_NOTES && noteCount && (noteClr ? true : noteSel == 0 && delta < 0)) {
+                noteClr = delta < 0 ? NC_PICKED : NC_NO;
+                if (delta > 0) noteSel = 0;
+                rebuild();
+            } else if (noteCount) {
                 noteSel = constrain(noteSel + delta, 0, noteCount - 1);
                 rebuild();
             }
@@ -4831,6 +4877,8 @@ static void mainPress() {
                 openList(LIST_WALL, glassFind(wallChoice));
             } else if (row == SET_OPACITY) {
                 openList(LIST_OPACITY, cardOpacity / 10);
+            } else if (row == SET_FOG) {
+                openList(LIST_FOG, cardFog / 10);
             } else if (row == SET_CLOCK) {
                 int cur = 0;
                 for (int i = 0; i < CLOCK_CHOICE_COUNT; i++) {
@@ -4898,6 +4946,10 @@ static void mainPress() {
                     break;
                 case LIST_OPACITY:
                     cardOpacity = listSel * 10;
+                    mode = MODE_HIGHLIGHT;
+                    break;
+                case LIST_FOG:
+                    cardFog = listSel * 10;
                     mode = MODE_HIGHLIGHT;
                     break;
                 case LIST_CLOCK:
@@ -5035,9 +5087,17 @@ static void mainPress() {
             mode = MODE_NONE;
             break;
         case MODE_NOTES:
-            if (noteCount) mode = MODE_NOTE;
+            if (noteClr) {
+                noteClearPress();
+            } else if (noteCount) {
+                mode = MODE_NOTE;
+                noteOpenAt = millis();
+            }
             break;
         case MODE_NOTE:
+            if (millis() - noteOpenAt < 700) return;
+            noteClearOne();
+            break;
         case MODE_ABOUT:
             break;
     }
@@ -5289,10 +5349,16 @@ static void touchTap(int x, int y) {
         case TT_NOTE:
             noteSel = t.idx;
             mode = MODE_NOTE;
+            noteOpenAt = millis();
             rebuild();
             break;
         case TT_NOTES_CLEAR:
-            notesClear();
+            noteClearPress();
+            rebuild();
+            break;
+        case TT_NOTE_DEL:
+            if (millis() - noteOpenAt < 700) break;
+            noteClearOne();
             rebuild();
             break;
         case TT_FORECAST:
@@ -5806,6 +5872,11 @@ static void handlePcLine(char *line) {
             const KeyCfg &k = hidKeyConfig(i);
             pcPrintf("!key %d kind=%u mods=%u code=%u icon=%s | %s | %s\n", i, k.kind, k.mods, k.code, hidIconName(k.icon), k.label, k.text);
         }
+    } else if (!strcmp(cmd, "notesget")) {
+        sendNotesInfo();
+    } else if (!strcmp(cmd, "notesclear")) {   // the PC app's Clear all
+        notesClear();
+        if (!locked && !controlsUp && !timerAlert) rebuild();
     } else if (!strcmp(cmd, "wpget")) {   // the PC app's Wallpapers page
         sendWalls();
     } else if (!strcmp(cmd, "wpuse") || !strcmp(cmd, "wpglass")) {   // "wpuse <id>"; "wpglass": switch to the Frosted glass theme
@@ -5815,9 +5886,9 @@ static void handlePcLine(char *line) {
         savePrefs();
         sendWallInfo();
         if (!controlsUp && !timerAlert) rebuild();
-    } else if (!strcmp(cmd, "wpop")) {   // "wpop <0-100>": how solid the glass cards are
+    } else if (!strcmp(cmd, "wpop") || !strcmp(cmd, "wpfog")) {   // "wpop <0-100>": how solid the glass cards are; "wpfog": how blurred
         char *v = strtok_r(nullptr, " ", &save);
-        if (v) cardOpacity = constrain((atoi(v) + 5) / 10 * 10, 0, 100);
+        if (v) (cmd[2] == 'f' ? cardFog : cardOpacity) = constrain((atoi(v) + 5) / 10 * 10, 0, 100);
         savePrefs();
         sendWallInfo();
         if (!controlsUp && !timerAlert) rebuild();
