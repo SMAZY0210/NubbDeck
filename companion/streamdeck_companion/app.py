@@ -731,6 +731,9 @@ def run_with_window(app, show_at_start=False):
 
     api = WindowApi(app)
     page = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui", "index.html")
+    # The file's date in the address: the window's browser keeps old pages for hours, so after an update
+    # it would go on showing the last one
+    page += f"?v={int(os.path.getmtime(page))}"
     window = webview.create_window(DISPLAY_NAME, page, js_api=api, width=1000, height=680, min_size=(820, 560),
                                    hidden=not show_at_start, background_color="#0E1116")
     api.attach(window)
