@@ -404,6 +404,13 @@ class WindowApi:
         time.sleep(0.4)      # the deck answers with its theme
         return self._app.walls.info()
 
+    def wallpaper_opacity(self, percent):
+        a = self._app
+        v = max(0, min(100, round(int(percent) / 10) * 10))
+        if a.link.send(f"wpop {v}"):
+            a.walls.opacity = v
+        return a.walls.info()
+
     def wallpaper_remove(self, slot):
         self._app.walls.remove(int(slot))
         time.sleep(0.4)      # and with the one it fell back to, when it was in use

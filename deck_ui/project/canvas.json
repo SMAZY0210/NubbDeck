@@ -1150,6 +1150,34 @@
    "w": 480,
    "h": 320,
    "title": "Settings, Wallpaper: Knob 4 turns, the picture behind changes"
+  },
+  "GlassOpacityPick.dc.html": {
+   "x": 0,
+   "y": 20640,
+   "w": 480,
+   "h": 320,
+   "title": "Settings, Card opacity: the cards change as Knob 4 turns"
+  },
+  "GlassOpacity10.dc.html": {
+   "x": 560,
+   "y": 20640,
+   "w": 480,
+   "h": 320,
+   "title": "Card opacity 10%: almost clear"
+  },
+  "GlassOpacity40.dc.html": {
+   "x": 1120,
+   "y": 20640,
+   "w": 480,
+   "h": 320,
+   "title": "Card opacity 40%: as it is today"
+  },
+  "GlassOpacity80.dc.html": {
+   "x": 1680,
+   "y": 20640,
+   "w": 480,
+   "h": 320,
+   "title": "Card opacity 80%: calm and dark"
   }
  },
  "order": [
@@ -1315,7 +1343,11 @@
   "GlassWallBokehLock.dc.html",
   "GlassWallFoldsMonitor.dc.html",
   "GlassWallFoldsLock.dc.html",
-  "GlassWallpaperPick.dc.html"
+  "GlassWallpaperPick.dc.html",
+  "GlassOpacityPick.dc.html",
+  "GlassOpacity10.dc.html",
+  "GlassOpacity40.dc.html",
+  "GlassOpacity80.dc.html"
  ],
  "notes": {
   "snd2": {
@@ -1478,6 +1510,13 @@
    "text": "Frosted glass: the wallpapers (Dec 3)",
    "kind": "title1",
    "maxW": 2700
+  },
+  "glassopacity": {
+   "x": 0,
+   "y": 20400,
+   "text": "Frosted glass: card opacity (Dec 3)",
+   "kind": "title1",
+   "maxW": 2200
   }
  },
  "designSystems": []

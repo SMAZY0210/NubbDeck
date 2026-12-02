@@ -3,6 +3,19 @@
 Things built but not yet checked on the real hardware, newest first. Tick them off as they pass;
 note anything odd next to the item.
 
+## Card opacity and the shorter side menu
+
+The PC app's pages were tried in a browser with made-up data (Dec 3).
+Seen on the deck (Dec 3): the Settings row, the list changing the cards, hold going back, Home at 0% and 100%.
+USB dropped twice during screenshots ("Port Reset Failed" on a hub port): try a port on the PC itself.
+
+- [ ] Settings, Card opacity: the cards change as Knob 4 turns; press keeps it, hold goes back to the old one
+- [ ] 0% and 100%: text is readable on every wallpaper
+- [ ] PC app, Screen, Wallpapers: move the slider, the deck follows; change it on the deck, the slider follows
+- [x] Restart the deck: the opacity is kept
+- [ ] The Card opacity list with the Retro LED font: the page dots don't touch the clock
+- [ ] PC app: all six entries and their tabs open the right page; an entry opens the tab you were last on
+
 ## Frosted glass, wallpapers and fonts
 
 Seen in screenshots from the deck (Dec 3): Home, Monitor, Settings, the Wallpaper list, the page switcher.

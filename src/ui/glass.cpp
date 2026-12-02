@@ -31,10 +31,12 @@ static uint16_t *sharp = nullptr;      // the wallpaper (an own picture is read 
 static const uint16_t *wall = nullptr; // the wallpaper in use: sharp, or a built-in one in flash
 static uint16_t *page[2] = {};         // the page on screen, and the one sliding away
 static int cur = 0;
-static uint8_t (*frost)[3] = nullptr;  // the wallpaper blurred and darkened, QW x QH
+static uint8_t (*frost)[3] = nullptr;  // the wallpaper blurred, QW x QH
 static lv_image_dsc_t dsc[2];
 static char inUse[12] = "";
 static uint32_t accent = OWN_ACCENT;
+static int tint = 102;                 // how much of the cards is TINT, of 256
+static const int TINT[3] = {14, 18, 34};
 
 static void *psram(size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }
 
@@ -263,17 +265,12 @@ bool glassUse(const char *id) {
         for (int y = 0; y < QH; y++) boxBlur(frost + y * QW, QW, 1, 3);
         for (int x = 0; x < QW; x++) boxBlur(frost + x, QH, QW, 3);
     }
-    // The glass's own tint: 42% of a dark blue
-    for (int i = 0; i < QW * QH; i++) {
-        frost[i][0] = (frost[i][0] * 148 + 14 * 108) >> 8;
-        frost[i][1] = (frost[i][1] * 148 + 18 * 108) >> 8;
-        frost[i][2] = (frost[i][2] * 148 + 34 * 108) >> 8;
-    }
     Serial.printf("wallpaper: %s, ready in %u ms\n", id, (unsigned)(millis() - t0));
     return true;
 }
 
 uint32_t glassAccent() { return accent; }
+void glassOpacity(int percent) { tint = LV_CLAMP(0, percent, 100) * 256 / 100; }
 const lv_image_dsc_t *glassImage() { return &dsc[cur]; }
 
 const lv_image_dsc_t *glassFlip() {
@@ -294,13 +291,15 @@ void glassPane(int x0, int y0, int w, int h, int radius, bool hl) {
     static int32_t row[QW + 1][3];   // the blurred picture on this line, 8 more bits
     for (int y = LV_MAX(0, -y0); y < h && y0 + y < H; y++) {
         int py = y0 + y;
-        // Between two lines of the small blurred picture, plus a white shine: 10% at the top, 3% below
+        // Between two lines of the small blurred picture, with the glass's dark tint, plus a white shine:
+        // 10% at the top, 3% below
         int fy = LV_CLAMP(0, py * 2 - (Q - 1), (QH - 1) * 2 * Q), y1 = fy / (2 * Q), ty = fy % (2 * Q);
         int y2 = LV_MIN(y1 + 1, QH - 1);
         int shine = 26 - 18 * y / h;
         for (int q = 0; q < QW; q++) {
             for (int c = 0; c < 3; c++) {
                 int v = (frost[y1 * QW + q][c] * (2 * Q - ty) + frost[y2 * QW + q][c] * ty) * (256 / (2 * Q));
+                v = (v * (256 - tint) >> 8) + TINT[c] * tint;
                 row[q][c] = v + (((255 << 8) - v) >> 8) * shine;
             }
         }

@@ -50,7 +50,7 @@ enum Page { PAGE_HOME, PAGE_MONITOR, PAGE_SOUNDS, PAGE_TIMER, PAGE_SETTINGS, PAG
 enum Mode { MODE_NONE, MODE_HIGHLIGHT, MODE_FOCUS, MODE_LIST, MODE_WIFI, MODE_KEYS, MODE_PAIR, MODE_FORECAST, MODE_REMOTE,
             MODE_NOTES, MODE_NOTE, MODE_ABOUT };   // the notification hub (list, one opened) and Settings, About
 enum ListKind { LIST_THEME, LIST_CLOCK, LIST_COUNTRY, LIST_CITY, LIST_UNIT, LIST_FOCUS, LIST_BREAK, LIST_ROBOT, LIST_BLE, LIST_SLEEP,
-                LIST_TIMER, LIST_COUNTDOWN, LIST_WORLD, LIST_WORLD_COUNT, LIST_LOCKCLK, LIST_LOCKLAYOUT, LIST_SCHED, LIST_FONT, LIST_WALL };
+                LIST_TIMER, LIST_COUNTDOWN, LIST_WORLD, LIST_WORLD_COUNT, LIST_LOCKCLK, LIST_LOCKLAYOUT, LIST_SCHED, LIST_FONT, LIST_WALL, LIST_OPACITY };
 
 static const uint8_t KNOB_MAIN = 3;   // Knob 4 drives the display
 
@@ -461,6 +461,7 @@ static lv_color_t col(uint32_t c) { return lv_color_hex(c); }
 static bool glassy = false;
 static int fontChoice = -1;           // Settings, Font: -1 the theme's own
 static char wallChoice[12] = "soft";  // Settings, Wallpaper: a glassId()
+static int cardOpacity = 40;          // Settings, Card opacity: 0 to 100 in tens, for the Frosted glass theme
 
 // A small shape on the glass (pills): dark and see-through, with a light edge
 static void seeThrough(lv_obj_t *o) {
@@ -848,7 +849,7 @@ static void statusBar(const char *title, bool showClock, const char *sub = nullp
     }
     if (dots > 0) {
         for (int i = 0; i < dots; i++) box(scr, x + i * 12, 12, 8, 8, i == activeDot ? th.accent : th.line, 4);
-    } else {
+    } else if (tx == 8 || x + PAGE_COUNT * 12 <= 240) {   // after a long list title they'd run into the clock
         for (int i = 0; i < PAGE_COUNT; i++) box(scr, x + i * 12, 12, 8, 8, pageInSlot(i) == page ? th.accent : th.line, 4);
         // Home: the song playing, after the page dots (a tap opens Sounds and its buttons)
         if (page == PAGE_HOME && mode == MODE_NONE && !layoutHas(PAGE_HOME, BK_SONG) && musicActive() && music.title[0]) {
@@ -2097,11 +2098,11 @@ static void soundsBlock(int x, int y, int w, int h) {
 }
 
 // Settings rows
-enum { SET_THEME, SET_FONT, SET_WALL, SET_CLOCK, SET_ROBOT, SET_SLEEP, SET_LOCKCLK, SET_CAL, SET_NOTES, SET_WORLD, SET_KEYS, SET_SCHED, SET_BLE, SET_PAIR, SET_WIFI, SET_REGION, SET_UNIT, SET_SERVER, SET_TOUCH, SET_ABOUT, SET_COUNT };
+enum { SET_THEME, SET_FONT, SET_WALL, SET_OPACITY, SET_CLOCK, SET_ROBOT, SET_SLEEP, SET_LOCKCLK, SET_CAL, SET_NOTES, SET_WORLD, SET_KEYS, SET_SCHED, SET_BLE, SET_PAIR, SET_WIFI, SET_REGION, SET_UNIT, SET_SERVER, SET_TOUCH, SET_ABOUT, SET_COUNT };
 static const int VISIBLE_ROWS = 6;
 
 // The rows' order on screen (the PC app's Deck layout page changes it); their names in '@lay settings'
-static const char *SET_IDS[SET_COUNT] = {"theme", "font", "wallpaper", "clockafter", "robot", "sleep", "lockclocks", "calendar", "notes", "world", "keys",
+static const char *SET_IDS[SET_COUNT] = {"theme", "font", "wallpaper", "opacity", "clockafter", "robot", "sleep", "lockclocks", "calendar", "notes", "world", "keys",
                                          "sched", "bluetooth", "pair", "wifi", "region", "unit", "remote", "touch", "about"};
 static uint8_t setOrder[SET_COUNT];
 
@@ -2167,6 +2168,7 @@ static int listCount() {
         case LIST_THEME: return themeCount();
         case LIST_FONT: return 1 + themeFontCount();
         case LIST_WALL: return glassCount();
+        case LIST_OPACITY: return 11;
         case LIST_CLOCK: return CLOCK_CHOICE_COUNT;
         case LIST_COUNTRY: return regionCountryCount();
         case LIST_CITY: return regionCountry(listCountry).count;
@@ -2191,6 +2193,7 @@ static const char *listTitle() {
         case LIST_THEME: return "Theme";
         case LIST_FONT: return "Font";
         case LIST_WALL: return "Wallpaper";
+        case LIST_OPACITY: return "Card opacity";
         case LIST_CLOCK: return "Clock after";
         case LIST_COUNTRY: return pickTarget == PICK_WORLD ? "World clock: country" : pickTarget == PICK_LOCK2 ? "Second clock: country" : "Region: country";
         case LIST_CITY: return regionCountry(listCountry).name;
@@ -2235,6 +2238,11 @@ static void buildList() {
                 snprintf(name, sizeof(name), "%s", glassName(item));
                 if (!strcmp(glassId(item), wallChoice)) snprintf(value, sizeof(value), "In use");
                 else if (item >= glassBuiltinCount()) snprintf(value, sizeof(value), "Yours");
+                break;
+            case LIST_OPACITY:
+                snprintf(name, sizeof(name), "%d%%", item * 10);
+                if (item * 10 == cardOpacity) snprintf(value, sizeof(value), "In use");
+                else if (item == 0 || item == 10) snprintf(value, sizeof(value), item ? "Solid" : "Clear");
                 break;
             case LIST_CLOCK:
                 clockChoiceText(name, sizeof(name), CLOCK_CHOICES[item]);
@@ -2343,13 +2351,21 @@ static void buildList() {
                 else snprintf(value, sizeof(value), item ? DEG "F" : DEG "C");
                 break;
         }
-        tapTarget(settingRow(36 + i * 46, name, value, item == listSel, listKind == LIST_WALL ? 300 : 464), TT_LIST, item);
+        tapTarget(settingRow(36 + i * 46, name, value, item == listSel, listKind == LIST_WALL || listKind == LIST_OPACITY ? 300 : 464), TT_LIST, item);
     }
-    if (listKind == LIST_WALL) {   // the rest of the screen shows the picture
+    if (listKind == LIST_WALL || listKind == LIST_OPACITY) {   // the rest of the screen shows the picture
         const ThemeColors &th = theme();
+        bool wall = listKind == LIST_WALL;
+        if (!wall) {
+            lv_obj_t *s = card(scr, 320, 36, 152, 132);
+            text(s, F14, th.muted, LV_ALIGN_TOP_LEFT, 12, 10, "Sample");
+            text(s, F28, th.ink, LV_ALIGN_LEFT_MID, 12, 0, "21:47");
+            text(s, F14, th.ink, LV_ALIGN_BOTTOM_LEFT, 12, -12, "Like this");
+        }
         lv_obj_t *c = card(scr, 320, 266, 152, 42);
         char use[64];
-        snprintf(use, sizeof(use), "Press: use %s", glassName(listSel));
+        if (wall) snprintf(use, sizeof(use), "Press: use %s", glassName(listSel));
+        else snprintf(use, sizeof(use), "Press: use %d%%", listSel * 10);
         lv_obj_t *l = text(c, F14, th.ink, LV_ALIGN_CENTER, 0, 0, "");
         if (themeIsGlass()) setFitted(l, 140, {use, "Press to use it", "Press: use"});
         else setFitted(l, 140, {"With Frosted glass", "Frosted glass", "Glass"});
@@ -2607,8 +2623,9 @@ static void buildSettings() {
     }
     statusBar("Settings", true);
     bool hl = mode == MODE_HIGHLIGHT;
-    char clockBuf[12], wifiBuf[40], regionBuf[48], wallBuf[80];
+    char clockBuf[12], wifiBuf[40], regionBuf[48], wallBuf[80], opBuf[32];
     snprintf(wallBuf, sizeof(wallBuf), themeIsGlass() ? "%s" : "%s, with Frosted glass", glassName(glassFind(wallChoice)));
+    snprintf(opBuf, sizeof(opBuf), themeIsGlass() ? "%d%%" : "%d%%, with Frosted glass", cardOpacity);
     clockChoiceText(clockBuf, sizeof(clockBuf), clockAfterMin);
     if (wifiConnected()) snprintf(wifiBuf, sizeof(wifiBuf), "%s", wifiSsid().c_str());
     else if (wifiHasSaved()) snprintf(wifiBuf, sizeof(wifiBuf), "Connecting to %s", wifiSsid().c_str());
@@ -2651,6 +2668,7 @@ static void buildSettings() {
         {"Theme", theme().name},
         {"Font", fontChoice < 0 ? "Theme's own" : themeAt(fontChoice).name},
         {"Wallpaper", wallBuf},
+        {"Card opacity", opBuf},
         {"Clock after", clockBuf},
         {"Robot face", ROBOT_CHOICES[robotFreq]},
         {"Night sleep", SLEEP_CHOICES[sleepChoice].name},
@@ -3371,10 +3389,11 @@ static void rebuild() {
         if (!stopCount) mode = MODE_NONE;
         else if (sel >= stopCount) sel = 0;
     }
-    // The Font and Wallpaper lists show the highlighted choice while they're open
+    // The Font, Wallpaper and Card opacity lists show the highlighted choice while they're open
     bool trying = mode == MODE_LIST && !locked;
     themeFontSelect(trying && listKind == LIST_FONT ? listSel - 1 : fontChoice);
     glassy = themeIsGlass() && glassUse(trying && listKind == LIST_WALL ? glassId(listSel) : wallChoice);
+    glassOpacity(trying && listKind == LIST_OPACITY ? listSel * 10 : cardOpacity);
     if (glassy) themeGlassAccent(glassAccent());
     if (locked && (nightNow() || robotShowing)) glassy = false;   // the robot keeps its black screen
     if (glassy) glassStart();
@@ -4540,7 +4559,7 @@ static int highlightCount() {
 static int wrap(int v, int n) { return ((v % n) + n) % n; }
 
 static void sendWallInfo() {
-    if (pcConnected()) pcPrintf("!wpinfo glass=%d cur=%s | %s\n", themeIsGlass(), glassId(glassFind(wallChoice)), theme().name);
+    if (pcConnected()) pcPrintf("!wpinfo glass=%d cur=%s op=%d | %s\n", themeIsGlass(), glassId(glassFind(wallChoice)), cardOpacity, theme().name);
 }
 
 static void sendWalls() {
@@ -4556,6 +4575,7 @@ static void savePrefs() {
     p.putInt("theme", themeIndex());
     p.putInt("font", fontChoice);
     p.putString("wall", wallChoice);
+    p.putInt("opacity", cardOpacity);
     p.putInt("clockMin", clockAfterMin);
     p.putString("country", regionCountry(regionCountryIdx).name);
     p.putString("city", city().name);
@@ -4580,10 +4600,11 @@ static void savePrefs() {
     p.putInt("lockLayout", lockLayout);
     put("lock2", lock2);
     p.end();
-    static int sentTheme = -1;
+    static int sentTheme = -1, sentOpacity = -1;
     static char sentWall[12] = "";
-    if (sentTheme != themeIndex() || strcmp(sentWall, wallChoice)) {   // the PC app's Wallpapers page follows
+    if (sentTheme != themeIndex() || sentOpacity != cardOpacity || strcmp(sentWall, wallChoice)) {   // the PC app's Wallpapers page follows
         sentTheme = themeIndex();
+        sentOpacity = cardOpacity;
         strlcpy(sentWall, wallChoice, sizeof(sentWall));
         sendWallInfo();
     }
@@ -4595,6 +4616,7 @@ static void loadPrefs() {
     themeSelect(p.getInt("theme", 0));
     fontChoice = constrain((int)p.getInt("font", -1), -1, themeFontCount() - 1);
     if (p.isKey("wall")) strlcpy(wallChoice, p.getString("wall", "soft").c_str(), sizeof(wallChoice));
+    cardOpacity = constrain((int)p.getInt("opacity", 40), 0, 100) / 10 * 10;
     clockAfterMin = p.getInt("clockMin", CLOCK_AFTER_DEFAULT_MIN);
     String country = p.getString("country", REGION_DEFAULT_COUNTRY);
     String cityName = p.getString("city", REGION_DEFAULT_CITY);
@@ -4807,6 +4829,8 @@ static void mainPress() {
                 openList(LIST_FONT, fontChoice + 1);
             } else if (row == SET_WALL) {
                 openList(LIST_WALL, glassFind(wallChoice));
+            } else if (row == SET_OPACITY) {
+                openList(LIST_OPACITY, cardOpacity / 10);
             } else if (row == SET_CLOCK) {
                 int cur = 0;
                 for (int i = 0; i < CLOCK_CHOICE_COUNT; i++) {
@@ -4870,6 +4894,10 @@ static void mainPress() {
                     break;
                 case LIST_WALL:
                     strlcpy(wallChoice, glassId(listSel), sizeof(wallChoice));
+                    mode = MODE_HIGHLIGHT;
+                    break;
+                case LIST_OPACITY:
+                    cardOpacity = listSel * 10;
                     mode = MODE_HIGHLIGHT;
                     break;
                 case LIST_CLOCK:
@@ -5784,6 +5812,12 @@ static void handlePcLine(char *line) {
         char *id = strtok_r(nullptr, " ", &save);
         if (cmd[2] == 'g') themeSelect(themeCount() - 1);
         else if (id) strlcpy(wallChoice, glassId(glassFind(id)), sizeof(wallChoice));
+        savePrefs();
+        sendWallInfo();
+        if (!controlsUp && !timerAlert) rebuild();
+    } else if (!strcmp(cmd, "wpop")) {   // "wpop <0-100>": how solid the glass cards are
+        char *v = strtok_r(nullptr, " ", &save);
+        if (v) cardOpacity = constrain((atoi(v) + 5) / 10 * 10, 0, 100);
         savePrefs();
         sendWallInfo();
         if (!controlsUp && !timerAlert) rebuild();

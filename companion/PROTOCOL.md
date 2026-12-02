@@ -184,9 +184,10 @@ user's own (`own0` to `own5`) are in the deck's flash storage. The PC keeps smal
 | Line | Direction | Meaning |
 |---|---|---|
 | `@wpget` | PC to deck | Send the wallpapers. Once per connection, and after a change. |
-| `!wpinfo glass=<0/1> cur=<id> \| <theme>` | deck to PC | The wallpaper in use, whether the theme is Frosted glass, and the theme's name. Also when either changes on the deck. |
+| `!wpinfo glass=<0/1> cur=<id> op=<0-100> \| <theme>` | deck to PC | The wallpaper in use, whether the theme is Frosted glass, the cards' opacity, and the theme's name. Also when one of them changes on the deck. |
 | `!wp <slot> <picture id> \| <name>` | deck to PC | One of the user's pictures. After them, `!wpend`. |
 | `@wpuse <id>` | PC to deck | Use this wallpaper. |
+| `@wpop <0-100>` | PC to deck | Card opacity, in tens: 0 clear, 100 solid. |
 | `@wpglass` | PC to deck | Switch to the Frosted glass theme. |
 | `@wpdel <slot>` | PC to deck | Remove the user's picture. The deck answers as for `@wpget`. |
 | `@wpv slot=<0-5> id=<picture id> n=456 \| <name>` | PC to deck | A picture follows: 480x320 RGB565, little-endian, USB only. |

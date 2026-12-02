@@ -205,6 +205,27 @@
    "w": 960,
    "h": 720,
    "title": "Wallpapers: frame a picture, see it behind the glass"
+  },
+  "MenuDeck.dc.html": {
+   "x": 0,
+   "y": 9640,
+   "w": 960,
+   "h": 640,
+   "title": "Shorter menu: Deck, with Stats as a tab"
+  },
+  "MenuKeys.dc.html": {
+   "x": 1040,
+   "y": 9640,
+   "w": 960,
+   "h": 640,
+   "title": "Shorter menu: Keys & knobs, four tabs"
+  },
+  "MenuScreen.dc.html": {
+   "x": 2080,
+   "y": 9640,
+   "w": 960,
+   "h": 720,
+   "title": "Shorter menu: Screen, Wallpapers tab with Card opacity"
   }
  },
  "order": [
@@ -235,7 +256,10 @@
   "LayoutDragging.dc.html",
   "LayoutSounds.dc.html",
   "Wallpapers.dc.html",
-  "WallpaperAdd.dc.html"
+  "WallpaperAdd.dc.html",
+  "MenuDeck.dc.html",
+  "MenuKeys.dc.html",
+  "MenuScreen.dc.html"
  ],
  "notes": {
   "window": {
@@ -293,6 +317,13 @@
    "text": "Wallpapers (Dec 3)",
    "kind": "title1",
    "maxW": 2000
+  },
+  "menu": {
+   "x": 0,
+   "y": 9400,
+   "text": "Shorter side menu, and card opacity (Dec 3)",
+   "kind": "title1",
+   "maxW": 3000
   }
  },
  "designSystems": []
