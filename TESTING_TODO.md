@@ -7,6 +7,7 @@ note anything odd next to the item.
 
 Seen in screenshots from the deck (Dec 3): Home, Monitor, Settings, the Wallpaper list, the page switcher.
 A picture was sent to the deck, used and removed.
+The user confirmed that the PC app's Wallpapers page works with the real deck (Dec 3); the single steps below are not confirmed one by one.
 
 - [ ] Lock screen in the daytime (not the robot): the wallpaper shows, the weather sits in a glass pill, the date is easy to read
 - [ ] Lock screen with music, with a timer running, and with two clocks
