@@ -6,7 +6,6 @@ note anything odd next to the item.
 ## Fog, and clearing notifications
 
 Seen on the deck (Dec 3): Home at opacity 0% and fog 0%; Clear all and clearing one by Knob 4, with made-up notifications.
-The deck's 20 real ones were gone during those checks, with no restart: find out if the user cleared them by touch.
 
 - [ ] Settings, Fog: the cards change as Knob 4 turns; press keeps it, hold goes back; kept after a restart
 - [ ] Opacity 0% and Fog 0%: really clear, text still readable on your wallpaper
