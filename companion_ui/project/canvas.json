@@ -170,6 +170,27 @@
    "w": 960,
    "h": 700,
    "title": "Sound picture: frame it, see it as on the deck"
+  },
+  "Layout.dc.html": {
+   "x": 0,
+   "y": 7400,
+   "w": 960,
+   "h": 720,
+   "title": "Deck layout: drag blocks, snap to the grid (Home)"
+  },
+  "LayoutDragging.dc.html": {
+   "x": 1040,
+   "y": 7400,
+   "w": 960,
+   "h": 720,
+   "title": "Deck layout: dragging a block (Monitor)"
+  },
+  "LayoutSounds.dc.html": {
+   "x": 2080,
+   "y": 7400,
+   "w": 960,
+   "h": 720,
+   "title": "Deck layout: block sizes (Sounds)"
   }
  },
  "order": [

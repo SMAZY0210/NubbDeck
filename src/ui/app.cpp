@@ -11,6 +11,7 @@
 #include "app_config.h"
 #include "pins.h"
 #include "theme.h"
+#include "layout.h"
 #include "weather_icons.h"
 #include "robot.h"
 #include "../hal/input.h"
@@ -419,6 +420,7 @@ static float batteryVolts = 0;
 
 // Widgets that get refreshed without rebuilding the page
 static lv_obj_t *scr;
+static bool clockSecs = false, clockAmLow = false;   // the clock block: with seconds; AM/PM on the date's line
 static lv_obj_t *wClock, *wClockAmPm, *wDate, *wStatusClock, *wStatusWifi, *wBattery;
 static lv_obj_t *wCpuVal, *wGpuVal, *wRamVal, *wCpuSub, *wGpuSub, *wRamBar, *wCpuBar, *wGpuBar;
 static lv_obj_t *wCpuArc, *wGpuArc, *wNetDown, *wNetUp, *wRamText;
@@ -511,12 +513,11 @@ enum { MON_CPU, MON_GPU, MON_RAM, MON_NET, MON_FPS, MON_COUNT };
 // ---- Touch targets: what a tap on each part of the screen does. Built with the screen and
 // cleared with it, so they always match what's drawn. ----
 enum TouchKind : uint8_t {
-    TT_SEL,        // highlight item idx and press Knob 4 (Monitor cards, Settings rows, Timer controls)
+    TT_SEL,        // highlight item idx and press Knob 4 (a page's stops, Settings rows)
     TT_LIST,       // pick row idx of the open list
     TT_SOUND,      // play sound idx
     TT_PRESS,      // press Knob 4
     TT_BACK,       // hold Knob 4 (back)
-    TT_HOME_STAT,  // Home's usage card idx: open it on Monitor
     TT_FORECAST,   // Home's weather: open the forecast
     TT_MEDIA,      // music button idx: 0 previous, 1 play/pause, 2 next (also on the lock screen)
     TT_SONG,       // Home's song line: open Sounds
@@ -536,6 +537,35 @@ static void tapTarget(lv_obj_t *o, TouchKind k, int idx = 0) {
 static void tapArea(int x, int y, int w, int h, TouchKind k, int idx = 0) {
     if (touchTargetCount < TOUCH_TARGETS_MAX) touchTargets[touchTargetCount++] = {nullptr, (int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h, k, (int16_t)idx};
 }
+
+// ---- Stops: what Knob 4's highlighter moves between on a page made of blocks, in the blocks'
+// reading order. `sel` is an index into this list (on Settings: a row). ----
+enum StopKind : uint8_t {
+    ST_MON,        // a part's detail view (MON_*)
+    ST_SOUND,      // a sound tile
+    ST_TIMER,      // the Timer card's title (0) or control idx
+    ST_TPAGE,      // the small timer block: open the Timer page
+    ST_NOTES,      // open the notification hub
+    ST_FORECAST,   // open the forecast
+};
+struct Stop { StopKind kind; uint8_t idx; };
+static const int STOPS_MAX = 40;
+static Stop stops[STOPS_MAX];
+static int stopCount = 0;
+static int focusItem = MON_CPU;   // the part MODE_FOCUS shows
+
+static int stopIndex(StopKind k, int idx = 0) {
+    for (int i = 0; i < stopCount; i++) if (stops[i].kind == k && stops[i].idx == idx) return i;
+    return -1;
+}
+static bool stopOn(StopKind k, int idx = 0) { return mode == MODE_HIGHLIGHT && sel >= 0 && sel == stopIndex(k, idx); }
+static void tapStop(lv_obj_t *o, StopKind k, int idx = 0) {
+    int i = stopIndex(k, idx);
+    if (i >= 0) tapTarget(o, TT_SEL, i);
+}
+
+// The page on screen has this block (and is showing its blocks, not a list or a detail view)
+static bool shows(int kind) { return !locked && layoutHas(page, kind) && (mode == MODE_NONE || mode == MODE_HIGHLIGHT); }
 
 static lv_obj_t *bar(lv_obj_t *parent, int x, int y, int w, int h, int value, lv_color_t color) {
     lv_obj_t *b = lv_bar_create(parent);
@@ -793,7 +823,7 @@ static void statusBar(const char *title, bool showClock, const char *sub = nullp
     } else {
         for (int i = 0; i < PAGE_COUNT; i++) box(scr, x + i * 12, 12, 8, 8, pageInSlot(i) == page ? th.accent : th.line, 4);
         // Home: the song playing, after the page dots (a tap opens Sounds and its buttons)
-        if (page == PAGE_HOME && mode == MODE_NONE && musicActive() && music.title[0]) {
+        if (page == PAGE_HOME && mode == MODE_NONE && !layoutHas(PAGE_HOME, BK_SONG) && musicActive() && music.title[0]) {
             int px = x + PAGE_COUNT * 12 + 8;
             int maxW = keysProfile[0] ? 96 : 150;
             lv_obj_t *pill = box(scr, px, 4, 30, 24, th.surface, 12);
@@ -840,48 +870,49 @@ static void statusBar(const char *title, bool showClock, const char *sub = nullp
     if (page != PAGE_TIMER) timerPill(scr, F14, 22);
 }
 
-// Home's usage card: label and temperature, then the chip's name (RAM: the amount in use), then
-// the percentage, and for the GPU a VRAM line
-static lv_obj_t *statCard(int x, const char *name, lv_obj_t *&val, lv_obj_t *&sub, lv_obj_t *&b, lv_obj_t *&chip, lv_obj_t **extra) {
-    const ThemeColors &th = theme();
-    lv_obj_t *c = card(scr, x, 184, 149, 128);
-    text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 8, name);
-    sub = text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -10, 8, "");
-    chip = text(c, F14, th.ink, LV_ALIGN_TOP_LEFT, 10, 25, "");
-    oneLine(chip);
-    lv_obj_set_width(chip, 129);
-    val = text(c, F40, th.ink, LV_ALIGN_TOP_LEFT, 10, 40, "");
-    if (extra) {
-        *extra = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 90, "");
-        oneLine(*extra);
-        lv_obj_set_width(*extra, 129);
-    }
-    b = bar(c, 10, 114, 129, 6, 0, col(th.ok));
-    return c;
-}
 
-// The right-hand weather block on Home
-static void homeWeather() {
+static void weatherBlock(int x, int y, int w, int h) {
     const ThemeColors &th = theme();
-    WeatherData w = weatherGet();
-    if (!w.valid) {
-        text(scr, F40, th.muted, LV_ALIGN_TOP_RIGHT, -16, 44, LV_SYMBOL_WIFI);
-        text(scr, F40, th.muted, LV_ALIGN_TOP_RIGHT, -16, 92, "--" DEG);
-        text(scr, F14, th.muted, LV_ALIGN_TOP_RIGHT, -16, 142, wifiConnected() ? "Updating weather" : "No Wi-Fi");
+    lv_obj_t *k = card(scr, x, y, w, h, stopOn(ST_FORECAST));
+    tapStop(k, ST_FORECAST);
+    WeatherData d = weatherGet();
+    if (!d.valid) {
+        text(k, F28, th.muted, LV_ALIGN_TOP_LEFT, 10, 10, LV_SYMBOL_WIFI);
+        text(k, F40, th.muted, LV_ALIGN_TOP_RIGHT, -10, 6, "--" DEG);
+        text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 62, wifiConnected() ? "Updating weather" : "No Wi-Fi");
         return;
     }
     char buf[48];
-    snprintf(buf, sizeof(buf), "%d" DEG, (int)lroundf(w.temp));
-    lv_obj_t *temp = text(scr, F40, th.ink, LV_ALIGN_TOP_RIGHT, -16, 50, buf);
-    lv_obj_update_layout(temp);
-    weatherIcon(scr, weatherKind(w.code, w.day), true, lv_obj_get_x(temp) - 62, 44);
-    text(scr, F14, th.ink, LV_ALIGN_TOP_RIGHT, -16, 112, weatherName(w.code, w.day));
-    snprintf(buf, sizeof(buf), "H %d" DEG "  L %d" DEG "  %s", (int)lroundf(w.hi), (int)lroundf(w.lo), city().name);
-    lv_obj_t *hl = text(scr, F14, th.muted, LV_ALIGN_TOP_RIGHT, -16, 132, buf);
-    oneLine(hl);
-    lv_obj_set_width(hl, 170);
-    lv_obj_set_style_text_align(hl, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_align(hl, LV_ALIGN_TOP_RIGHT, -16, 132);
+    weatherIconAt(k, weatherKind(d.code, d.day), 40, 8, 10);
+    snprintf(buf, sizeof(buf), "%d" DEG, (int)lroundf(d.temp));
+    text(k, textWidth(F40, buf) <= w - 66 ? F40 : F28, th.ink, LV_ALIGN_TOP_RIGHT, -10, 6, buf);
+    auto line = [&](int ly, uint32_t c, const char *t) {
+        lv_obj_t *l = text(k, F14, c, LV_ALIGN_TOP_LEFT, 10, ly, t);
+        oneLine(l);
+        lv_obj_set_width(l, w - 20);
+    };
+    line(62, th.ink, weatherName(d.code, d.day));
+    snprintf(buf, sizeof(buf), "H %d" DEG "  L %d" DEG, (int)lroundf(d.hi), (int)lroundf(d.lo));
+    line(83, th.muted, buf);
+    line(104, th.muted, city().name);
+}
+
+// The time, the date under it; the widest size also has the seconds
+static void clockBlock(int x, int y, int w, int h) {
+    const ThemeColors &th = theme();
+    lv_obj_t *k = card(scr, x, y, w, h);
+    clockSecs = w > 400;
+    const char *widest = clockSecs ? "12:58:58" : "12:58";
+    int am = textWidth(F20, "PM") + 8, room = w - 20;
+    const lv_font_t *f = textWidth(D96, widest) + am <= room ? D96 : D64;
+    clockAmLow = textWidth(f, widest) + am > room;   // no room beside the time: on the date's line
+    int lh = lv_font_get_line_height(f), dh = lv_font_get_line_height(F20);
+    int top = max(0, (h - 8 - lh - dh) / 2);
+    wClock = text(k, f, th.ink, LV_ALIGN_TOP_LEFT, 10, top, "");
+    wClockAmPm = text(k, F20, th.muted, LV_ALIGN_TOP_LEFT, 10, top, "");
+    wDate = text(k, F20, th.muted, LV_ALIGN_BOTTOM_LEFT, 12, -8, "");
+    oneLine(wDate);
+    lv_obj_set_width(wDate, w - 24 - (clockAmLow ? am : 0));
 }
 
 // ---- Calendar card on Home ----
@@ -920,135 +951,77 @@ static int dayOffset(time_t t, time_t now) {   // 0 today, 1 tomorrow, -1 yester
     return a.tm_year > b.tm_year ? 1 : -1;
 }
 
-static void calCard() {
-    const ThemeColors &th = theme();
-    static CalData cd;
-    calGet(cd);
-    time_t now = time(nullptr);
-    char buf[80], when[40];
-    int next = -1;
-    for (int i = 0; i < cd.count; i++) {
-        if (cd.ev[i].end > now && dayOffset(cd.ev[i].start, now) <= 0) { next = i; break; }
-    }
-    bool ongoing = next >= 0 && cd.ev[next].start <= now;
-    long until = next >= 0 ? (long)(cd.ev[next].start - now) : 0;
-    bool soon = next >= 0 && !ongoing && until <= 10 * 60;
-    uint32_t c = soon ? th.warn : th.accent;
-    lv_obj_t *k = card(scr, 8, 184, 464, 128);
-    if (soon) {
-        lv_obj_set_style_border_color(k, col(th.warn), 0);
-        lv_obj_set_style_border_width(k, 2, 0);
-    }
-    bool haveData = cd.fetchedAt != 0;
-    if (!haveData) {   // first load, or it failed before anything arrived
-        text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 14, 10, LV_SYMBOL_BELL "  Calendar");
-        if (cd.state == CAL_ERROR) {
-            text(k, F20, th.ink, LV_ALIGN_TOP_LEFT, 14, 38, "Couldn't load the calendar");
-            lv_obj_t *e = text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 14, 70, cd.error);
-            oneLine(e);
-            lv_obj_set_width(e, 436);
-            text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 14, 92, "Check the link: Settings, Calendar");
-        } else {
-            text(k, F20, th.ink, LV_ALIGN_TOP_LEFT, 14, 38, wifiConnected() ? "Loading your calendar" : "Calendar needs Wi-Fi");
-            text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 14, 70, cd.error[0] ? cd.error : "Your next event shows here");
-        }
-        return;
-    }
-    if (next < 0) {   // nothing more today
-        text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 14, 10, LV_SYMBOL_BELL "  Calendar");
-        text(k, F28, th.ink, LV_ALIGN_TOP_LEFT, 14, 36, "No more events today");
-        int t = -1;
-        for (int i = 0; i < cd.count; i++) if (dayOffset(cd.ev[i].start, now) == 1) { t = i; break; }
-        if (t >= 0) {
-            timeText(when, sizeof(when), cd.ev[t].start);
-            snprintf(buf, sizeof(buf), "Tomorrow: %s at %s", cd.ev[t].title, when);
-        } else {
-            snprintf(buf, sizeof(buf), "Nothing tomorrow either");
-        }
-        lv_obj_t *m = text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 14, 80, buf);
-        oneLine(m);
-        lv_obj_set_width(m, 436);
-        return;
-    }
-    const CalEvent &e = cd.ev[next];
-    text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 14, 10, ongoing ? LV_SYMBOL_BELL "  Happening now" : LV_SYMBOL_BELL "  Next event");
-    char left[24];
-    inText(left, sizeof(left), ongoing ? (long)(e.end - now) : until);
-    snprintf(buf, sizeof(buf), ongoing ? "ends in %s" : "in %s", left);
-    text(k, F20, c, LV_ALIGN_TOP_RIGHT, -14, 7, buf);
-    lv_obj_t *ti = text(k, F28, th.ink, LV_ALIGN_TOP_LEFT, 14, 34, e.title);
-    oneLine(ti);
-    lv_obj_set_width(ti, 436);
-    rangeText(when, sizeof(when), e.start, e.end);
-    lv_obj_t *wl = text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 14, 76, when);
-    lv_obj_update_layout(wl);
-    for (int j = next + 1; j < cd.count; j++) {
-        if (cd.ev[j].start > e.start && dayOffset(cd.ev[j].start, now) == 0) {
-            char at[12];
-            timeText(at, sizeof(at), cd.ev[j].start);
-            snprintf(buf, sizeof(buf), "Then: %s at %s", cd.ev[j].title, at);
-            lv_obj_t *th2 = text(k, F14, th.muted, LV_ALIGN_TOP_RIGHT, -14, 76, buf);
-            oneLine(th2);
-            lv_obj_set_width(th2, LV_MIN(lv_obj_get_width(th2), 436 - lv_obj_get_width(wl) - 16));
-            lv_obj_set_style_text_align(th2, LV_TEXT_ALIGN_RIGHT, 0);
-            lv_obj_align(th2, LV_ALIGN_TOP_RIGHT, -14, 76);
-            break;
-        }
-    }
-    // Progress: through the event while it runs; over the last hour before it otherwise
-    int pct = ongoing ? (int)((now - e.start) * 100 / LV_MAX(1, (long)(e.end - e.start))) : (int)(100 - LV_MIN(until, 3600L) * 100 / 3600);
-    bar(k, 14, 108, 436, 4, constrain(pct, 0, 100), col(c));
-}
 
-// Home's left card: the newest two notifications (a tap opens the hub)
-static void homeNotesCard() {
+// The newest notifications (a tap opens the hub)
+static void notesBlock(int x, int y, int w, int h) {
     const ThemeColors &th = theme();
-    lv_obj_t *k = card(scr, 8, 184, 228, 128);
+    lv_obj_t *k = card(scr, x, y, w, h, stopOn(ST_NOTES));
+    tapStop(k, ST_NOTES);
     int unread = notesUnread();
-    text(k, F14, unread ? th.accent : th.muted, LV_ALIGN_TOP_LEFT, 10, 8, LV_SYMBOL_BELL);
-    text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 30, 8, "Notifications");
-    if (unread) {
-        char nb[12];
-        snprintf(nb, sizeof(nb), "%d new", unread);
-        lv_obj_t *p = box(k, 0, 6, 10, 18, th.accent, 9);
-        lv_obj_t *l = text(p, F14, th.bg, LV_ALIGN_CENTER, 0, 0, nb);
-        lv_obj_update_layout(l);
-        lv_obj_set_width(p, lv_obj_get_width(l) + 14);
-        lv_obj_align(p, LV_ALIGN_TOP_RIGHT, -8, 6);
+    bool small = h < 100;   // one row high: just the newest
+    if (!small) {
+        text(k, F14, unread ? th.accent : th.muted, LV_ALIGN_TOP_LEFT, 10, 8, LV_SYMBOL_BELL);
+        text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 30, 8, "Notifications");
+        if (unread) {
+            char nb[12];
+            snprintf(nb, sizeof(nb), "%d new", unread);
+            lv_obj_t *p = box(k, 0, 6, 10, 18, th.accent, 9);
+            lv_obj_t *l = text(p, F14, th.bg, LV_ALIGN_CENTER, 0, 0, nb);
+            lv_obj_update_layout(l);
+            lv_obj_set_width(p, lv_obj_get_width(l) + 14);
+            lv_obj_align(p, LV_ALIGN_TOP_RIGHT, -8, 6);
+        }
     }
     if (!noteCount) {
+        if (small) {
+            text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 8, LV_SYMBOL_BELL "  Notifications");
+            text(k, F14, th.ink, LV_ALIGN_TOP_LEFT, 10, 34, "Nothing new");
+            return;
+        }
         text(k, F20, th.ink, LV_ALIGN_TOP_LEFT, 10, 44, "Nothing new");
         lv_obj_t *m = text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 72, "Notifications from the PC show here");
         lv_label_set_long_mode(m, LV_LABEL_LONG_WRAP);
-        lv_obj_set_width(m, 200);
+        lv_obj_set_width(m, w - 28);
     }
-    for (int i = 0; i < noteCount && i < 2; i++) {
+    for (int i = 0; i < noteCount && i < (small ? 1 : 2); i++) {
         const NoteItem &n = notes[i];
-        int y = 32 + i * 46;
-        noteBadge(k, 8, y + 4, 30, n.kind, n.app);
-        lv_obj_t *a = text(k, F14, n.unread ? noteTone(n.kind) : th.muted, LV_ALIGN_TOP_LEFT, 46, y, n.app);
-        oneLine(a);
-        lv_obj_set_width(a, 120);
+        int ny = small ? 11 : 34 + i * 48;
+        noteBadge(k, 8, ny + 4, 30, n.kind, n.app);
         char ago[12];
         noteAgo(ago, sizeof(ago), n.at);
-        text(k, F14, th.muted, LV_ALIGN_TOP_RIGHT, -8, y, ago);
-        lv_obj_t *t = text(k, F14, th.ink, LV_ALIGN_TOP_LEFT, 46, y + 19, n.title[0] ? n.title : n.body);
+        int agoW = textWidth(F14, ago);
+        lv_obj_t *a = text(k, F14, n.unread ? noteTone(n.kind) : th.muted, LV_ALIGN_TOP_LEFT, 46, ny, n.app);
+        oneLine(a);
+        lv_obj_set_width(a, w - 46 - 8 - agoW - 8);
+        text(k, F14, th.muted, LV_ALIGN_TOP_RIGHT, -8, ny, ago);
+        lv_obj_t *t = text(k, F14, th.ink, LV_ALIGN_TOP_LEFT, 46, ny + 19, n.title[0] ? n.title : n.body);
         oneLine(t);
-        lv_obj_set_width(t, 170);
+        lv_obj_set_width(t, w - 58);
     }
-    tapTarget(k, TT_NOTES);
 }
 
-// Home's right card: the next event of the linked calendar (or how to link one)
-static void homeCalCard() {
+// The next event of the linked calendar (or how to link one)
+static void calBlock(int x, int y, int w, int h) {
     const ThemeColors &th = theme();
-    lv_obj_t *k = card(scr, 244, 184, 228, 128);
+    lv_obj_t *k = card(scr, x, y, w, h);
+    bool small = h < 100;   // one row high: a label line and one line of text
+    auto brief = [&](const char *right, uint32_t rc, const char *t) {
+        text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 8, LV_SYMBOL_BELL "  Calendar");
+        if (right) text(k, F14, rc, LV_ALIGN_TOP_RIGHT, -10, 8, right);
+        lv_obj_t *l = text(k, F14, th.ink, LV_ALIGN_TOP_LEFT, 10, 34, t);
+        oneLine(l);
+        lv_obj_set_width(l, w - 22);
+    };
     if (!calLinked()) {
+        if (small) {
+            brief(nullptr, 0, "Link one: Settings, Calendar");
+            return;
+        }
         text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 8, LV_SYMBOL_BELL "  Calendar");
         text(k, F20, th.ink, LV_ALIGN_TOP_LEFT, 10, 44, "No calendar");
         lv_obj_t *m = text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 72, "Link one from your phone: Settings, Calendar");
         lv_label_set_long_mode(m, LV_LABEL_LONG_WRAP);
-        lv_obj_set_width(m, 206);
+        lv_obj_set_width(m, w - 22);
         return;
     }
     static CalData cd;
@@ -1067,15 +1040,23 @@ static void homeCalCard() {
         lv_obj_set_style_border_color(k, col(th.warn), 0);
         lv_obj_set_style_border_width(k, 2, 0);
     }
-    text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 8, ongoing ? LV_SYMBOL_BELL "  Now" : LV_SYMBOL_BELL "  Calendar");
+    if (!small) text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 8, ongoing ? LV_SYMBOL_BELL "  Now" : LV_SYMBOL_BELL "  Calendar");
     if (cd.fetchedAt == 0) {
+        if (small) {
+            brief(nullptr, 0, cd.state == CAL_ERROR ? "Couldn't load" : wifiConnected() ? "Loading" : "Needs Wi-Fi");
+            return;
+        }
         text(k, F20, th.ink, LV_ALIGN_TOP_LEFT, 10, 44, cd.state == CAL_ERROR ? "Couldn't load" : wifiConnected() ? "Loading" : "Needs Wi-Fi");
         lv_obj_t *m = text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 72, cd.state == CAL_ERROR ? "Check the link: Settings, Calendar" : "Your next event shows here");
         lv_label_set_long_mode(m, LV_LABEL_LONG_WRAP);
-        lv_obj_set_width(m, 206);
+        lv_obj_set_width(m, w - 22);
         return;
     }
     if (next < 0) {
+        if (small) {
+            brief(nullptr, 0, "Nothing more today");
+            return;
+        }
         text(k, F20, th.ink, LV_ALIGN_TOP_LEFT, 10, 44, "Nothing more today");
         int t = -1;
         for (int i = 0; i < cd.count; i++) if (dayOffset(cd.ev[i].start, now) == 1) { t = i; break; }
@@ -1087,17 +1068,21 @@ static void homeCalCard() {
         }
         lv_obj_t *m = text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 72, buf);
         lv_label_set_long_mode(m, LV_LABEL_LONG_WRAP);
-        lv_obj_set_width(m, 206);
+        lv_obj_set_width(m, w - 22);
         return;
     }
     const CalEvent &e = cd.ev[next];
     char left[24];
     inText(left, sizeof(left), ongoing ? (long)(e.end - now) : until);
     snprintf(buf, sizeof(buf), ongoing ? "ends in %s" : "in %s", left);
+    if (small) {
+        brief(buf, c, e.title);
+        return;
+    }
     text(k, F14, c, LV_ALIGN_TOP_RIGHT, -10, 8, buf);
     lv_obj_t *ti = text(k, F20, th.ink, LV_ALIGN_TOP_LEFT, 10, 34, e.title);
     oneLine(ti);
-    lv_obj_set_width(ti, 206);
+    lv_obj_set_width(ti, w - 22);
     rangeText(when, sizeof(when), e.start, e.end);
     text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 60, when);
     for (int j = next + 1; j < cd.count; j++) {
@@ -1107,26 +1092,14 @@ static void homeCalCard() {
             snprintf(buf, sizeof(buf), "Then: %s, %s", cd.ev[j].title, at);
             lv_obj_t *t2 = text(k, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 84, buf);
             oneLine(t2);
-            lv_obj_set_width(t2, 206);
+            lv_obj_set_width(t2, w - 22);
             break;
         }
     }
     int pct = ongoing ? (int)((now - e.start) * 100 / LV_MAX(1, (long)(e.end - e.start))) : (int)(100 - LV_MIN(until, 3600L) * 100 / 3600);
-    bar(k, 10, 110, 206, 4, constrain(pct, 0, 100), col(c));
+    bar(k, 10, 110, w - 22, 4, constrain(pct, 0, 100), col(c));
 }
 
-static void buildHome() {
-    const ThemeColors &th = theme();
-    statusBar("Home", false);
-    wClock = text(scr, D96, th.ink, LV_ALIGN_TOP_LEFT, 12, 40, "");
-    wClockAmPm = text(scr, F28, th.muted, LV_ALIGN_TOP_LEFT, 12, 100, "");
-    wDate = text(scr, F20, th.muted, LV_ALIGN_TOP_LEFT, 14, 146, "");
-    homeWeather();
-    tapArea(300, 36, 180, 130, TT_FORECAST);
-    // Notifications and the calendar (the usage cards are on Monitor)
-    homeNotesCard();
-    homeCalCard();
-}
 
 // ---- The notification hub ----
 static void buildNotesList() {
@@ -1396,18 +1369,6 @@ static void buildForecast() {
     lv_obj_set_width(an, 100);
 }
 
-static lv_obj_t *gaugeCard(int x, const char *name, bool hl, lv_obj_t *&a, lv_obj_t *&val, lv_obj_t *&sub, lv_obj_t *&extra) {
-    const ThemeColors &th = theme();
-    lv_obj_t *c = card(scr, x, 8, 150, 152, hl);
-    a = arc(c, 23, 4, 104, 9, 0, col(th.ok));
-    val = text(c, F28, th.ink, LV_ALIGN_TOP_MID, 0, 42, "");
-    text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 12, 104, name);
-    sub = text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -12, 104, "");
-    extra = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 12, 124, "");   // CPU clock, GPU VRAM
-    oneLine(extra);
-    lv_obj_set_width(extra, 126);
-    return c;
-}
 
 static void makeChart(lv_obj_t *parent, int x, int y, int w, int h, bool cpu, bool gpu) {
     const ThemeColors &th = theme();
@@ -1449,32 +1410,40 @@ static void gamepadIcon(lv_obj_t *parent, int x, int y, uint32_t color) {
     box(b, 12, 5, 2, 2, color, 1);
 }
 
-// Monitor's frame-rate card, always there: the game and its frame rate, or "No game running"
-static void buildFpsCard(lv_obj_t *n) {
+// The frame-rate block: the game and its frame rate, or "No game running"
+static void fpsBlock(int x, int y, int w, int h) {
     const ThemeColors &th = theme();
-    gamepadIcon(n, 12, 11, th.muted);
-    wGameName = text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 36, 8, "");
+    lv_obj_t *n = card(scr, x, y, w, h, stopOn(ST_MON, MON_FPS));
+    tapStop(n, ST_MON, MON_FPS);
+    bool small = h < 100;
+    gamepadIcon(n, 12, small ? 8 : 11, th.muted);
+    wGameName = text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 36, small ? 5 : 8, "");
     oneLine(wGameName);
-    lv_obj_set_width(wGameName, 176);
-    wGameFps = text(n, F28, th.ok, LV_ALIGN_TOP_LEFT, 12, 30, "");
+    lv_obj_set_width(wGameName, w - 52);
+    wGameFps = text(n, F28, th.ok, LV_ALIGN_TOP_LEFT, 12, small ? 25 : 38, "");
     wGameFpsUnit = text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 0, 0, "fps");
-    wGameHz = text(n, F14, th.muted, LV_ALIGN_TOP_RIGHT, -12, 44, "");
-    wGameCardLow = text(n, F14, th.warn, LV_ALIGN_BOTTOM_LEFT, 12, -8, "");
+    wGameCardLow = text(n, F14, th.warn, small ? LV_ALIGN_BOTTOM_RIGHT : LV_ALIGN_BOTTOM_LEFT, small ? -12 : 12, -8, "");
+    if (small) return;
+    wGameHz = text(n, F14, th.muted, LV_ALIGN_TOP_RIGHT, -12, 52, "");
     wGameCardFt = text(n, F14, th.muted, LV_ALIGN_BOTTOM_RIGHT, -12, -8, "");
 }
 
-// One part on Monitor: label and temperature, a round gauge with the load in it, the name in
-// the gauge's gap; the detail lines go under it (usageLine)
-static lv_obj_t *usageBlock(int x, const char *label, bool hl, lv_obj_t *&a, lv_obj_t *&val, lv_obj_t *&temp, lv_obj_t *&name) {
+// One part: label and temperature, a round gauge with the load in it, the name in the gauge's
+// gap; three rows high there's also room for detail lines under it (usageLine)
+static lv_obj_t *usageBlock(int x, int y, int w, int h, int item, const char *label, lv_obj_t *&a, lv_obj_t *&val, lv_obj_t *&temp, lv_obj_t *&name) {
     const ThemeColors &th = theme();
-    lv_obj_t *c = card(scr, x, 8, 149, 200, hl);
+    lv_obj_t *c = card(scr, x, y, w, h, stopOn(ST_MON, item));
+    tapStop(c, ST_MON, item);
+    bool tall = h > 180;
+    int size = tall ? 96 : 80;
     text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, 6, label);
     temp = text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -10, 6, "");
-    a = arc(c, 26, 24, 96, 8, 0, col(th.ok));
-    val = text(c, F28, th.ink, LV_ALIGN_TOP_MID, 0, 55, "");
-    name = text(c, F14, th.ink, LV_ALIGN_TOP_MID, 0, 110, "");
+    a = arc(c, (w - size) / 2, 24, size, 8, 0, col(th.ok));
+    const lv_font_t *vf = tall ? F28 : F20;
+    val = text(c, vf, th.ink, LV_ALIGN_TOP_MID, 0, 24 + (size - lv_font_get_line_height(vf)) / 2, "");
+    name = text(c, F14, th.ink, LV_ALIGN_TOP_MID, 0, tall ? 112 : 109, "");
     oneLine(name);
-    lv_obj_set_width(name, 129);
+    lv_obj_set_width(name, w - 20);
     lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
     return c;
 }
@@ -1482,43 +1451,52 @@ static lv_obj_t *usageBlock(int x, const char *label, bool hl, lv_obj_t *&a, lv_
 // A detail line: row 0-2 from the top of the lines; the value, right-aligned, is returned
 static lv_obj_t *usageLine(lv_obj_t *c, int row, const char *name) {
     const ThemeColors &th = theme();
-    int y = 138 + row * 19;
+    int y = 141 + row * 20;
     text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 10, y, name);
     return text(c, F14, th.ink, LV_ALIGN_TOP_RIGHT, -10, y, "--");
 }
 
-static void buildMonitor() {
-    const ThemeColors &th = theme();
-    bool hl = mode == MODE_HIGHLIGHT;
+static void partBlock(int kind, int x, int y, int w, int h) {
     lv_obj_t *dummy;
-    lv_obj_t *c = usageBlock(8, "CPU", hl && sel == MON_CPU, wCpuArc, wCpuVal, wCpuSub, wCpuName);
-    tapTarget(c, TT_SEL, MON_CPU);
-    wCpuExtra = usageLine(c, 1, "Clock");
-    wCpuPow = usageLine(c, 2, "Power");
+    bool lines = h > 180;
+    if (kind == BK_CPU) {
+        lv_obj_t *c = usageBlock(x, y, w, h, MON_CPU, "CPU", wCpuArc, wCpuVal, wCpuSub, wCpuName);
+        if (!lines) return;
+        wCpuExtra = usageLine(c, 1, "Clock");
+        wCpuPow = usageLine(c, 2, "Power");
+    } else if (kind == BK_GPU) {
+        lv_obj_t *g = usageBlock(x, y, w, h, MON_GPU, "GPU", wGpuArc, wGpuVal, wGpuSub, wGpuName);
+        if (!lines) return;
+        wGpuClk = usageLine(g, 0, "Clock");
+        wGpuPow = usageLine(g, 1, "Power");
+        wGpuVramVal = usageLine(g, 2, "VRAM");
+    } else {
+        lv_obj_t *r = usageBlock(x, y, w, h, MON_RAM, "RAM", wRamArc, wRamVal, dummy, wRamName);
+        if (!lines) return;
+        wRamSpeed = usageLine(r, 0, "Speed");
+        wRamText = usageLine(r, 1, "In use");
+        wRamFree = usageLine(r, 2, "Free");
+    }
+}
 
-    lv_obj_t *g = usageBlock(165, "GPU", hl && sel == MON_GPU, wGpuArc, wGpuVal, wGpuSub, wGpuName);
-    tapTarget(g, TT_SEL, MON_GPU);
-    wGpuClk = usageLine(g, 0, "Clock");
-    wGpuPow = usageLine(g, 1, "Power");
-    wGpuVramVal = usageLine(g, 2, "VRAM");
-
-    lv_obj_t *r = usageBlock(323, "RAM", hl && sel == MON_RAM, wRamArc, wRamVal, dummy, wRamName);
-    tapTarget(r, TT_SEL, MON_RAM);
-    wRamSpeed = usageLine(r, 0, "Speed");
-    wRamText = usageLine(r, 1, "In use");
-    wRamFree = usageLine(r, 2, "Free");
-
-    lv_obj_t *n = card(scr, 8, 216, 228, 96, hl && sel == MON_NET);
-    tapTarget(n, TT_SEL, MON_NET);
+static void netBlock(int x, int y, int w, int h) {
+    const ThemeColors &th = theme();
+    lv_obj_t *n = card(scr, x, y, w, h, stopOn(ST_MON, MON_NET));
+    tapStop(n, ST_MON, MON_NET);
+    if (h < 100) {
+        const lv_font_t *f = textWidth(F20, "9.9 MB/s") <= w / 2 - 34 ? F20 : F14;
+        text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 12, 5, "Network");
+        text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 12, 32, LV_SYMBOL_DOWN);
+        wNetDown = text(n, f, th.accent, LV_ALIGN_TOP_LEFT, 30, f == F20 ? 28 : 32, "");
+        text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, w / 2 + 4, 32, LV_SYMBOL_UP);
+        wNetUp = text(n, f, th.ink, LV_ALIGN_TOP_LEFT, w / 2 + 22, f == F20 ? 28 : 32, "");
+        return;
+    }
     text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 12, 8, "Network");
-    text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 12, 38, "Down");
-    wNetDown = text(n, F20, th.accent, LV_ALIGN_TOP_RIGHT, -12, 34, "");
-    text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 12, 66, "Up");
-    wNetUp = text(n, F20, th.ink, LV_ALIGN_TOP_RIGHT, -12, 62, "");
-
-    lv_obj_t *f = card(scr, 244, 216, 228, 96, hl && sel == MON_FPS);
-    tapTarget(f, TT_SEL, MON_FPS);
-    buildFpsCard(f);
+    text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 12, 48, "Down");
+    wNetDown = text(n, F20, th.accent, LV_ALIGN_TOP_RIGHT, -12, 44, "");
+    text(n, F14, th.muted, LV_ALIGN_TOP_LEFT, 12, 88, "Up");
+    wNetUp = text(n, F20, th.ink, LV_ALIGN_TOP_RIGHT, -12, 84, "");
 }
 
 static void statLine(lv_obj_t *parent, int y, const char *name, lv_obj_t *&val) {
@@ -1545,8 +1523,8 @@ static void backHint(lv_obj_t *c, int x, int y) {
 static void buildMonitorFocus() {
     const ThemeColors &th = theme();
     lv_obj_t *c = card(scr, 8, 8, 464, 304, true);
-    if (sel == MON_CPU || sel == MON_GPU) {
-        bool isCpu = sel == MON_CPU;
+    if (focusItem == MON_CPU || focusItem == MON_GPU) {
+        bool isCpu = focusItem == MON_CPU;
         lv_obj_t *&a = isCpu ? wCpuArc : wGpuArc;
         lv_obj_t *&val = isCpu ? wCpuVal : wGpuVal;
         lv_obj_t *&sub = isCpu ? wCpuSub : wGpuSub;
@@ -1597,14 +1575,14 @@ static void buildMonitorFocus() {
             }
         }
         makeChart(c, 228, 136, 220, 100, isCpu, !isCpu);
-    } else if (sel == MON_RAM) {
+    } else if (focusItem == MON_RAM) {
         text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, 16, 14, "RAM");
         wRamVal = text(c, D96, th.ink, LV_ALIGN_TOP_LEFT, 16, 56, "");
         text(c, F40, th.muted, LV_ALIGN_TOP_LEFT, 150, 96, "%");
         wRamText = text(c, F28, th.ink, LV_ALIGN_TOP_RIGHT, -16, 100, "");
         wRamBar = bar(c, 16, 196, 426, 12, 0, col(th.ok));
         backHint(c, 16, -10);
-    } else if (sel == MON_FPS) {
+    } else if (focusItem == MON_FPS) {
         // Like the CPU and GPU detail views: the ring fills against the screen's refresh rate
         wGameArc = arc(c, 12, 12, 192, 14, 0, col(th.ok));
         wGameFps = text(c, F40, th.ok, LV_ALIGN_TOP_LEFT, 0, 0, "");
@@ -1639,7 +1617,7 @@ static void buildMonitorFocus() {
         wFpsSeries = lv_chart_add_series(wFpsChart, col(th.ok), LV_CHART_AXIS_PRIMARY_Y);
         for (int i = 0; i < HISTORY; i++) lv_chart_set_next_value(wFpsChart, wFpsSeries, fpsHistory[i]);
         backHint(c, 12, -10);
-    } else if (sel == MON_NET) {
+    } else if (focusItem == MON_NET) {
         text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, 16, 14, "Network");
         text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, 16, 64, LV_SYMBOL_DOWN " Down");
         wNetDown = text(c, F40, th.ink, LV_ALIGN_TOP_RIGHT, -16, 56, "");
@@ -1942,6 +1920,7 @@ static void soundTile(int i, int x, int y, int w, int h, bool big, bool hl, bool
     const ThemeColors &th = theme();
     bool on = i == playing;
     bool pic = sndPicShown(i);
+    bool low = h < 80;   // a short tile: less text on it
     char num[4];
     snprintf(num, sizeof(num), "%d", i + 1);
     if (!pic && soundsFromPc && SOUND_SECONDS[i] <= 0) {   // no file in this slot
@@ -1980,10 +1959,10 @@ static void soundTile(int i, int x, int y, int w, int h, bool big, bool hl, bool
             lv_obj_align(st, LV_ALIGN_TOP_RIGHT, -6, 5);
             text(st, F14, th.bg, LV_ALIGN_CENTER, 0, 0, big ? LV_SYMBOL_STOP " Stop" : LV_SYMBOL_STOP);
         }
-        lv_obj_t *n = text(c, big ? F20 : F14, 0xFFFFFF, LV_ALIGN_BOTTOM_LEFT, big ? 8 : 6, big ? -24 : -22, SOUND_NAMES[i]);
+        lv_obj_t *n = text(c, big ? F20 : F14, 0xFFFFFF, LV_ALIGN_BOTTOM_LEFT, big ? 8 : 6, low ? -7 : big ? -24 : -22, SOUND_NAMES[i]);
         oneLine(n);
         lv_obj_set_width(n, w - (big ? 16 : 12));
-        text(c, F14, 0xC8CCD2, LV_ALIGN_BOTTOM_LEFT, big ? 8 : 6, -6, len);
+        if (!low) text(c, F14, 0xC8CCD2, LV_ALIGN_BOTTOM_LEFT, big ? 8 : 6, -6, len);
         if (on) wPlayBar = bar(c, 0, h - 5, w, 5, 0, col(th.accent));
         if (off) {
             lv_obj_t *dim = box(c, 0, 0, w, h, th.bg);
@@ -1993,11 +1972,12 @@ static void soundTile(int i, int x, int y, int w, int h, bool big, bool hl, bool
         c = box(scr, x, y, w, h, on ? th.accent : th.surface);
         uint32_t ink = on ? th.bg : (off ? th.muted : th.ink), sub = on ? th.bg : th.muted;
         text(c, F14, sub, LV_ALIGN_TOP_LEFT, big ? 10 : 7, 5, num);
-        if (big) text(c, F14, sub, LV_ALIGN_TOP_RIGHT, -10, 5, LV_SYMBOL_AUDIO);
-        lv_obj_t *n = text(c, big ? F20 : F14, ink, LV_ALIGN_LEFT_MID, big ? 10 : 7, big ? 0 : 2, SOUND_NAMES[i]);
+        if (big && !low) text(c, F14, sub, LV_ALIGN_TOP_RIGHT, -10, 5, LV_SYMBOL_AUDIO);
+        lv_obj_t *n = text(c, big ? F20 : F14, ink, LV_ALIGN_LEFT_MID, big ? 10 : 7, low ? (big ? 8 : 0) : big ? 0 : 2, SOUND_NAMES[i]);
         oneLine(n);
         lv_obj_set_width(n, w - (big ? 20 : 14));
-        text(c, F14, sub, LV_ALIGN_BOTTOM_LEFT, big ? 10 : 7, -6, on ? LV_SYMBOL_STOP " Stop" : len);
+        if (low && big) text(c, F14, sub, LV_ALIGN_TOP_RIGHT, -10, 5, on ? LV_SYMBOL_STOP : len);
+        else text(c, F14, sub, LV_ALIGN_BOTTOM_LEFT, big ? 10 : 7, low ? -3 : -6, on ? LV_SYMBOL_STOP " Stop" : len);
         if (on) {
             wPlayBar = bar(c, 0, h - 5, w, 5, 0, col(th.bg));
             lv_obj_set_style_bg_opa(wPlayBar, LV_OPA_TRANSP, LV_PART_MAIN);
@@ -2013,9 +1993,9 @@ static void soundTile(int i, int x, int y, int w, int h, bool big, bool hl, bool
 }
 
 // Previous, Play/Pause, Next on the song strip
-static void stripButton(lv_obj_t *parent, int x, const char *sym, bool primary, int idx) {
+static void stripButton(lv_obj_t *parent, int x, int y, const char *sym, bool primary, int idx) {
     const ThemeColors &th = theme();
-    lv_obj_t *b = box(parent, x, 18, 46, 40, primary ? th.accent : th.bg, 20);
+    lv_obj_t *b = box(parent, x, y, 46, 40, primary ? th.accent : th.bg, 20);
     if (!primary) {
         lv_obj_set_style_border_color(b, col(th.line), 0);
         lv_obj_set_style_border_width(b, 1, 0);
@@ -2024,45 +2004,52 @@ static void stripButton(lv_obj_t *parent, int x, const char *sym, bool primary, 
     tapTarget(b, TT_MEDIA, idx);
 }
 
-static void songStrip() {
+static void songBlock(int x, int y, int w, int h) {
     const ThemeColors &th = theme();
-    lv_obj_t *c = card(scr, 8, 36, 464, 80);
-    coverImage(c, 10, 8, 58);
-    char top[48];
-    snprintf(top, sizeof(top), "%s  %s", music.playing ? LV_SYMBOL_AUDIO : LV_SYMBOL_PAUSE, music.app[0] ? music.app : (music.playing ? "Now playing" : "Paused"));
-    lv_obj_t *a = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 80, 5, top);
-    oneLine(a);
-    lv_obj_set_width(a, 214);
-    lv_obj_t *t = text(c, F20, th.ink, LV_ALIGN_TOP_LEFT, 80, 22, music.title);
+    lv_obj_t *c = card(scr, x, y, w, h);
+    if (page != PAGE_SOUNDS) tapTarget(c, TT_SONG);
+    if (!musicActive()) {
+        text(c, F20, th.muted, LV_ALIGN_LEFT_MID, 14, 0, LV_SYMBOL_AUDIO);
+        text(c, F14, th.muted, LV_ALIGN_LEFT_MID, 44, 0, pcConnected() ? "Nothing playing" : "No PC");
+        return;
+    }
+    bool wide = w > 300;
+    int tw = wide ? 226 : w - 64 - 60;   // room for the text, left of the buttons
+    coverImage(c, 8, 8, 47);
+    lv_obj_t *t = text(c, wide ? F20 : F14, th.ink, LV_ALIGN_TOP_LEFT, 64, wide ? 5 : 8, music.title);
     oneLine(t);
-    lv_obj_set_width(t, 214);
-    lv_obj_t *ar = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 80, 48, music.artist[0] ? music.artist : music.album);
+    lv_obj_set_width(t, tw);
+    lv_obj_t *ar = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 64, wide ? 32 : 29, music.artist[0] ? music.artist : music.album);
     oneLine(ar);
-    lv_obj_set_width(ar, 140);
-    char d[12];
+    lv_obj_set_width(ar, wide ? 132 : tw);
+    wMusicBar = bar(c, 64, h - 8, wide ? 388 : tw, 3, 0, col(th.accent));
+    if (!wide) {
+        stripButton(c, w - 54, 11, music.playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY, true, 1);
+        return;
+    }
+    char d[12], dd[16];
     mmss(d, sizeof(d), music.dur);
-    wMusicPos = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 228, 48, "");
-    char dd[16];
+    wMusicPos = text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 204, 32, "");
     snprintf(dd, sizeof(dd), "/ %s", d);
-    if (music.dur > 0) text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 266, 48, dd);
-    stripButton(c, 304, LV_SYMBOL_PREV, false, 0);
-    stripButton(c, 356, music.playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY, true, 1);
-    stripButton(c, 408, LV_SYMBOL_NEXT, false, 2);
-    wMusicBar = bar(c, 80, 72, 374, 3, 0, col(th.accent));
+    if (music.dur > 0) text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 242, 32, dd);
+    stripButton(c, 304, 8, LV_SYMBOL_PREV, false, 0);
+    stripButton(c, 356, 8, music.playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY, true, 1);
+    stripButton(c, 408, 8, LV_SYMBOL_NEXT, false, 2);
 }
 
-static void buildSounds() {
+// The 12 sounds: two rows of six, or with more room three rows of four
+static void soundsBlock(int x, int y, int w, int h) {
     const ThemeColors &th = theme();
-    statusBar("Sounds", true);
-    bool hl = mode == MODE_HIGHLIGHT, off = !pcConnected();
-    if (musicActive() && musicOnSoundsOn) {
-        songStrip();
-        for (int i = 0; i < 12; i++) soundTile(i, 8 + (i % 6) * 78, 124 + (i / 6) * 98, 72, 90, false, hl && sel == i, off);
-    } else {
-        for (int i = 0; i < 12; i++) soundTile(i, 8 + (i % 4) * 118, 36 + (i / 4) * 95, 110, 86, true, hl && sel == i, off);
+    bool off = !pcConnected(), big = h > 180;
+    int cols = big ? 4 : 6, rows = 12 / cols;
+    for (int i = 0; i < 12; i++) {
+        int cx = i % cols, cy = i / cols;
+        int x0 = x + cx * (w + 8) / cols, y0 = y + cy * (h + 8) / rows;
+        int x1 = x + (cx + 1) * (w + 8) / cols - 8, y1 = y + (cy + 1) * (h + 8) / rows - 8;
+        soundTile(i, x0, y0, x1 - x0, y1 - y0, big, stopOn(ST_SOUND, i), off);
     }
     if (off) {   // the sounds live on the PC
-        lv_obj_t *c = card(scr, 64, 132, 352, 88);
+        lv_obj_t *c = card(scr, x + (w - 352) / 2, y + (h - 88) / 2, 352, 88);
         lv_obj_set_style_border_color(c, col(th.line), 0);
         lv_obj_set_style_border_width(c, 2, 0);
         text(c, F40, th.high, LV_ALIGN_LEFT_MID, 18, 0, LV_SYMBOL_WARNING);
@@ -2071,8 +2058,8 @@ static void buildSounds() {
     }
     bool note = soundNote[0] && (int32_t)(soundNoteUntil - millis()) > 0;
     if (note && !off) {   // "No file on the PC for Bell"
-        int w = textWidth(F14, soundNote) + 28;
-        lv_obj_t *n = box(scr, (480 - w) / 2, 276, w, 30, th.surface, 15);
+        int nw = textWidth(F14, soundNote) + 28;
+        lv_obj_t *n = box(scr, (480 - nw) / 2, y + h - 36, nw, 30, th.surface, 15);
         lv_obj_set_style_border_color(n, col(th.warn), 0);
         lv_obj_set_style_border_width(n, 1, 0);
         text(n, F14, th.warn, LV_ALIGN_CENTER, 0, 0, soundNote);
@@ -2082,6 +2069,41 @@ static void buildSounds() {
 // Settings rows
 enum { SET_THEME, SET_CLOCK, SET_ROBOT, SET_SLEEP, SET_LOCKCLK, SET_CAL, SET_NOTES, SET_WORLD, SET_KEYS, SET_SCHED, SET_BLE, SET_PAIR, SET_WIFI, SET_REGION, SET_UNIT, SET_SERVER, SET_TOUCH, SET_ABOUT, SET_COUNT };
 static const int VISIBLE_ROWS = 6;
+
+// The rows' order on screen (the PC app's Deck layout page changes it); their names in '@lay settings'
+static const char *SET_IDS[SET_COUNT] = {"theme", "clockafter", "robot", "sleep", "lockclocks", "calendar", "notes", "world", "keys",
+                                         "sched", "bluetooth", "pair", "wifi", "region", "unit", "remote", "touch", "about"};
+static uint8_t setOrder[SET_COUNT];
+
+// "theme,wifi,...": the rows named come first, the others follow in their usual order
+static void setOrderFrom(const char *list) {
+    bool used[SET_COUNT] = {};
+    int n = 0;
+    char b[200];
+    strlcpy(b, list ? list : "", sizeof(b));
+    char *save = nullptr;
+    for (char *t = strtok_r(b, ",", &save); t; t = strtok_r(nullptr, ",", &save))
+        for (int i = 0; i < SET_COUNT; i++)
+            if (!used[i] && !strcmp(t, SET_IDS[i])) {
+                setOrder[n++] = i;
+                used[i] = true;
+            }
+    for (int i = 0; i < SET_COUNT; i++) if (!used[i]) setOrder[n++] = i;
+}
+
+static void setOrderLoad() {
+    Preferences p;
+    p.begin("layout", false);
+    String v = p.isKey("settings") ? p.getString("settings", "") : String();
+    setOrderFrom(v.c_str());
+    p.end();
+}
+
+static void setOrderText(char *b, size_t n) {
+    size_t at = 0;
+    b[0] = 0;
+    for (int i = 0; i < SET_COUNT && at < n; i++) at += snprintf(b + at, n - at, "%s%s", i ? "," : "", SET_IDS[setOrder[i]]);
+}
 
 static void clockChoiceText(char *buf, size_t n, int minutes) {
     if (minutes == 0) snprintf(buf, n, "Never");
@@ -2587,7 +2609,7 @@ static void buildSettings() {
     int first = settingsFirst();
     for (int i = 0; i < VISIBLE_ROWS; i++) {
         int r = first + i;
-        tapTarget(settingRow(36 + i * 46, rows[r].n, rows[r].v, hl && r == sel), TT_SEL, r);
+        tapTarget(settingRow(36 + i * 46, rows[setOrder[r]].n, rows[setOrder[r]].v, hl && r == sel), TT_SEL, r);
     }
 }
 
@@ -2629,16 +2651,26 @@ static lv_obj_t *timerChip(lv_obj_t *parent, int x, int y, bool hl) {
 struct Control { const char *icon, *name, *sub; };
 
 // The row of controls under the card. Stop i + 1 is control i.
-static void timerControls(const Control *items, int n, bool hl) {
+static void timerControls(int x, int y, int w, int h, const Control *items, int n) {
     const ThemeColors &th = theme();
-    int w = (464 - (n - 1) * 8) / n;
+    int bw = (w - (n - 1) * 8) / n;
     for (int i = 0; i < n; i++) {
-        lv_obj_t *b = card(scr, 8 + i * (w + 8), 224, w, 88, hl && sel == i + 1);
-        tapTarget(b, TT_SEL, i + 1);
+        lv_obj_t *b = card(scr, x + i * (bw + 8), y, bw, h, stopOn(ST_TIMER, i + 1));
+        tapStop(b, ST_TIMER, i + 1);
         bool sub = items[i].sub && items[i].sub[0];
-        text(b, F28, th.ink, LV_ALIGN_TOP_MID, 0, sub ? 8 : 14, items[i].icon);
-        text(b, F14, th.ink, LV_ALIGN_TOP_MID, 0, sub ? 44 : 52, items[i].name);
-        if (sub) text(b, F14, th.muted, LV_ALIGN_TOP_MID, 0, 62, items[i].sub);
+        if (h < 80) {   // one row high: the icon, then the name (with its length, when it fits)
+            text(b, F20, th.ink, LV_ALIGN_TOP_MID, 0, 7, items[i].icon);
+            lv_obj_t *l = text(b, F14, th.ink, LV_ALIGN_TOP_MID, 0, 36, "");
+            char both[32];
+            snprintf(both, sizeof(both), "%s %s", items[i].name, sub ? items[i].sub : "");
+            if (sub) setFitted(l, bw - 8, {both, items[i].name});
+            else lv_label_set_text(l, items[i].name);
+            continue;
+        }
+        int top = (h - 88) / 2;
+        text(b, F28, th.ink, LV_ALIGN_TOP_MID, 0, top + (sub ? 8 : 14), items[i].icon);
+        text(b, F14, th.ink, LV_ALIGN_TOP_MID, 0, top + (sub ? 44 : 52), items[i].name);
+        if (sub) text(b, F14, th.muted, LV_ALIGN_TOP_MID, 0, top + 62, items[i].sub);
     }
 }
 
@@ -2763,22 +2795,17 @@ static void buildWorld(bool hl) {
     }
 }
 
-static void buildTimer() {
+// The big timer card: its title (the timer menu), the time, what's next
+static void timerCard(int x, int y, int w, int h) {
     const ThemeColors &th = theme();
-    if (mode == MODE_LIST) {
-        statusBar(listTitle(), true);
-        buildList();
-        return;
-    }
-    statusBar("Timer", true);
-    bool hl = mode == MODE_HIGHLIGHT;
-    if (timerKind == TK_WORLD) {
-        buildWorld(hl);
-        return;
-    }
-    lv_obj_t *c = card(scr, 8, 36, 464, 180);
-    tapTarget(timerChip(c, 14, 10, hl && sel == TM_TITLE), TT_SEL, TM_TITLE);
+    lv_obj_t *c = card(scr, x, y, w, h);
+    tapStop(timerChip(c, 14, 10, stopOn(ST_TIMER, TM_TITLE)), ST_TIMER, TM_TITLE);
     char buf[48];
+    if (timerKind == TK_WORLD) {   // on another page: the clocks themselves need the whole Timer page
+        text(c, F20, th.ink, LV_ALIGN_LEFT_MID, 16, 0, "World clocks");
+        text(c, F14, th.muted, LV_ALIGN_LEFT_MID, 16, 28, "They're on the Timer page");
+        return;
+    }
 
     if (timerKind == TK_STOPWATCH) {
         text(c, F14, swRunning ? th.accent : th.muted, LV_ALIGN_TOP_RIGHT, -16, 18, swRunning ? "Running" : swElapsed() ? "Paused" : "Ready");
@@ -2792,9 +2819,6 @@ static void buildTimer() {
             text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -86, 62 + i * 22, ln);
             text(c, F14, th.ink, LV_ALIGN_TOP_RIGHT, -16, 62 + i * 22, lt);
         }
-        Control items[] = {{swRunning ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY, swRunning ? "Pause" : swElapsed() ? "Resume" : "Start", ""},
-                           {LV_SYMBOL_PLUS, "Lap", ""}, {LV_SYMBOL_REFRESH, "Reset", ""}};
-        timerControls(items, 3, hl);
         return;
     }
 
@@ -2812,12 +2836,7 @@ static void buildTimer() {
             snprintf(buf, sizeof(buf), cdActive() ? "Paused" : "Ready");
         }
         wTimerSide = text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -16, 100, buf);
-        wTimerBar = bar(c, 16, 156, 432, 10, 0, col(th.warn));
-        char lenSub[12];
-        snprintf(lenSub, sizeof(lenSub), "%d min", cdMin);
-        Control items[] = {{cdRunning ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY, cdRunning ? "Pause" : cdActive() ? "Resume" : "Start", ""},
-                           {LV_SYMBOL_REFRESH, "Reset", ""}, {LV_SYMBOL_EDIT, "Length", lenSub}};
-        timerControls(items, 3, hl);
+        wTimerBar = bar(c, 16, h - 30, w - 32, 10, 0, col(th.warn));
         return;
     }
 
@@ -2847,15 +2866,144 @@ static void buildTimer() {
     }
     lv_obj_t *next = text(c, F14, th.muted, LV_ALIGN_TOP_RIGHT, -16, 100, buf);
     lv_obj_set_style_text_align(next, LV_TEXT_ALIGN_RIGHT, 0);
-    wTimerBar = bar(c, 16, 156, 432, 10, 0, col(pc));
+    wTimerBar = bar(c, 16, h - 30, w - 32, 10, 0, col(pc));
+}
 
-    const char *startIcon = timerRunning ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY;
-    const char *startName = timerRunning ? "Pause" : timerActive() ? "Resume" : "Start";
-    char focusSub[12], breakSub[12];
-    snprintf(focusSub, sizeof(focusSub), "%d min", focusMin);
-    snprintf(breakSub, sizeof(breakSub), "%d min", breakMin);
-    Control items[] = {{startIcon, startName, ""}, {LV_SYMBOL_REFRESH, "Reset", ""}, {LV_SYMBOL_BELL, "Focus", focusSub}, {LV_SYMBOL_LOOP, "Break", breakSub}};
-    timerControls(items, 4, hl);
+// The timer's buttons: Start or Pause, Reset, and the lengths
+static void timerButtonsBlock(int x, int y, int w, int h) {
+    if (timerKind == TK_STOPWATCH) {
+        Control items[] = {{swRunning ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY, swRunning ? "Pause" : swElapsed() ? "Resume" : "Start", ""},
+                           {LV_SYMBOL_PLUS, "Lap", ""}, {LV_SYMBOL_REFRESH, "Reset", ""}};
+        timerControls(x, y, w, h, items, 3);
+    } else if (timerKind == TK_COUNTDOWN) {
+        char lenSub[12];
+        snprintf(lenSub, sizeof(lenSub), "%d min", cdMin);
+        Control items[] = {{cdRunning ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY, cdRunning ? "Pause" : cdActive() ? "Resume" : "Start", ""},
+                           {LV_SYMBOL_REFRESH, "Reset", ""}, {LV_SYMBOL_EDIT, "Length", lenSub}};
+        timerControls(x, y, w, h, items, 3);
+    } else if (timerKind == TK_POMODORO) {
+        char focusSub[12], breakSub[12];
+        snprintf(focusSub, sizeof(focusSub), "%d min", focusMin);
+        snprintf(breakSub, sizeof(breakSub), "%d min", breakMin);
+        Control items[] = {{timerRunning ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY, timerRunning ? "Pause" : timerActive() ? "Resume" : "Start", ""},
+                           {LV_SYMBOL_REFRESH, "Reset", ""}, {LV_SYMBOL_BELL, "Focus", focusSub}, {LV_SYMBOL_LOOP, "Break", breakSub}};
+        timerControls(x, y, w, h, items, 4);
+    } else {
+        lv_obj_t *c = card(scr, x, y, w, h);
+        text(c, F14, theme().muted, LV_ALIGN_CENTER, 0, 0, "World clocks have no buttons");
+    }
+}
+
+// A small timer: which one, its state and the time; a press opens the Timer page
+static void timerSmall(int x, int y, int w, int h) {
+    const ThemeColors &th = theme();
+    lv_obj_t *c = card(scr, x, y, w, h, stopOn(ST_TPAGE));
+    tapStop(c, ST_TPAGE);
+    bool run = timerKind == TK_POMODORO ? timerRunning : timerKind == TK_COUNTDOWN ? cdRunning : swRunning;
+    bool begun = timerKind == TK_POMODORO ? timerActive() : timerKind == TK_COUNTDOWN ? cdActive() : swElapsed() > 0;
+    text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 12, 6, timerKind == TK_POMODORO ? phaseName(phase) : TK_NAMES[timerKind]);
+    if (timerKind == TK_WORLD) {
+        text(c, F14, th.ink, LV_ALIGN_TOP_LEFT, 12, 32, "Open the Timer page");
+        return;
+    }
+    text(c, F14, run ? th.accent : th.muted, LV_ALIGN_TOP_RIGHT, -12, 6, run ? "Running" : begun ? "Paused" : "Ready");
+    bool small = h < 100;
+    wTimerTime = text(c, small ? F28 : F40, th.ink, LV_ALIGN_TOP_LEFT, 12, small ? 25 : 42, "");
+    if (!small && timerKind != TK_STOPWATCH)
+        wTimerBar = bar(c, 12, h - 22, w - 24, 8, 0, col(timerKind == TK_COUNTDOWN ? th.warn : phaseColor(phase)));
+}
+
+// ---- A page made of blocks (Home, Monitor, Sounds, Timer) ----
+
+static void findStops() {
+    stopCount = 0;
+    auto add = [](StopKind k, int idx) { if (stopCount < STOPS_MAX) stops[stopCount++] = {k, (uint8_t)idx}; };
+    if (page >= LAY_PAGES) return;
+    if (page == PAGE_TIMER && timerKind == TK_WORLD) {   // buildWorld: the title, then each clock
+        for (int i = 0; i < timerStops(); i++) add(ST_TIMER, i);
+        return;
+    }
+    const PageLayout &l = layoutOf(page);
+    for (int i = 0; i < l.n; i++) {
+        switch (l.b[i].kind) {
+            case BK_WEATHER: add(ST_FORECAST, 0); break;
+            case BK_NOTES: add(ST_NOTES, 0); break;
+            case BK_CPU: add(ST_MON, MON_CPU); break;
+            case BK_GPU: add(ST_MON, MON_GPU); break;
+            case BK_RAM: add(ST_MON, MON_RAM); break;
+            case BK_NET: add(ST_MON, MON_NET); break;
+            case BK_FPS: add(ST_MON, MON_FPS); break;
+            case BK_SOUNDS: for (int k = 0; k < SOUND_COUNT; k++) add(ST_SOUND, k); break;
+            case BK_TIMER:
+                if (l.b[i].h >= 3) add(ST_TIMER, TM_TITLE);
+                else add(ST_TPAGE, 0);
+                break;
+            case BK_TBTNS:
+                if (timerKind != TK_WORLD) for (int k = 1; k < timerStops(); k++) add(ST_TIMER, k);
+                break;
+            default: break;
+        }
+    }
+}
+
+static void blockRect(const LayBlock &b, int &x, int &y, int &w, int &h) {
+    x = 8 + (b.c * 472 + 3) / LAY_COLS;
+    w = 8 + ((b.c + b.w) * 472 + 3) / LAY_COLS - 8 - x;
+    y = 36 + b.r * 71;
+    h = b.h * 71 - 8;
+}
+
+static void buildPage() {
+    const ThemeColors &th = theme();
+    if (page == PAGE_TIMER && timerKind == TK_WORLD) {   // as many clocks as fit: the whole page
+        statusBar("Timer", true);
+        buildWorld(mode == MODE_HIGHLIGHT);
+        return;
+    }
+    statusBar(PAGE_NAMES[page], !layoutHas(page, BK_CLOCK));
+    PageLayout l = layoutOf(page);
+    if (!l.n) {
+        text(scr, F20, th.ink, LV_ALIGN_CENTER, 0, -6, "This page is empty");
+        text(scr, F14, th.muted, LV_ALIGN_CENTER, 0, 22, "Add blocks in the PC app: Deck layout");
+        return;
+    }
+    // On Sounds the song shows only while there's music; the tiles under or over it take its room
+    int song = -1, tiles = -1;
+    for (int i = 0; i < l.n; i++) {
+        if (l.b[i].kind == BK_SONG) song = i;
+        if (l.b[i].kind == BK_SOUNDS) tiles = i;
+    }
+    if (page == PAGE_SOUNDS && song >= 0 && tiles >= 0 && !(musicActive() && musicOnSoundsOn)) {
+        LayBlock &a = l.b[song], &b = l.b[tiles];
+        if (a.c == b.c && a.w == b.w && (a.r + a.h == b.r || b.r + b.h == a.r)) {
+            b.r = LV_MIN(a.r, b.r);
+            b.h += a.h;
+            a.kind = BK_COUNT;   // not drawn
+        }
+    }
+    for (int i = 0; i < l.n; i++) {
+        int x, y, w, h;
+        blockRect(l.b[i], x, y, w, h);
+        switch (l.b[i].kind) {
+            case BK_CLOCK: clockBlock(x, y, w, h); break;
+            case BK_WEATHER: weatherBlock(x, y, w, h); break;
+            case BK_NOTES: notesBlock(x, y, w, h); break;
+            case BK_CAL: calBlock(x, y, w, h); break;
+            case BK_SONG: songBlock(x, y, w, h); break;
+            case BK_CPU:
+            case BK_GPU:
+            case BK_RAM: partBlock(l.b[i].kind, x, y, w, h); break;
+            case BK_NET: netBlock(x, y, w, h); break;
+            case BK_FPS: fpsBlock(x, y, w, h); break;
+            case BK_SOUNDS: soundsBlock(x, y, w, h); break;
+            case BK_TIMER:
+                if (l.b[i].h >= 3) timerCard(x, y, w, h);
+                else timerSmall(x, y, w, h);
+                break;
+            case BK_TBTNS: timerButtonsBlock(x, y, w, h); break;
+            default: break;
+        }
+    }
 }
 
 // Lock screen stack: time, then the date, then the weather line (and the timer pill if it's running)
@@ -3148,6 +3296,12 @@ static void rebuild() {
     lockRobot = nullptr;
     lv_obj_clean(scr);
     clearRefs();
+    if (page == PAGE_HOME && mode == MODE_HIGHLIGHT) mode = MODE_NONE;   // Home has no highlighter: Knob 4 locks there
+    findStops();
+    if (page < LAY_PAGES && mode == MODE_HIGHLIGHT) {
+        if (!stopCount) mode = MODE_NONE;
+        else if (sel >= stopCount) sel = 0;
+    }
     lv_obj_set_style_bg_color(scr, col(theme().bg), 0);
     if (locked) {
         buildLock();
@@ -3161,20 +3315,17 @@ static void rebuild() {
         buildNoteRead();
     } else if (mode == MODE_ABOUT) {
         buildAbout();
+    } else if (mode == MODE_FORECAST) {
+        buildForecast();
+    } else if (mode == MODE_FOCUS) {
+        buildMonitorFocus();
+    } else if (page == PAGE_SETTINGS) {
+        buildSettings();
+    } else if (mode == MODE_LIST) {
+        statusBar(listTitle(), true);
+        buildList();
     } else {
-        switch (page) {
-            case PAGE_HOME:
-                if (mode == MODE_FORECAST) buildForecast();
-                else buildHome();
-                break;
-            case PAGE_MONITOR:
-                if (mode == MODE_FOCUS) buildMonitorFocus();
-                else buildMonitor();
-                break;
-            case PAGE_SOUNDS: buildSounds(); break;
-            case PAGE_TIMER: buildTimer(); break;
-            default: buildSettings(); break;
-        }
+        buildPage();
     }
     shownWeather = weatherVersion();
     refreshValues();
@@ -3189,7 +3340,8 @@ static void refreshClock() {
     struct tm t;
     clockText(hm, sizeof(hm), pm, t);
     if (wClock) {
-        lv_label_set_text(wClock, hm);
+        if (!locked && clockSecs) lv_label_set_text_fmt(wClock, "%s:%02d", hm, t.tm_sec);
+        else lv_label_set_text(wClock, hm);
         lv_label_set_text(wClockAmPm, pm ? "PM" : "AM");
         lv_obj_update_layout(wClock);
         lv_obj_update_layout(wClockAmPm);
@@ -3197,7 +3349,8 @@ static void refreshClock() {
         const lv_font_t *f = lv_obj_get_style_text_font(wClock, 0);
         int lh = lv_font_get_line_height(f);
         int clockW = lv_obj_get_width(wClock), amW = lv_obj_get_width(wClockAmPm);
-        int amAbove = lv_font_get_line_height(F28) - F28->base_line;
+        const lv_font_t *af = lv_obj_get_style_text_font(wClockAmPm, 0);
+        int amAbove = lv_font_get_line_height(af) - af->base_line;
         if (locked) {
             int x0 = (SCREEN_W - (clockW + 12 + amW)) / 2;
             int y0 = lockTop();   // leaves room for the date and weather lines
@@ -3205,7 +3358,8 @@ static void refreshClock() {
             lv_obj_align(wClockAmPm, LV_ALIGN_TOP_LEFT, x0 + clockW + 12, y0 + lh - f->base_line - amAbove);
         } else {
             int y0 = lv_obj_get_y(wClock);
-            lv_obj_align(wClockAmPm, LV_ALIGN_TOP_LEFT, 12 + clockW + 10, y0 + lh - f->base_line - amAbove);
+            if (clockAmLow) lv_obj_align(wClockAmPm, LV_ALIGN_BOTTOM_RIGHT, -10, -8);
+            else lv_obj_align(wClockAmPm, LV_ALIGN_TOP_LEFT, lv_obj_get_x(wClock) + clockW + 8, y0 + lh - f->base_line - amAbove);
         }
     }
     sleepLineText();   // the time under the sleeping robot
@@ -3331,7 +3485,9 @@ static void refreshGame() {
             lv_label_set_text_fmt(wGameCardLow, "1%% low %d", (int)lroundf(stats.gameLow));
             lv_obj_set_style_text_color(wGameCardLow, col(th.warn), 0);
         } else {
-            lv_label_set_text(wGameCardLow, on || !pcConnected() ? "" : "Shows when a game is in front");
+            if (wGameCardFt) lv_label_set_text(wGameCardLow, on || !pcConnected() ? "" : "Shows when a game is in front");
+            else if (!on && pcConnected() && stats.gameHz > 0) lv_label_set_text_fmt(wGameCardLow, "%d Hz screen", (int)lroundf(stats.gameHz));
+            else lv_label_set_text(wGameCardLow, "");   // the small block
             lv_obj_set_style_text_color(wGameCardLow, col(th.muted), 0);
         }
     }
@@ -3379,7 +3535,7 @@ static void refreshValues() {
     if (wGpuBar) { lv_bar_set_value(wGpuBar, pc ? stats.gpu : 0, LV_ANIM_OFF); lv_obj_set_style_bg_color(wGpuBar, cGpu, LV_PART_INDICATOR); }
     setArc(wCpuArc, pc ? stats.cpu : 0, cCpu);
     setArc(wGpuArc, pc ? stats.gpu : 0, cGpu);
-    if (page == PAGE_MONITOR && mode == MODE_FOCUS && sel == MON_RAM) setText(wRamVal, cRam, "%d", ram);
+    if (mode == MODE_FOCUS && focusItem == MON_RAM) setText(wRamVal, cRam, "%d", ram);
     else setText(wRamVal, cRam, "%d%%", ram);
     if (wRamText) {
         if (pc && stats.ramUsed >= 0) {
@@ -3394,7 +3550,7 @@ static void refreshValues() {
         int p = musicPosNow();
         char b[12];
         mmss(b, sizeof(b), p);
-        lv_label_set_text(wMusicPos, b);
+        if (wMusicPos) lv_label_set_text(wMusicPos, b);
         lv_bar_set_value(wMusicBar, music.dur > 0 ? p * 100 / music.dur : 0, LV_ANIM_OFF);
     }
     // Names, clock and VRAM lines
@@ -3432,9 +3588,6 @@ static void refreshValues() {
         lv_obj_align_to(wLegendCpu, wLegendGpuBox, LV_ALIGN_OUT_LEFT_MID, -12, 0);
         lv_obj_update_layout(wLegendCpu);
         lv_obj_align_to(wLegendCpuBox, wLegendCpu, LV_ALIGN_OUT_LEFT_MID, -4, 0);
-    }
-    if (wRamText && !(page == PAGE_MONITOR)) {   // Home: "12.8 / 16 GB" on the name line
-        if (pc && stats.ramUsed >= 0 && stats.ramTotal > 0) lv_label_set_text_fmt(wRamText, "%d.%d / %d GB", (int)stats.ramUsed, (int)(stats.ramUsed * 10) % 10, (int)lroundf(stats.ramTotal));
     }
     auto net = [&](lv_obj_t *l, float v) {
         if (!l) return;
@@ -3495,7 +3648,7 @@ static void refreshValues() {
             lv_label_set_text(wRamFree, "--");
         }
     }
-    if (page == PAGE_MONITOR && mode != MODE_FOCUS && !pc) {   // the names' lines while the PC is away
+    if (mode != MODE_FOCUS && !pc) {   // the names' lines while the PC is away
         if (wCpuName) lv_label_set_text(wCpuName, "Not connected");
         if (wGpuName) lv_label_set_text(wGpuName, "Not connected");
     }
@@ -4301,13 +4454,9 @@ static void logState(const char *why) {
 }
 
 static int highlightCount() {
-    switch (page) {
-        case PAGE_MONITOR: return MON_COUNT;
-        case PAGE_SOUNDS: return SOUND_COUNT;
-        case PAGE_TIMER: return timerStops();
-        case PAGE_SETTINGS: return SET_COUNT;
-        default: return 0;
-    }
+    if (page == PAGE_SETTINGS) return SET_COUNT;
+    findStops();
+    return stopCount;
 }
 
 static int wrap(int v, int n) { return ((v % n) + n) % n; }
@@ -4428,7 +4577,7 @@ static void mainTurn(int delta) {
             showPageSwitcher();
             break;
         case MODE_HIGHLIGHT:
-            sel = wrap(sel + delta, highlightCount());
+            if (highlightCount()) sel = wrap(sel + delta, highlightCount());
             rebuild();
             break;
         case MODE_LIST:
@@ -4454,6 +4603,7 @@ static void mainTurn(int delta) {
 
 static void mainPress() {
     touchFirst = -1;
+    int row = 0;   // Settings: which row the highlight is on
     if (timerAlert && alertCloseOnly) {
         closeAlert();
         rebuild();
@@ -4496,33 +4646,48 @@ static void mainPress() {
                     return;
                 }
             } else {
-                mode = MODE_HIGHLIGHT;
+                mode = highlightCount() ? MODE_HIGHLIGHT : MODE_NONE;
                 sel = 0;
             }
             break;
         case MODE_HIGHLIGHT:
-            if (page == PAGE_SOUNDS) {
-                toggleSound(sel);
-            } else if (page == PAGE_MONITOR) {
-                mode = MODE_FOCUS;
-            } else if (page == PAGE_TIMER) {
-                if (sel == TM_TITLE) {
+            if (page != PAGE_SETTINGS) {
+                findStops();
+                if (sel < 0 || sel >= stopCount) break;
+                Stop st = stops[sel];
+                int it = st.idx;
+                if (st.kind == ST_SOUND) {
+                    toggleSound(it);
+                } else if (st.kind == ST_MON) {
+                    focusItem = it;
+                    mode = MODE_FOCUS;
+                } else if (st.kind == ST_NOTES) {
+                    mode = MODE_NOTES;
+                    noteSel = 0;
+                } else if (st.kind == ST_FORECAST) {
+                    mode = MODE_FORECAST;
+                    forecastDays = false;
+                } else if (st.kind == ST_TPAGE) {
+                    page = PAGE_TIMER;
+                    mode = MODE_NONE;
+                    sel = 0;
+                } else if (it == TM_TITLE) {
                     openList(LIST_TIMER, timerKind);
                 } else if (timerKind == TK_STOPWATCH) {
-                    if (sel == SW_START) swStartPause();
-                    else if (sel == SW_LAP) swLap();
+                    if (it == SW_START) swStartPause();
+                    else if (it == SW_LAP) swLap();
                     else swReset();
                 } else if (timerKind == TK_COUNTDOWN) {
-                    if (sel == CD_START) cdStartPause();
-                    else if (sel == CD_RESET) cdReset();
+                    if (it == CD_START) cdStartPause();
+                    else if (it == CD_RESET) cdReset();
                     else {
                         int cur = 0;
                         for (int i = 0; i < COUNT(CD_CHOICES); i++) if (CD_CHOICES[i] == cdMin) cur = i;
                         openList(LIST_COUNTDOWN, cur);
                     }
-                } else if (sel == TM_START) timerStartPause();
-                else if (sel == TM_RESET) timerReset();
-                else if (sel == TM_FOCUS) {
+                } else if (it == TM_START) timerStartPause();
+                else if (it == TM_RESET) timerReset();
+                else if (it == TM_FOCUS) {
                     int cur = 0;
                     for (int i = 0; i < COUNT(FOCUS_CHOICES); i++) if (FOCUS_CHOICES[i] == focusMin) cur = i;
                     openList(LIST_FOCUS, cur);
@@ -4531,61 +4696,63 @@ static void mainPress() {
                     for (int i = 0; i < COUNT(BREAK_CHOICES); i++) if (BREAK_CHOICES[i] == breakMin) cur = i;
                     openList(LIST_BREAK, cur);
                 }
-            } else if (sel == SET_ROBOT) {
+                break;
+            }
+            row = setOrder[sel];
+            if (row == SET_ROBOT) {
                 openList(LIST_ROBOT, robotFreq);
-            } else if (sel == SET_THEME) {
+            } else if (row == SET_THEME) {
                 openList(LIST_THEME, themeIndex());
-            } else if (sel == SET_CLOCK) {
+            } else if (row == SET_CLOCK) {
                 int cur = 0;
                 for (int i = 0; i < CLOCK_CHOICE_COUNT; i++) {
                     if (CLOCK_CHOICES[i] == clockAfterMin) cur = i;
                 }
                 openList(LIST_CLOCK, cur);
-            } else if (sel == SET_SLEEP) {
+            } else if (row == SET_SLEEP) {
                 openList(LIST_SLEEP, sleepChoice);
-            } else if (sel == SET_WORLD) {
+            } else if (row == SET_WORLD) {
                 openList(LIST_WORLD, 0);
-            } else if (sel == SET_LOCKCLK) {
+            } else if (row == SET_LOCKCLK) {
                 openList(LIST_LOCKCLK, lockClocks - 1);
-            } else if (sel == SET_BLE) {
+            } else if (row == SET_BLE) {
                 openList(LIST_BLE, bluetoothOn ? 0 : 1);
-            } else if (sel == SET_SCHED) {
+            } else if (row == SET_SCHED) {
                 openList(LIST_SCHED, 0);
-            } else if (sel == SET_NOTES) {
+            } else if (row == SET_NOTES) {
                 mode = MODE_NOTES;
                 noteSel = 0;
-            } else if (sel == SET_ABOUT) {
+            } else if (row == SET_ABOUT) {
                 mode = MODE_ABOUT;
-            } else if (sel == SET_PAIR) {
+            } else if (row == SET_PAIR) {
                 mode = MODE_PAIR;
                 pairNotice = 0;
                 bluetoothOn = true;   // pairing needs it on
                 savePrefs();
                 bleStartPairing(PAIR_WINDOW_MS);
-            } else if (sel == SET_KEYS || sel == SET_CAL) {
-                keysForCalendar = sel == SET_CAL;   // the same phone page has the calendar link
+            } else if (row == SET_KEYS || row == SET_CAL) {
+                keysForCalendar = row == SET_CAL;   // the same phone page has the calendar link
                 mode = MODE_KEYS;   // without Wi-Fi the screen says so instead
                 lastSavedKey = -1;
                 keysWebStart();
                 shownKeyChanges = keysWebChanges();
                 for (int i = 0; i < KEY_COUNT; i++) keysBefore[i] = hidKeyConfig(i);
-            } else if (sel == SET_WIFI) {
+            } else if (row == SET_WIFI) {
                 mode = MODE_WIFI;
                 wifiStartPortal();
-            } else if (sel == SET_REGION) {
+            } else if (row == SET_REGION) {
                 openList(LIST_COUNTRY, regionCountryIdx);
-            } else if (sel == SET_UNIT) {
+            } else if (row == SET_UNIT) {
                 openList(LIST_UNIT, useFahrenheit ? 1 : 0);
-            } else if (sel == SET_SERVER) {
+            } else if (row == SET_SERVER) {
                 mode = MODE_REMOTE;
-            } else if (sel == SET_TOUCH) {
+            } else if (row == SET_TOUCH) {
                 disableLoopWDT();   // calibration waits for taps
                 touchCalibrate();
                 enableLoopWDT();
             }
             break;
         case MODE_FOCUS:
-            if (page == PAGE_SOUNDS) startSound(sel);
             break;
         case MODE_LIST:
             switch (listKind) {
@@ -4653,7 +4820,8 @@ static void mainPress() {
                     break;
                 case LIST_TIMER:
                     timerKind = listSel;
-                    sel = TM_TITLE;
+                    findStops();
+                    sel = max(0, stopIndex(ST_TIMER, TM_TITLE));
                     mode = MODE_HIGHLIGHT;
                     break;
                 case LIST_COUNTDOWN:
@@ -4939,6 +5107,7 @@ static void touchTap(int x, int y) {
     Serial.printf("touch: tap %d,%d kind %d item %d\n", x, y, t.kind, t.idx);
     switch (t.kind) {
         case TT_SEL:
+            pendingLockAt = 0;
             mode = MODE_HIGHLIGHT;
             sel = t.idx;
             mainPress();
@@ -4948,7 +5117,7 @@ static void touchTap(int x, int y) {
             mainPress();
             break;
         case TT_SOUND:
-            if (mode == MODE_HIGHLIGHT) sel = t.idx;
+            if (mode == MODE_HIGHLIGHT) sel = max(0, stopIndex(ST_SOUND, t.idx));
             toggleSound(t.idx);
             rebuild();
             break;
@@ -4958,16 +5127,11 @@ static void touchTap(int x, int y) {
         case TT_BACK:
             mainHold();
             break;
-        case TT_HOME_STAT:
-            page = PAGE_MONITOR;
-            mode = MODE_FOCUS;
-            sel = t.idx;
-            rebuild();
-            break;
         case TT_MEDIA:
             deckMedia(t.idx);
             break;
         case TT_SONG:
+            pendingLockAt = 0;
             page = PAGE_SOUNDS;
             mode = MODE_NONE;
             rebuild();
@@ -5152,6 +5316,14 @@ static float pcValue(const char *v) { return (v[0] == '-' && v[1] == 0) ? -1 : a
 
 static void sendLoad();
 
+// "!lay <page> <blocks>" for one page, or the Settings rows' order
+static void sendLayout(int p) {
+    char b[300];
+    if (p < LAY_PAGES) layoutText(p, b, sizeof(b));
+    else setOrderText(b, sizeof(b));
+    pcPrintf("!lay %s %s\n", p < LAY_PAGES ? layoutPageName(p) : "settings", b);
+}
+
 static void handlePcLine(char *line) {
     pcLastMs = millis();
     char *text = strchr(line, '|');   // free text (names) after the bar
@@ -5314,7 +5486,7 @@ static void handlePcLine(char *line) {
             if (wFpsChart && wFpsSeries) lv_chart_set_next_value(wFpsChart, wFpsSeries, fpsHistory[HISTORY - 1]);
         }
         // A game starting or stopping: the frame-rate card and its detail view change
-        if (gameActive() != wasGame && page == PAGE_MONITOR && !locked && !controlsUp) rebuild();
+        if (gameActive() != wasGame && !locked && !controlsUp && (shows(BK_FPS) || (mode == MODE_FOCUS && focusItem == MON_FPS))) rebuild();
         if ((micKnown && micMuted) != wasMic && !controlsUp && !timerAlert) rebuild();   // the Mic off light
         if (nc > 0) {   // each second's sample becomes one point, so none is missed or doubled
             for (int i = 0; i < nc; i++) pushHistory(hc[i], i < ng ? hg[i] : stats.gpu);
@@ -5460,7 +5632,7 @@ static void handlePcLine(char *line) {
             bool ok = sndPicSave(i, id, spIn);
             Serial.printf("sounds: picture for %d (%s) %s\n", i + 1, id, ok ? "saved" : "shown, NOT saved");
             spAskedAt = 0;   // the next missing one, if any
-            if (page == PAGE_SOUNDS && !locked && !controlsUp && !timerAlert) rebuild();
+            if (shows(BK_SOUNDS) && !controlsUp && !timerAlert) rebuild();
         } else {
             Serial.printf("sounds: picture for %d broke on the way; asking again\n", i + 1);
         }
@@ -5484,6 +5656,34 @@ static void handlePcLine(char *line) {
             const KeyCfg &k = hidKeyConfig(i);
             pcPrintf("!key %d kind=%u mods=%u code=%u icon=%s | %s | %s\n", i, k.kind, k.mods, k.code, hidIconName(k.icon), k.label, k.text);
         }
+    } else if (!strcmp(cmd, "layget")) {   // the PC app's Deck layout page asks what's where
+        for (int i = 0; i <= LAY_PAGES; i++) sendLayout(i);
+    } else if (!strcmp(cmd, "lay")) {
+        // "lay home clock:0,0,4,2;weather:4,0,2,2" or "lay settings theme,wifi,...": kept in flash;
+        // the answer is what the deck has now, or "!layerr <page>"
+        char *pg = strtok_r(nullptr, " ", &save), *v = strtok_r(nullptr, " ", &save);
+        if (!pg || !v) return;
+        int p = layoutPageByName(pg);
+        bool ok = false;
+        if (p >= 0) {
+            ok = layoutSet(p, v);
+        } else if (!strcmp(pg, "settings")) {
+            p = LAY_PAGES;
+            setOrderFrom(v);
+            char b[300];
+            setOrderText(b, sizeof(b));
+            Preferences pr;
+            pr.begin("layout", false);
+            ok = pr.putString("settings", b) > 0;
+            pr.end();
+        }
+        Serial.printf("layout: %s %s\n", pg, ok ? "saved" : "NOT saved");
+        if (!ok) {
+            pcPrintf("!layerr %s\n", pg);
+            return;
+        }
+        sendLayout(p);
+        if (!locked && !controlsUp && !timerAlert) rebuild();
     } else if (!strcmp(cmd, "pcinfo")) {   // "pcinfo ver=2026.11.27": the PC app's version, for About
         for (char *kv = strtok_r(nullptr, " ", &save); kv; kv = strtok_r(nullptr, " ", &save))
             if (!strncmp(kv, "ver=", 4)) strlcpy(pcVersion, kv + 4, sizeof(pcVersion));
@@ -5681,7 +5881,7 @@ static void handlePcLine(char *line) {
             }
         }
         soundsFromPc = true;
-        if (page == PAGE_SOUNDS && !locked && !controlsUp && !timerAlert) rebuild();
+        if (shows(BK_SOUNDS) && !controlsUp && !timerAlert) rebuild();
     } else if (!strcmp(cmd, "sndplay")) {
         // "sndplay <i> dur=<s> [err=nofile]": the PC's answer to a sound press
         char *idx = strtok_r(nullptr, " ", &save);
@@ -5701,7 +5901,7 @@ static void handlePcLine(char *line) {
             } else {
                 SOUND_SECONDS[i] = dur;
             }
-            if (page == PAGE_SOUNDS && !locked && !controlsUp && !timerAlert) rebuild();
+            if (shows(BK_SOUNDS) && !controlsUp && !timerAlert) rebuild();
         }
     } else if (!strcmp(cmd, "n") && text) {
         // "<cpu> | <gpu> | <cpu short> | <gpu short>"
@@ -5881,6 +6081,8 @@ void appPrintLoad() {
 
 void appBegin() {
     loadPrefs();
+    layoutLoad();
+    setOrderLoad();
     setTz(city().tz);
     setBuildTime();
     readBattery();
@@ -5897,7 +6099,7 @@ void appBegin() {
     sndPicsLoad();   // the sounds' pictures
     hidSetSoundHandler([](int i) {   // a key set to a sound plays it, as the Sounds page does
         startSound(i);
-        if (page == PAGE_SOUNDS && !locked && !controlsUp && !timerAlert) rebuild();
+        if (shows(BK_SOUNDS) && !controlsUp && !timerAlert) rebuild();
     });
     weatherBegin();
     calBegin();
@@ -5965,7 +6167,7 @@ void appUpdate() {
     if (toastLayer && (int32_t)(now - toastUntil) >= 0) closeToast();
     if (playing >= 0 && (now - playStart) / 1000.0f >= (SOUND_SECONDS[playing] > 0 ? SOUND_SECONDS[playing] : 3.0f)) {
         playing = -1;
-        if (page == PAGE_SOUNDS && !locked) rebuild();
+        if (shows(BK_SOUNDS) && !controlsUp && !timerAlert) rebuild();
     }
 
     // Wi-Fi came up: set the clock from the internet and fetch the weather
@@ -6026,7 +6228,7 @@ void appUpdate() {
     }
     if (musicDirty && !controlsUp && !timerAlert) {
         musicDirty = false;
-        bool onSounds = !locked && ((page == PAGE_SOUNDS && (mode == MODE_NONE || mode == MODE_HIGHLIGHT)) || (page == PAGE_HOME && mode == MODE_NONE));
+        bool onSounds = shows(BK_SONG) || (!locked && page == PAGE_HOME && mode == MODE_NONE);
         bool onLock = locked && !sleepShown && !robotShowing;
         if (onSounds || onLock) rebuild();
     }
@@ -6051,12 +6253,12 @@ void appUpdate() {
     // New calendar data: redraw Home (and Settings, whose Calendar row says how it went)
     if (calVersion() != shownCal) {
         shownCal = calVersion();
-        if (!locked && !controlsUp && !timerAlert && ((page == PAGE_HOME && mode == MODE_NONE) || (page == PAGE_SETTINGS && mode == MODE_HIGHLIGHT))) rebuild();
+        if (!locked && !controlsUp && !timerAlert && (shows(BK_CAL) || (page == PAGE_SETTINGS && mode == MODE_HIGHLIGHT))) rebuild();
     }
 
     crumb(CR_WEATHER_UI);
     // New weather: redraw the pages that show it
-    if (weatherVersion() != shownWeather && !controlsUp && (locked || page == PAGE_HOME)) rebuild();
+    if (weatherVersion() != shownWeather && !controlsUp && (locked || shows(BK_WEATHER) || mode == MODE_FORECAST)) rebuild();
 
     // Auto clock: everywhere except Monitor and the Wi-Fi setup screen. Only a Knob 4 press brings the page back.
     if (!locked && !controlsUp && !timerAlert && clockAfterMin > 0 && page != PAGE_MONITOR && mode != MODE_WIFI && mode != MODE_KEYS && mode != MODE_PAIR &&
@@ -6084,7 +6286,7 @@ void appUpdate() {
     if (minuteNow != shownMinute) {
         shownMinute = minuteNow;
         if (!locked && !controlsUp && !timerAlert && page == PAGE_TIMER && timerKind == TK_WORLD && mode != MODE_LIST) rebuild();
-        if (!locked && !controlsUp && !timerAlert && page == PAGE_HOME && mode == MODE_NONE && calLinked()) rebuild();   // "in 28 min" 
+        if (!locked && !controlsUp && !timerAlert && shows(BK_CAL) && calLinked()) rebuild();   // "in 28 min" 
     }
 
     // Timer phase finished

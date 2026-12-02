@@ -116,6 +116,9 @@ class Companion:
         self.deck_icons = {}             # slot -> name: icons uploaded to the deck
         self.deck_icons_read = False
         self.icon_ok = {}                # slot -> True/False: the deck's answer to an upload
+        self.deck_layout = {}            # page -> its layout as the deck has it (layout.py)
+        self.layout_answer = {}          # page -> True/False: the deck's answer to a save
+        self.layout_asked = 0.0
         self._sk_buf = []
         self._sk_asked = False
         self._front_sent = None          # the app the deck was last told is in front
@@ -342,6 +345,14 @@ class Companion:
             self.deck_keys[i] = {"kind": int(f.get("kind", 0)), "mods": int(f.get("mods", 0)), "code": int(f.get("code", 0)),
                                  "icon": f.get("icon", "None"), "label": label.strip(), "text": text.strip()}
             return
+        if parts and parts[0] == "lay" and len(parts) > 2:
+            # "lay <page> <blocks>": a page as the deck has it now (after a save, or asked for with layget)
+            self.deck_layout[parts[1]] = parts[2]
+            self.layout_answer[parts[1]] = True
+            return
+        if parts and parts[0] == "layerr" and len(parts) > 1:
+            self.layout_answer[parts[1]] = False
+            return
         if parts and parts[0] == "load":
             # "load ifree= itotal= ... up= | <page>": the deck's memory and load, for the window
             head, _, pg = body.partition("|")
@@ -408,6 +419,9 @@ class Companion:
                 self.link.send("skget")      # the deck's scheduled keys, for the window
                 self.deck_icons = {}
                 self.link.send("iconsget")   # and the icons uploaded to it
+                self.deck_layout = {}
+                self.layout_asked = time.monotonic()
+                self.link.send("layget")     # and what's where on its pages
             if not self.deck_keys:     # once per connection; "hi" repeats every 10 s
                 self.link.send("keysget")   # the saved keys, for the key editor
             return
@@ -560,6 +574,7 @@ class Companion:
                     self._mopt_sent = False
                     self._nopt_sent = False
                     self._sk_asked = False
+                    self.deck_layout = {}
                     self.deck_keys = []
             except Exception:
                 log.exception("stats failed")

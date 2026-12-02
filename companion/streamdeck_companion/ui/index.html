@@ -82,6 +82,30 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 .iconGrid button img{width:22px;height:22px}
 .iconGrid .up{border:2px dashed var(--line);background:transparent;color:var(--soft)}
 .iconGrid .del{position:absolute;top:1px;right:3px;font-size:11px;color:var(--muted)}
+/* Deck layout: a preview of the deck's screen (always dark), 480 x 320 like the real one */
+#layDeck{position:relative;width:480px;height:320px;flex:none;margin:10px;background:#07090C;border-radius:6px;outline:10px solid #1B2028;color:#E8EAEE;user-select:none}
+#layDeck .bar0{position:absolute;left:0;top:0;width:480px;height:32px;display:flex;align-items:center;padding:0 12px;font-size:13px}
+#layDeck .cell{position:absolute;border:1px dashed #262D37;border-radius:8px}
+.layB{position:absolute;border-radius:10px;background:#1A1F27;color:#E8EAEE;border:2px solid transparent;overflow:hidden;cursor:grab;touch-action:none;transition:left .12s,top .12s,width .12s,height .12s;padding:0;font:inherit;text-align:left}
+.layB.sel{outline:2px solid #2E9BE8;outline-offset:0;overflow:visible}
+.layB .in{position:absolute;inset:-2px;overflow:hidden;border-radius:10px;pointer-events:none}
+.layB .in span{position:absolute;white-space:nowrap;line-height:1.2;overflow:hidden;text-overflow:ellipsis}
+.layB .in i{position:absolute;display:block}
+.layB .grip{position:absolute;right:-8px;bottom:-8px;width:20px;height:20px;border-radius:10px;background:#2E9BE8;border:3px solid #07090C;cursor:nwse-resize;touch-action:none}
+.layB.drag{z-index:5;transition:none;cursor:grabbing;border-color:#2E9BE8;box-shadow:0 12px 30px rgba(0,0,0,.6);transform:rotate(2deg)}
+.layB.out{opacity:.45}
+#layDrop{position:absolute;border:2px dashed #2E9BE8;background:rgba(46,155,232,.12);border-radius:10px;pointer-events:none;z-index:1}
+#layShelf{flex:1;min-width:160px;display:flex;flex-direction:column;gap:6px;max-height:340px;overflow:auto;padding:3px}
+#layShelf button,.layRow{display:flex;align-items:center;gap:10px;border-radius:8px;border:0;background:var(--surface);color:var(--ink);font:inherit;font-size:13px;text-align:left;cursor:grab;touch-action:none}
+#layShelf button{min-height:36px;padding:0 10px}
+#layShelf small{margin-left:auto;color:var(--muted);font-size:11px}
+.gripDots{width:8px;height:14px;flex:none;background:radial-gradient(circle at 2px 2px,var(--muted) 1.4px,transparent 1.6px) 0 0/6px 5px}
+.layRow{height:38px;padding:0 6px 0 12px;user-select:none}.layRow.drag{outline:2px solid var(--accent);cursor:grabbing}
+.layRow button{width:30px;height:28px;border:0;border-radius:6px;background:var(--line);color:var(--ink);font:inherit;cursor:pointer}
+.layRow button:disabled{opacity:.35;cursor:default}
+#layTabs{display:flex;gap:4px;background:var(--side);border-radius:8px;padding:3px}
+#layTabs button{height:30px;border:0;border-radius:6px;padding:0 14px;font:inherit;font-size:13px;background:transparent;color:var(--muted);cursor:pointer}
+#layTabs button[aria-selected=true]{background:var(--line);color:var(--ink)}
 [hidden]{display:none!important}
 /* Scrollbars in the window's own colours (the Windows default is a light grey bar) */
 *{scrollbar-width:thin;scrollbar-color:var(--line) transparent}
@@ -98,6 +122,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
   <button data-page="deck" aria-current="page">Deck</button>
   <button data-page="stats">Stats</button>
   <button data-page="deckkeys">Deck keys</button>
+  <button data-page="layout">Deck layout</button>
   <button data-page="knobs">Knobs</button>
   <button data-page="keys">Keys per app</button>
   <button data-page="sounds">Sounds</button>
@@ -269,6 +294,24 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
       <span class="small muted">Asks first; key sets for apps stay as they are</span></div>
   </section>
 
+  <section id="page-layout" hidden>
+    <div class="row"><h1 class="grow">Deck layout</h1><div id="layTabs" role="tablist" aria-label="The deck's pages"></div></div>
+    <p class="small muted" id="layHelp"></p>
+    <div class="card" id="layNone"><p id="layNoneMsg"></p></div>
+    <div id="layEdit" style="display:flex;flex-direction:column;gap:14px" hidden>
+      <div id="layBoard" style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap">
+        <div id="layDeck"></div>
+        <aside id="layShelf"></aside>
+      </div>
+      <div id="layRows" style="display:flex;flex-direction:column;gap:5px"></div>
+      <div class="card" id="layInsp" style="padding:10px 14px"></div>
+      <div class="row"><span class="msg grow" id="layMsg" role="status"></span>
+        <button class="btn" id="layReset" style="background:transparent;color:var(--muted)">Reset this page</button>
+        <button class="btn" id="layUndo">Undo</button>
+        <button class="btn primary" id="laySave">Save to the deck</button></div>
+    </div>
+  </section>
+
   <section id="page-keys" hidden>
     <div style="display:flex;gap:16px;min-height:0">
       <div style="width:220px;flex:none;display:flex;flex-direction:column;gap:6px">
@@ -430,7 +473,7 @@ function show(p) {
   page = p;
   document.querySelectorAll("nav button[data-page]").forEach(b => b.dataset.page === p ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   document.querySelectorAll("main > section").forEach(s => s.hidden = s.id !== "page-" + p);
-  ({stats: loadStats, sounds: loadSounds, music: loadMusic, deckkeys: () => { dkWait = 0; loadIcons(true); fillSoundPicks().then(() => loadDeckKeys()).then(dkEditShow); }, keys: () => { loadIcons(true); fillSoundPicks().then(loadKeys); }, knobs: loadKnobs, sched: () => loadSched(), notify: loadNotify, options: loadOptions, about: loadAbout})[p]?.();
+  ({stats: loadStats, sounds: loadSounds, music: loadMusic, deckkeys: () => { dkWait = 0; loadIcons(true); fillSoundPicks().then(() => loadDeckKeys()).then(dkEditShow); }, keys: () => { loadIcons(true); fillSoundPicks().then(loadKeys); }, layout: loadLayout, knobs: loadKnobs, sched: () => loadSched(), notify: loadNotify, options: loadOptions, about: loadAbout})[p]?.();
 }
 
 // ---- Deck, refreshed every second ----
@@ -462,6 +505,7 @@ async function tick() {
   }
   if (page === "deck" && s.connected) loadInside();
   if (page === "options") loadRemote();
+  if (page === "layout") loadLayout();
   const t = s.track;
   $("mPos").textContent = t ? mmss(t.pos) : ""; $("mDur").textContent = t && t.dur ? mmss(t.dur) : "";
   $("mBar").style.width = t && t.dur ? (100 * t.pos / t.dur) + "%" : "0";
@@ -1291,6 +1335,340 @@ $("rNewKey").addEventListener("click", async () => {
   const t = await api.remote_new_key(); $("rSendMsg").textContent = t.msg; $("rSendMsg").className = "msg " + (t.ok ? "ok" : "bad"); loadRemote();
 });
 $("rOff").addEventListener("click", () => api.remote_off().then(loadRemote));
+
+// ---- Deck layout: the blocks on the deck's pages (the deck draws them from what's saved here) ----
+const LAY_NAMES = {home: "Home", monitor: "Monitor", sounds: "Sounds", timer: "Timer", settings: "Settings"};
+let layInfo = null, layPage = "home", laySel = null, layDraft = {}, layUndoStack = {}, layDrag = null, laySaving = false;
+const layCopy = v => JSON.parse(JSON.stringify(v));
+const layKey = v => JSON.stringify(v.map(b => b.k ? [b.k, b.c, b.r, b.w, b.h] : b).sort());
+const laySaved = p => p === "settings" ? layInfo.settings : layInfo.pages[p];
+const layDirty = p => p in layDraft && (p === "settings" ? layDraft[p].join() !== laySaved(p).join() : layKey(layDraft[p]) !== layKey(laySaved(p)));
+const layNow = () => layDraft[layPage] || laySaved(layPage);
+const laySize = b => `${b.w}×${b.h}`;
+const layMsg = (t, cls = "muted") => { $("layMsg").textContent = t; $("layMsg").className = "msg grow " + cls; };
+const layPx = b => { const x = 8 + Math.floor((b.c * 472 + 3) / 6); return {x, y: 36 + b.r * 71, w: 8 + Math.floor(((b.c + b.w) * 472 + 3) / 6) - 8 - x, h: b.h * 71 - 8}; };
+const layHit = (a, b) => a.c < b.c + b.w && b.c < a.c + a.w && a.r < b.r + b.h && b.r < a.r + a.h;
+const layPut = (e, b) => { const p = layPx(b); Object.assign(e.style, {left: p.x + "px", top: p.y + "px", width: p.w + "px", height: p.h + "px"}); };
+
+async function loadLayout() {      // on opening the page, then every second until the deck has told us
+  if (layDrag || laySaving) return;
+  const i = await api.layout_info();
+  if (layDrag || laySaving) return;
+  const was = layInfo;
+  if (i.read) layInfo = i;
+  const ready = !!layInfo;
+  $("layNone").hidden = ready; $("layEdit").hidden = !ready;
+  if (!ready) {
+    $("layNoneMsg").textContent = !i.connected ? "Connect the deck to change what's on its pages." : i.old ? "The deck didn't answer. Its firmware is older than this page: flash the new one, then open this again." : "Reading the deck's pages...";
+    layTabs();
+    return;
+  }
+  if (!was || JSON.stringify([was.pages, was.settings]) !== JSON.stringify([layInfo.pages, layInfo.settings])) layDraw();
+}
+
+function layTabs() {
+  $("layTabs").replaceChildren(...Object.entries(LAY_NAMES).map(([p, n]) => el("button", {role: "tab", "aria-selected": String(p === layPage), onclick: () => { layPage = p; laySel = null; layMsg(""); layInfo ? layDraw() : layTabs(); $("layTabs").querySelector("[aria-selected=true]").focus(); }},
+    n + (layInfo && layDirty(p) ? " •" : ""))));
+}
+
+// Change the page's draft (the old one can be undone)
+function laySet(v) {
+  (layUndoStack[layPage] = layUndoStack[layPage] || []).push(layCopy(layNow()));
+  layDraft[layPage] = v;
+}
+
+// Where everything goes when block m sits at its place: the others stay if they can, else the
+// cheapest moves, at a smaller size if there's no other way. Null when nothing fits.
+function layArrange(list, m) {
+  const others = list.filter(b => b.k !== m.k).sort((a, b) => b.w * b.h - a.w * a.h);
+  const cands = others.map(b => {
+    const out = [];
+    for (const [w, h] of layInfo.blocks[b.k].sizes) {
+      if (w * h > b.w * b.h) continue;
+      const shrink = (w === b.w && h === b.h) ? 0 : 12 + b.w * b.h - w * h;
+      for (let r = 0; r + h <= 4; r++) for (let c = 0; c + w <= 6; c++) {
+        const n = {k: b.k, c, r, w, h};
+        if (!layHit(n, m)) out.push([shrink + (c === b.c && r === b.r ? 0 : 3) + Math.abs(c - b.c) + Math.abs(r - b.r), n]);
+      }
+    }
+    return out.sort((a, z) => a[0] - z[0]);
+  });
+  let best = null, bestCost = Infinity, left = 60000;
+  const placed = [m];
+  (function go(i, cost) {
+    if (cost >= bestCost || left-- < 0) return;
+    if (i === others.length) { best = placed.slice(); bestCost = cost; return; }
+    for (const [c, n] of cands[i]) {
+      if (cost + c >= bestCost) break;
+      if (placed.some(p => layHit(p, n))) continue;
+      placed.push(n); go(i + 1, cost + c); placed.pop();
+    }
+  })(0, 0);
+  return best;
+}
+const layClamp = b => ({...b, c: Math.max(0, Math.min(6 - b.w, b.c)), r: Math.max(0, Math.min(4 - b.h, b.r))});
+
+// "Calendar went to 3×1", for the hint line
+function layChanges(before, after, k) {
+  const out = [];
+  for (const b of after) {
+    const o = before.find(x => x.k === b.k);
+    if (!o || b.k === k) continue;
+    if (laySize(o) !== laySize(b)) out.push(`${layInfo.blocks[b.k].name} went to ${laySize(b)} to make room`);
+    else if (o.c !== b.c || o.r !== b.r) out.push(`${layInfo.blocks[b.k].name} moved to make room`);
+  }
+  return out.join(". ");
+}
+
+// Put block m (moved, resized or new) on the page; false when there's no room
+function layPlace(m) {
+  const before = layNow(), after = layArrange(before, layClamp(m));
+  if (!after) { layMsg(`No room for ${layInfo.blocks[m.k].name} at ${laySize(m)} there. Take a block off or make one smaller first.`, "bad"); return false; }
+  laySel = m.k;
+  if (layKey(after) !== layKey(before)) { laySet(after); layMsg(layChanges(before, after, m.k)); }
+  return true;
+}
+function layAdd(k) {     // without dragging: the first place it fits, best without touching the others
+  const now = layNow();
+  for (const push of [false, true]) for (const [w, h] of layInfo.blocks[k].sizes) for (let r = 0; r + h <= 4; r++) for (let c = 0; c + w <= 6; c++) {
+    const m = {k, c, r, w, h};
+    if (push ? layArrange(now, m) : !now.some(b => layHit(b, m))) { layPlace(m); layDraw(k); return; }
+  }
+  layMsg(`No room for ${layInfo.blocks[k].name}. Take a block off first.`, "bad");
+}
+function layRemove(k) {
+  laySet(layNow().filter(b => b.k !== k));
+  if (laySel === k) laySel = null;
+  layMsg(`${layInfo.blocks[k].name} is off the page`);
+  layDraw();
+}
+
+// ---- What a block looks like on the deck, with made-up values ----
+function layLook(b) {
+  const p = layPx(b), w = p.w, h = p.h, low = h < 100, M = "#8B95A3", box = el("div", {class: "in"});
+  const t = (x, y, size, txt, o = {}) => { const e = el("span", {}, txt); Object.assign(e.style, {top: y + "px", fontSize: size + "px", color: o.c || "#E8EAEE", fontWeight: o.b ? 600 : 400}, o.r ? {right: x + "px"} : o.m ? {left: 0, width: "100%", textAlign: "center"} : {left: x + "px", maxWidth: w - x - 8 + "px"}); box.append(e); };
+  const f = (x, y, fw, fh, c, rad = 6) => { const e = el("i"); Object.assign(e.style, {left: x + "px", top: y + "px", width: fw + "px", height: fh + "px", background: c, borderRadius: rad + "px"}); box.append(e); return e; };
+  if (b.k === "clock") {
+    const big = w > 290; t(10, big ? 2 : 8, big ? 80 : 56, w > 400 ? "21:47:08" : "21:47", {b: 1}); t(12, 103, 17, "Wednesday, 2 December", {c: M});
+  } else if (b.k === "weather") {
+    f(12, 14, 34, 34, "#F2B544", 17); t(10, 6, 36, "6°", {r: 1}); t(10, 62, 14, "Cloudy"); t(10, 83, 14, "H 9°  L 2°", {c: M}); t(10, 104, 14, "Your city", {c: M});
+  } else if (b.k === "notes") {
+    if (!low) t(10, 8, 13, "Notifications", {c: M});
+    for (let i = 0; i < (low ? 1 : 2); i++) { const y = low ? 11 : 34 + i * 48; f(8, y + 4, 30, 30, i ? "#3A3550" : "#2E5A8E", 8); t(46, y, 13, i ? "Mail" : "Discord", {c: M}); t(46, y + 19, 13, i ? "Invoice" : "Sam"); t(8, y, 13, i ? "8 min" : "now", {c: M, r: 1}); }
+  } else if (b.k === "cal") {
+    t(10, 8, 13, low ? "Calendar" : "Next event", {c: M}); t(10, 8, 13, "in 13 min", {c: "#2E9BE8", r: 1});
+    t(10, 34, low ? 13 : 19, "Team call"); if (!low) { t(10, 62, 13, "22:00 to 22:30", {c: M}); t(10, 104, 13, "Then: 23:00 Stream", {c: M}); }
+  } else if (b.k === "song") {
+    f(8, 8, 47, 47, "#6B5AC0"); t(64, w > 300 ? 5 : 8, w > 300 ? 18 : 13, "Midnight City"); t(64, 32, 13, "M83", {c: M});
+    f(64, h - 8, w > 300 ? 388 : w - 124, 3, "#2A313B", 2); for (let i = 0; i < (w > 300 ? 3 : 1); i++) f(w > 300 ? 304 + i * 52 : w - 54, w > 300 ? 8 : 11, 46, 40, w > 300 && i !== 1 ? "#0E1116" : "#2E9BE8", 20);
+  } else if (b.k === "cpu" || b.k === "gpu" || b.k === "ram") {
+    const tall = h > 180, g = tall ? 96 : 80, d = {cpu: [42, "61°", "Ryzen 7", [["", ""], ["Clock", "4.6 GHz"], ["Power", "88 W"]]], gpu: [77, "68°", "RTX 3060", [["Clock", "1.9 GHz"], ["Power", "168 W"], ["VRAM", "6.1 GB"]]], ram: [58, "", "DDR5", [["Speed", "4800"], ["In use", "18.4 GB"], ["Free", "13.6 GB"]]]}[b.k];
+    t(10, 6, 13, layInfo.blocks[b.k].name, {c: M}); t(10, 6, 13, d[1], {c: M, r: 1});
+    const a = f((w - g) / 2, 24, g, g, `conic-gradient(from 225deg,#3CCB7F 0 ${d[0] * 2.7}deg,#2A313B 0 270deg,transparent 0)`, g); a.style.mask = a.style.webkitMask = `radial-gradient(circle,transparent ${g / 2 - 8}px,#000 ${g / 2 - 7}px)`;
+    t(0, 24 + g / 2 - (tall ? 17 : 12), tall ? 27 : 19, d[0] + "%", {m: 1}); t(0, tall ? 113 : 109, 13, d[2], {m: 1});
+    if (tall) d[3].forEach(([n, v], i) => { t(10, 141 + i * 20, 13, n, {c: M}); t(10, 141 + i * 20, 13, v, {r: 1}); });
+  } else if (b.k === "net") {
+    t(12, low ? 5 : 8, 13, "Network", {c: M});
+    if (low) { t(12, 29, 17, "↓ 12 MB/s", {c: "#2E9BE8"}); t(w / 2 + 4, 29, 17, "↑ 0.6 MB/s"); }
+    else { t(12, 48, 13, "Down", {c: M}); t(12, 44, 19, "12 MB/s", {c: "#2E9BE8", r: 1}); t(12, 88, 13, "Up", {c: M}); t(12, 84, 19, "0.6 MB/s", {r: 1}); }
+  } else if (b.k === "fps") {
+    t(12, low ? 5 : 8, 13, "Game", {c: M}); t(12, low ? 25 : 40, 26, "144 fps", {c: "#3CCB7F"}); t(12, low ? 38 : 106, 13, "1% low 118", {c: "#F2B544", r: low}); if (!low) t(12, 106, 13, "6.9 ms", {c: M, r: 1});
+  } else if (b.k === "sounds") {
+    const cols = h > 180 ? 4 : 6, rows = 12 / cols, cs = ["#5A4520", "#453670", "#3A3550", "#2A3B4D", "#1E4A35", "#3B4150"];
+    for (let i = 0; i < 12; i++) { const x = i % cols * (w + 8) / cols, y = Math.floor(i / cols) * (h + 8) / rows, tw = (w + 8) / cols - 8, th = (h + 8) / rows - 8; f(x, y, tw, th, cs[i % 6], 10); t(x + 8, y + th / 2 - 8, 13, "Sound " + (i + 1)); }
+  } else if (b.k === "timer") {
+    if (h > 180) { t(16, 14, 15, "Pomodoro", {c: "#2E9BE8"}); t(16, 48, 76, "24:12", {b: 1}); f(16, h - 30, w - 32, 10, "#2A313B", 5); f(16, h - 30, (w - 32) * .4, 10, "#2E9BE8", 5); }
+    else { t(12, 6, 13, "Focus", {c: M}); t(12, 6, 13, "Running", {c: "#2E9BE8", r: 1}); t(12, low ? 25 : 42, low ? 26 : 37, "24:12"); if (!low) f(12, h - 22, w - 24, 8, "#2A313B", 4); }
+  } else if (b.k === "tbtns") {
+    ["Pause", "Reset", "Focus", "Break"].forEach((n, i) => { const bw = (w - 24) / 4; f(i * (bw + 8), 0, bw, h, "#232A34", 10); t(i * (bw + 8) + bw / 2 - 18, h / 2 - 9, 13, n); });
+  }
+  return box;
+}
+
+function layBlock(b) {
+  const n = layInfo.blocks[b.k].name, sel = laySel === b.k;
+  const e = el("div", {class: "layB" + (sel ? " sel" : ""), tabindex: "0", role: "button", "aria-pressed": String(sel), "aria-label": `${n}, ${laySize(b)}, column ${b.c + 1}, row ${b.r + 1}`, "data-k": b.k});
+  layPut(e, b);
+  if (b.k === "sounds" || b.k === "tbtns") e.style.background = "transparent";
+  e.append(layLook(b));
+  if (sel) e.append(el("div", {class: "grip", title: "Drag to resize", onpointerdown: ev => layResize(ev, b)}));
+  e.addEventListener("pointerdown", ev => { if (ev.button === 0 && !ev.target.classList.contains("grip")) layGrab(ev, b, e); });
+  e.addEventListener("focus", () => { if (!layDrag && laySel !== b.k && e.matches(":focus-visible")) { laySel = b.k; layDraw(b.k); } });
+  e.addEventListener("keydown", ev => {
+    const d = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[ev.key];
+    if (d) { ev.preventDefault(); layPlace({...b, c: b.c + d[0], r: b.r + d[1]}); layDraw(b.k); }
+    else if (ev.key === "Delete") layRemove(b.k);
+    else if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); laySel = b.k; layDraw(b.k); }
+  });
+  return e;
+}
+
+function layDraw(focus) {
+  layTabs();
+  const rows = layPage === "settings";
+  $("layHelp").textContent = rows ? "Settings stays a list. Drag its rows into the order you want, or use the arrows. Changes reach the deck when you save."
+    : "Drag blocks to move them, drag a corner to resize. Blocks snap to the grid and push others aside. Changes reach the deck when you save.";
+  $("layBoard").hidden = $("layInsp").hidden = rows; $("layRows").hidden = !rows;
+  $("layUndo").disabled = !(layUndoStack[layPage] || []).length;
+  const dirty = Object.keys(LAY_NAMES).some(layDirty);
+  $("laySave").disabled = !dirty || laySaving;
+  $("laySave").textContent = laySaving ? "Saving..." : dirty ? "Save to the deck" : "Saved";
+  if (rows) { layDrawRows(focus); return; }
+  const now = layNow(), deck = $("layDeck"), kids = [];
+  kids.push(el("div", {class: "bar0"}, el("span", {class: "grow"}, LAY_NAMES[layPage]), now.some(b => b.k === "clock") ? "" : "21:47"));
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 6; c++) { const e = el("div", {class: "cell"}); layPut(e, {c, r, w: 1, h: 1}); kids.push(e); }
+  deck.replaceChildren(...kids, ...now.slice().sort((a, b) => a.r - b.r || a.c - b.c).map(layBlock));
+  if (focus) deck.querySelector(`[data-k=${focus}]`)?.focus();
+  // the shelf: the blocks not on this page
+  const free = Object.entries(layInfo.blocks).filter(([k]) => !now.some(b => b.k === k));
+  $("layShelf").replaceChildren(el("h2", {style: "font-size:13px"}, "Add a block"), el("span", {class: "small muted"}, "Drag one onto the deck, or click it. Any block can go on any page."),
+    ...free.map(([k, d]) => { const e = el("button", {onkeydown: ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); layAdd(k); } }}, el("span", {class: "gripDots"}), d.name, el("small", {}, d.sizes[0].join("×")));
+      e.addEventListener("pointerdown", ev => { if (ev.button === 0) layGrab(ev, {k, c: 0, r: 0, w: d.sizes[0][0], h: d.sizes[0][1]}, null); });
+      return e; }));
+  layInspect();
+}
+
+function layInspect() {
+  const b = layNow().find(x => x.k === laySel), box = el("div", {class: "row", style: "min-height:30px"});
+  if (!b) box.append(el("span", {class: "small muted"}, "Click a block to change its size or take it off. Arrow keys move it, Delete removes it."));
+  else {
+    const d = layInfo.blocks[b.k];
+    box.append(el("strong", {}, d.name), el("span", {class: "small muted"}, "Size"),
+      ...d.sizes.slice().sort((x, y) => x[0] * x[1] - y[0] * y[1]).map(([w, h]) => el("button", {class: "chip", "aria-pressed": String(w === b.w && h === b.h), onclick: () => { layPlace({...b, w, h}); layDraw(); }}, `${w}×${h}`)),
+      el("span", {class: "small muted grow"}, d.note), el("button", {class: "btn small", onclick: () => layRemove(b.k)}, "Remove"));
+  }
+  $("layInsp").replaceChildren(box);
+}
+
+// ---- Dragging ----
+// Follows the pointer until it's let go; Escape or a lost pointer cancels (done(false)).
+function layFollow(ev, move, done) {
+  ev.preventDefault();
+  const id = ev.pointerId, on = e => { if (e.pointerId === id) move(e); };
+  const end = ok => e => { if (e.pointerId !== undefined && e.pointerId !== id) return; off(); layDrag = null; done(ok); };
+  const up = end(true), cancel = end(false), key = e => { if (e.key === "Escape") cancel(e); };
+  const off = () => { removeEventListener("pointermove", on); removeEventListener("pointerup", up); removeEventListener("pointercancel", cancel); removeEventListener("blur", cancel); removeEventListener("keydown", key, true); };
+  addEventListener("pointermove", on); addEventListener("pointerup", up); addEventListener("pointercancel", cancel); addEventListener("blur", cancel); addEventListener("keydown", key, true);
+  layDrag = true;
+}
+
+// Show where the others would go, without changing the draft
+function layPreview(after, m) {
+  const deck = $("layDeck");
+  let drop = $("layDrop");
+  if (!drop) { drop = el("div", {id: "layDrop"}); deck.append(drop); }
+  drop.hidden = !after;
+  if (after) layPut(drop, after.find(b => b.k === m.k));
+  for (const b of after || layNow()) {
+    const e = deck.querySelector(`.layB[data-k=${b.k}]`);
+    if (!e || b.k === m.k) continue;
+    layPut(e, b);
+    const sz = laySize(b);
+    if ((e.dataset.sz || "") !== sz) { e.dataset.sz = sz; e.querySelector(".in").replaceWith(layLook(b)); }
+  }
+}
+
+function layGrab(ev, b, e) {
+  const deck = $("layDeck"), fresh = !e, x0 = ev.clientX, y0 = ev.clientY, p = layPx(b);
+  const r0 = deck.getBoundingClientRect();
+  const gx = fresh ? p.w / 2 : x0 - r0.left - p.x, gy = fresh ? Math.min(40, p.h / 2) : y0 - r0.top - p.y;   // where on the block it's held
+  let moved = false, spot = "", after = null, out = false;
+  layFollow(ev, e2 => {
+    if (!moved && Math.hypot(e2.clientX - x0, e2.clientY - y0) < 5) return;
+    if (!moved) {
+      moved = true;
+      if (fresh) { e = el("div", {class: "layB", "data-k": b.k}, layLook(b)); layPut(e, b); deck.append(e); }
+      e.classList.add("drag"); e.querySelector(".grip")?.remove();
+    }
+    const r = deck.getBoundingClientRect(), x = e2.clientX - r.left - gx, y = e2.clientY - r.top - gy;
+    e.style.left = x + "px"; e.style.top = y + "px";
+    const px = e2.clientX - r.left, py = e2.clientY - r.top;
+    out = px < -10 || py < -10 || px > 490 || py > 330;
+    e.classList.toggle("out", out);
+    const m = layClamp({...b, c: Math.round((x - 8) / 78.67), r: Math.round((y - 36) / 71)}), key = out ? "out" : `${m.c},${m.r}`;
+    if (key === spot) return;
+    spot = key; after = null;
+    const name = layInfo.blocks[b.k].name;
+    if (out) { layPreview(null, b); layMsg(fresh ? `Drop ${name} on the deck to add it` : `Let go here to take ${name} off the page`); return; }
+    // a new block may come in at a smaller size when its usual one doesn't fit
+    for (const [w, h] of fresh ? layInfo.blocks[b.k].sizes.filter(z => z[0] * z[1] <= b.w * b.h) : [[b.w, b.h]]) if ((after = layArrange(layNow(), layClamp({...m, w, h})))) break;
+    layPreview(after, b);
+    layMsg(after ? layChanges(layNow(), after, b.k) || `Drop ${name} on the blue spot` : `No room for ${name} there`, after ? "muted" : "bad");
+  }, ok => {
+    if (!moved) { if (ok) { if (fresh) { layAdd(b.k); return; } laySel = b.k; layMsg(""); } layDraw(ok ? b.k : null); return; }
+    if (ok && out && !fresh) { layRemove(b.k); return; }
+    if (ok && after) { if (layKey(after) !== layKey(layNow())) { layMsg(layChanges(layNow(), after, b.k)); laySet(after); } else layMsg(""); laySel = b.k; }
+    else if (!ok || out) layMsg("");
+    layDraw();
+  });
+}
+
+function layResize(ev, b) {
+  ev.stopPropagation();
+  const deck = $("layDeck");
+  let spot = "", after = null;
+  layFollow(ev, e2 => {
+    const r = deck.getBoundingClientRect(), p = layPx(b), w = e2.clientX - r.left - p.x, h = e2.clientY - r.top - p.y;
+    const d = ([cw, ch]) => Math.hypot(cw * 78.67 - 8 - w, ch * 71 - 8 - h);
+    const [cw, ch] = layInfo.blocks[b.k].sizes.slice().sort((x, y) => d(x) - d(y))[0];
+    if (spot === cw + "," + ch) return;
+    spot = cw + "," + ch;
+    const m = layClamp({...b, w: cw, h: ch});
+    after = layArrange(layNow(), m);
+    layPreview(after, b);
+    if (after) { const e = deck.querySelector(`.layB[data-k=${b.k}]`); layPut(e, m); e.querySelector(".in").replaceWith(layLook(m)); }
+    layMsg(after ? layChanges(layNow(), after, b.k) || `${layInfo.blocks[b.k].name} ${laySize(m)}` : `No room for ${laySize(m)}`, after ? "muted" : "bad");
+  }, ok => {
+    if (ok && after && layKey(after) !== layKey(layNow())) laySet(after);
+    else if (after || !ok) layMsg("");
+    layDraw(b.k);
+  });
+}
+
+// ---- Settings: its rows' order ----
+function layDrawRows(focus) {
+  const names = Object.fromEntries(layInfo.rows), now = layNow();
+  const go = (i, j, f) => { const v = now.slice(); v.splice(j, 0, v.splice(i, 1)[0]); laySet(v); layDraw(f); };
+  $("layRows").replaceChildren(...now.map((id, i) => {
+    const row = el("div", {class: "layRow", "data-id": id}, el("span", {class: "gripDots"}), el("span", {class: "grow"}, names[id]),
+      el("button", {"data-f": id + "up", "aria-label": `Move ${names[id]} up`, disabled: i === 0, onclick: () => go(i, i - 1, id + "up")}, "↑"),
+      el("button", {"data-f": id + "dn", "aria-label": `Move ${names[id]} down`, disabled: i === now.length - 1, onclick: () => go(i, i + 1, id + "dn")}, "↓"));
+    row.addEventListener("pointerdown", ev => {
+      if (ev.button !== 0 || ev.target.closest("button")) return;
+      row.classList.add("drag");
+      layFollow(ev, e2 => {
+        const main = document.querySelector("main"), mr = main.getBoundingClientRect();
+        if (e2.clientY < mr.top + 40) main.scrollTop -= 14; else if (e2.clientY > mr.bottom - 40) main.scrollTop += 14;
+        const others = [...$("layRows").children].filter(x => x !== row);
+        const next = others.find(x => { const r = x.getBoundingClientRect(); return e2.clientY < r.top + r.height / 2; }) || null;
+        if (row.nextElementSibling !== next) $("layRows").insertBefore(row, next);
+      }, ok => {
+        const v = [...$("layRows").children].map(x => x.dataset.id);
+        if (ok && v.join() !== now.join()) laySet(v);
+        layDraw();
+      });
+    });
+    return row;
+  }));
+  if (focus) { const f = $("layRows").querySelector(`[data-f=${focus}]`); (f && !f.disabled ? f : f?.parentElement.querySelector("button:not(:disabled)"))?.focus(); }
+}
+
+$("layUndo").addEventListener("click", () => { const u = layUndoStack[layPage]; if (u && u.length) { layDraft[layPage] = u.pop(); layMsg(""); layDraw(); } });
+$("layReset").addEventListener("click", () => {
+  laySet(layPage === "settings" ? layInfo.rows.map(r => r[0]) : layCopy(layInfo.defaults[layPage]));
+  laySel = null; layMsg("The original layout. Undo brings yours back."); layDraw();
+});
+$("laySave").addEventListener("click", async () => {
+  const out = {};
+  for (const p of Object.keys(LAY_NAMES)) if (layDirty(p)) out[p] = layDraft[p];
+  laySaving = true; layMsg(""); layDraw();
+  let r;
+  try { r = await api.layout_save(out); } catch (e) { r = {ok: false, msg: "Saving didn't work. Try again.", saved: []}; }
+  laySaving = false;
+  for (const p of r.saved || []) if (p === "settings") layInfo.settings = layCopy(out[p]); else layInfo.pages[p] = layCopy(out[p]);
+  layMsg(r.msg, r.ok ? "ok" : "bad");
+  layDraw();
+});
 
 // ---- About ----
 async function loadAbout() {

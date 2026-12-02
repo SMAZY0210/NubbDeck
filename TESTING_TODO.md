@@ -3,6 +3,19 @@
 Things built but not yet checked on the real hardware, newest first. Tick them off as they pass;
 note anything odd next to the item.
 
+## Deck layout (drag and drop)
+
+- [ ] Home, Monitor, Sounds and Timer look right with the original layout (they're all drawn from blocks now)
+- [ ] PC app, Deck layout: move, resize, add and remove a block, Save to the deck: the deck changes at once
+- [ ] Restart the deck: the layout is still there
+- [ ] A tap on a block opens its details, also on another page (CPU on Home, Weather on Monitor)
+- [ ] Knob 4: the highlighter goes over the blocks in reading order; on Home it still locks
+- [ ] Every block at every size: nothing overlaps or is cut off; also in other themes
+- [ ] Sounds without music: the tiles take the song's room
+- [ ] Timer page: timer title, buttons and world clocks work; the small timer on Home opens the Timer page
+- [ ] Settings tab: drag a row; each row on the deck still opens its own setting
+- [ ] Reset this page, then Save: the original page comes back
+
 ## Sounds page and sound pictures
 
 - [ ] Sounds: 12 tiles; a tap plays, a tap on the playing one stops it

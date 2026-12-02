@@ -159,3 +159,18 @@ Key kind 4 (`KK_SOUND`) plays soundboard sound `code` (0-11): the deck sends `!s
 | `@pcinfo ver=<version>` | PC to deck | The PC app's version, once per connection, for the deck's About screen. |
 
 The deck keeps the latest 20 notification cards (PC notifications, downloads, calendar reminders, scheduled keys) in flash (`/notes.bin`) for its notification hub.
+
+## Deck layout
+
+What's where on the deck's pages. Home, Monitor, Sounds and Timer are a grid of 6 columns and 4
+rows; a block is `name:column,row,width,height`, blocks are separated by `;`, and `-` is an empty
+page. The block names and the sizes each one has are in `layout.py` and `src/ui/layout.cpp` (the
+two lists must match). Settings is a list of row names; rows left out follow in their usual order.
+
+| Line | Direction | Meaning |
+|---|---|---|
+| `@layget` | PC to deck | Send the layouts. Once per connection. |
+| `!lay <page> <blocks>` | deck to PC | A page as the deck has it: `home`, `monitor`, `sounds`, `timer`, `settings`. Five lines after `@layget`, one after a save. |
+| `@lay home clock:0,0,4,2;weather:4,0,2,2` | PC to deck | Keep this layout in flash and show it. |
+| `@lay settings theme,wifi,about` | PC to deck | The Settings rows' order. |
+| `!layerr <page>` | deck to PC | Not a layout the deck can show (unknown block, wrong size, overlap, a block twice), or it couldn't be saved; the old one stays. |

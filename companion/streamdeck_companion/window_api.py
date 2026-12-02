@@ -5,6 +5,7 @@ import platform
 import sys
 import time
 
+from . import layout
 from .audio import SKIP, friendly
 from .profiles import IGNORED
 from .sounds import DEFAULT_NAMES
@@ -344,6 +345,46 @@ class WindowApi:
         apps[name] = bool(on)
         self._app.settings.set("notify_apps", apps)
         return True
+
+    # ---- Deck layout: the blocks on the deck's pages ----
+    def layout_info(self):
+        a = self._app
+        pages = {p: layout.parse(a.deck_layout.get(p)) for p in layout.PAGES}
+        order = a.deck_layout.get("settings")
+        read = order is not None and all(b is not None for b in pages.values())
+        return {"connected": a.link.connected, "read": read,
+                # an older firmware doesn't know "layget" and never answers it
+                "old": a.link.connected and not read and a.layout_asked > 0 and time.monotonic() - a.layout_asked > 5,
+                "blocks": layout.BLOCKS, "defaults": {p: layout.parse(t) for p, t in layout.DEFAULTS.items()},
+                "rows": layout.SETTINGS, "pages": pages, "settings": layout.settings_order((order or "").split(","))}
+
+    def layout_save(self, pages):
+        """{page: [{k, c, r, w, h}], "settings": [row names]}: only the pages that changed."""
+        a = self._app
+        if not a.link.connected:
+            return {"ok": False, "msg": "The deck isn't connected.", "saved": []}
+        lines = {}
+        for p, v in (pages or {}).items():
+            if p == "settings":
+                lines[p] = ",".join(layout.settings_order(v))
+            elif p in layout.PAGES:
+                lines[p] = layout.text(v)
+                if layout.parse(lines[p]) is None:
+                    return {"ok": False, "msg": f"The {p.capitalize()} page has blocks that don't fit.", "saved": []}
+        saved = []
+        for p, t in lines.items():
+            a.layout_answer.pop(p, None)
+            a.link.send(f"lay {p} {t}")
+            for _ in range(30):            # it answers once the layout is in flash
+                if p in a.layout_answer:
+                    break
+                time.sleep(0.1)
+            got = a.layout_answer.get(p)
+            if not got:
+                return {"ok": False, "saved": saved,
+                        "msg": "The deck didn't answer. Try again." if got is None else f"The deck couldn't save the {p.capitalize()} page."}
+            saved.append(p)
+        return {"ok": True, "msg": "Saved on the deck", "saved": saved}
 
     # ---- Key icons uploaded from this app (kept on the deck; previews kept here) ----
     def icons_info(self):
