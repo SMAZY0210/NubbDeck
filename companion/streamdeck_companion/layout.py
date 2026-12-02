@@ -28,7 +28,7 @@ DEFAULTS = {
     "sounds": "song:0,0,6,1;sounds:0,1,6,3",
     "timer": "timer:0,0,6,3;tbtns:0,3,6,1",
 }
-SETTINGS = [("theme", "Theme"), ("clockafter", "Clock after"), ("robot", "Robot face"), ("sleep", "Night sleep"),
+SETTINGS = [("theme", "Theme"), ("font", "Font"), ("wallpaper", "Wallpaper"), ("clockafter", "Clock after"), ("robot", "Robot face"), ("sleep", "Night sleep"),
             ("lockclocks", "Lock screen clocks"), ("calendar", "Calendar"), ("notes", "Notifications"), ("world", "World clocks"),
             ("keys", "Keys"), ("sched", "Scheduled keys"), ("bluetooth", "Bluetooth"), ("pair", "Pair Bluetooth"), ("wifi", "Wi-Fi"),
             ("region", "Region"), ("unit", "Temperature"), ("remote", "From anywhere"), ("touch", "Touch"), ("about", "About")]
@@ -64,7 +64,10 @@ def text(blocks):
 
 
 def settings_order(names):
-    """Every row once: the ones named first, the others after them in their usual order (as the deck does)."""
+    """Every row once, in the order named; one not named goes after the row it normally follows (as the deck does)."""
     ids = [i for i, _ in SETTINGS]
-    first = [n for n in dict.fromkeys(names) if n in ids]
-    return first + [i for i in ids if i not in first]
+    out = [n for n in dict.fromkeys(names) if n in ids]
+    for k, i in enumerate(ids):
+        if i not in out:
+            out.insert(out.index(ids[k - 1]) + 1 if k else 0, i)
+    return out

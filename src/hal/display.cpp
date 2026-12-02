@@ -70,8 +70,11 @@ public:
 static LGFX lcd;
 static bool touchOk = false;
 
+static uint16_t *shot = nullptr;   // a copy of the screen, while displayShot() redraws it
+
 static void flushCb(lv_display_t *disp, const lv_area_t *area, uint8_t *px) {
     int32_t w = lv_area_get_width(area), h = lv_area_get_height(area);
+    if (shot) for (int32_t y = 0; y < h; y++) memcpy(shot + (area->y1 + y) * SCREEN_W + area->x1, px + y * w * 2, w * 2);
     {
         SpiBusGuard guard;
         lcd.startWrite();
@@ -82,6 +85,36 @@ static void flushCb(lv_display_t *disp, const lv_area_t *area, uint8_t *px) {
 }
 
 static uint32_t tickCb() { return millis(); }
+
+void displayShot() {
+    shot = (uint16_t *)heap_caps_calloc(SCREEN_W * SCREEN_H, 2, MALLOC_CAP_SPIRAM);
+    if (!shot) return;
+    uint32_t t0 = millis();
+    lv_obj_invalidate(lv_screen_active());
+    lv_refr_now(nullptr);
+    Serial.printf("\nshot %d %d %u\n", SCREEN_W, SCREEN_H, (unsigned)(millis() - t0));
+    static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const uint8_t *p = (const uint8_t *)shot;
+    char b[72];
+    uint32_t lastFeed = millis();
+    for (int i = 0; i < SCREEN_W * SCREEN_H * 2; i += 45) {   // 45 bytes: 60 characters
+        int n = min(45, SCREEN_W * SCREEN_H * 2 - i), o = sprintf(b, "~%d ", i / 45);
+        for (int k = 0; k < n; k += 3) {
+            uint32_t v = p[i + k] << 16 | (k + 1 < n ? p[i + k + 1] << 8 : 0) | (k + 2 < n ? p[i + k + 2] : 0);
+            for (int s = 18; s >= 0; s -= 6) b[o++] = B64[(v >> s) & 63];
+        }
+        b[o++] = 10;
+        Serial.write((const uint8_t *)b, o);   // a line may get lost: they're numbered, and the PC asks again
+        vTaskDelay(1);   // a steady stream at full speed can jam USB
+        if (millis() - lastFeed > 500) {
+            lastFeed = millis();
+            feedLoopWDT();
+        }
+    }
+    Serial.println("\nshotend");
+    heap_caps_free(shot);
+    shot = nullptr;
+}
 
 // Waits up to 10 s for a first touch so a dead panel never blocks start-up.
 static bool waitForFirstTouch() {

@@ -174,3 +174,23 @@ two lists must match). Settings is a list of row names; rows left out follow in 
 | `@lay home clock:0,0,4,2;weather:4,0,2,2` | PC to deck | Keep this layout in flash and show it. |
 | `@lay settings theme,wifi,about` | PC to deck | The Settings rows' order. |
 | `!layerr <page>` | deck to PC | Not a layout the deck can show (unknown block, wrong size, overlap, a block twice), or it couldn't be saved; the old one stays. |
+
+## Wallpapers (Frosted glass theme)
+
+The five built-in pictures are in the firmware (`soft`, `mountains`, `waves`, `lights`, `folds`); up to six of the
+user's own (`own0` to `own5`) are in the deck's flash storage. The PC keeps small copies of the ones it sent
+(`wallpapers/<picture id>.jpg` next to its settings).
+
+| Line | Direction | Meaning |
+|---|---|---|
+| `@wpget` | PC to deck | Send the wallpapers. Once per connection, and after a change. |
+| `!wpinfo glass=<0/1> cur=<id> \| <theme>` | deck to PC | The wallpaper in use, whether the theme is Frosted glass, and the theme's name. Also when either changes on the deck. |
+| `!wp <slot> <picture id> \| <name>` | deck to PC | One of the user's pictures. After them, `!wpend`. |
+| `@wpuse <id>` | PC to deck | Use this wallpaper. |
+| `@wpglass` | PC to deck | Switch to the Frosted glass theme. |
+| `@wpdel <slot>` | PC to deck | Remove the user's picture. The deck answers as for `@wpget`. |
+| `@wpv slot=<0-5> id=<picture id> n=456 \| <name>` | PC to deck | A picture follows: 480x320 RGB565, little-endian, USB only. |
+| `@wpd <i> <base64>` | PC to deck | Piece i: 675 bytes, one line every 15 ms. |
+| `@wpe id=<picture id>` | PC to deck | That was all of it. |
+| `!wpmiss <picture id> <i,i,...>` | deck to PC | Pieces that got lost (the first ones); send them and `@wpe` again. |
+| `!wpok <slot> <1/0>` | deck to PC | Saved in flash, or not. |

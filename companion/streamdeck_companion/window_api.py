@@ -386,6 +386,37 @@ class WindowApi:
             saved.append(p)
         return {"ok": True, "msg": "Saved on the deck", "saved": saved}
 
+    # ---- Wallpapers (the Frosted glass theme) ----
+    def wallpapers(self):
+        return self._app.walls.info()
+
+    def wallpaper_thumb(self, pic):
+        return self._app.walls.thumb(pic)
+
+    def wallpaper_use(self, wid):
+        a = self._app
+        if any(w["id"] == wid for w in a.walls.info()["builtin"] + a.walls.info()["own"]) and a.link.send(f"wpuse {wid}"):
+            a.walls.current = wid
+        return a.walls.info()
+
+    def wallpaper_glass(self):
+        self._app.link.send("wpglass")
+        time.sleep(0.4)      # the deck answers with its theme
+        return self._app.walls.info()
+
+    def wallpaper_remove(self, slot):
+        self._app.walls.remove(int(slot))
+        time.sleep(0.4)      # and with the one it fell back to, when it was in use
+        return self._app.walls.info()
+
+    def wallpaper_add(self, name, png_b64):
+        import base64
+        try:
+            data = base64.b64decode(png_b64)
+        except Exception:
+            data = b""
+        return {"error_now": self._app.walls.add(name, data), **self._app.walls.info()}
+
     # ---- Key icons uploaded from this app (kept on the deck; previews kept here) ----
     def icons_info(self):
         a = self._app

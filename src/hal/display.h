@@ -9,6 +9,7 @@ struct TouchRaw {
 };
 
 lv_display_t *displayBegin();   // panel + LVGL init (+ touch if TOUCH_ENABLED)
+void displayShot();              // sends what the screen shows over USB (test command 'S', see tools/screenshot.py)
 void displaySleep(bool sleep);  // panel sleep; the backlight is hard-wired on
 
 bool touchActive();             // touch enabled and calibrated

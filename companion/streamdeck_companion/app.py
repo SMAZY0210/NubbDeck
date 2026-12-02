@@ -24,6 +24,7 @@ from .cpu_temp import CpuTemp
 from .remote import LinkSwitch, RemoteLink, new_identity, protect
 from . import remote_input
 from .notify import NotificationCenter
+from .wallpapers import Wallpapers
 
 APP_NAME = "StreamdeckV2"     # the settings folder, startup entry and task names: kept, or settings would be lost
 DISPLAY_NAME = "Streamdeck"   # what people see: the window, the tray
@@ -130,6 +131,7 @@ class Companion:
         self._sounds_sent = None         # SoundBoard.version the deck has
         self._cover_sent = None          # id of the cover the deck has (reset on reconnect)
         self._cover_busy = threading.Lock()
+        self.walls = Wallpapers(self.link, os.path.join(data_dir(), "wallpapers"), self._cover_busy)
         self.stats = StatsReader()
         self.stats.choice = self.settings.get("gpu")
         self.paused = False
@@ -353,6 +355,9 @@ class Companion:
         if parts and parts[0] == "layerr" and len(parts) > 1:
             self.layout_answer[parts[1]] = False
             return
+        if parts and parts[0].startswith("wp"):
+            self.walls.on_line(parts, body)
+            return
         if parts and parts[0] == "load":
             # "load ifree= itotal= ... up= | <page>": the deck's memory and load, for the window
             head, _, pg = body.partition("|")
@@ -422,6 +427,8 @@ class Companion:
                 self.deck_layout = {}
                 self.layout_asked = time.monotonic()
                 self.link.send("layget")     # and what's where on its pages
+                self.walls.reset()
+                self.walls.ask()
             if not self.deck_keys:     # once per connection; "hi" repeats every 10 s
                 self.link.send("keysget")   # the saved keys, for the key editor
             return
@@ -574,6 +581,7 @@ class Companion:
                     self._mopt_sent = False
                     self._nopt_sent = False
                     self._sk_asked = False
+                    self.walls.reset()
                     self.deck_layout = {}
                     self.deck_keys = []
             except Exception:

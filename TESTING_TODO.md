@@ -3,6 +3,23 @@
 Things built but not yet checked on the real hardware, newest first. Tick them off as they pass;
 note anything odd next to the item.
 
+## Frosted glass, wallpapers and fonts
+
+Seen in screenshots from the deck (Dec 3): Home, Monitor, Settings, the Wallpaper list, the page switcher.
+A picture was sent to the deck, used and removed.
+
+- [ ] Lock screen in the daytime (not the robot): the wallpaper shows, the weather sits in a glass pill, the date is easy to read
+- [ ] Lock screen with music, with a timer running, and with two clocks
+- [ ] Swipe between pages: the old page slides off the new one without stutter
+- [ ] Timer, Sounds (music playing, sound pictures, a tile highlighted), notifications, weather forecast, detail views
+- [ ] Settings, Font: each font shows as Knob 4 turns; hold goes back to the old one; no long text badly cut off
+- [ ] Settings, Wallpaper: the picture changes as Knob 4 turns; hold goes back to the old one
+- [ ] PC app, Wallpapers: click a picture, the deck changes; change it on the deck, the page follows
+- [ ] PC app: Add a picture and drop a file on the page; framing, Zoom, Darken; about 10 s, then the deck shows it
+- [ ] Remove your picture while it's in use: the deck goes back to Soft glow
+- [ ] Restart the deck with the PC off: your picture is still there
+- [ ] Pop-ups (volume, toasts, alerts) are readable on every wallpaper
+
 ## Deck layout (drag and drop)
 
 - [ ] Home, Monitor, Sounds and Timer look right with the original layout (they're all drawn from blocks now)

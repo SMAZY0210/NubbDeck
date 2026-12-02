@@ -17,6 +17,11 @@ const ThemeFonts &themeFonts();
 int themeCount();
 int themeIndex();
 void themeSelect(int index);          // takes effect on the next screen rebuild
+bool themeIsGlass();                  // the last one: cards are frosted glass over a wallpaper (glass.h)
+void themeGlassAccent(uint32_t rgb);  // its accent goes with the wallpaper
+// The text and clock fonts of another theme (0 to themeFontCount() - 1), or -1: the theme's own
+int themeFontCount();
+void themeFontSelect(int index);
 const ThemeColors &theme();
 const ThemeColors &themeAt(int index);
 

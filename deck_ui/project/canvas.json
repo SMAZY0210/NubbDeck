@@ -1059,6 +1059,97 @@
    "w": 480,
    "h": 320,
    "title": "Sound pictures: with music (the same picture, cropped to the small tile)"
+  },
+  "GlassHome.dc.html": {
+   "x": 0,
+   "y": 18300,
+   "w": 480,
+   "h": 320,
+   "title": "Frosted glass: Home (Mountains)"
+  },
+  "GlassSounds.dc.html": {
+   "x": 560,
+   "y": 18300,
+   "w": 480,
+   "h": 320,
+   "title": "Frosted glass: Sounds, Win playing (Waves)"
+  },
+  "GlassWallSoftMonitor.dc.html": {
+   "x": 0,
+   "y": 19440,
+   "w": 480,
+   "h": 320,
+   "title": "Soft glow: no shapes, just colour (Monitor)"
+  },
+  "GlassWallSoftLock.dc.html": {
+   "x": 0,
+   "y": 19880,
+   "w": 480,
+   "h": 320,
+   "title": "Soft glow: no shapes, just colour (lock screen)"
+  },
+  "GlassWallMountainsMonitor.dc.html": {
+   "x": 560,
+   "y": 19440,
+   "w": 480,
+   "h": 320,
+   "title": "Mountains at dusk (Monitor)"
+  },
+  "GlassWallMountainsLock.dc.html": {
+   "x": 560,
+   "y": 19880,
+   "w": 480,
+   "h": 320,
+   "title": "Mountains at dusk (lock screen)"
+  },
+  "GlassWallWavesMonitor.dc.html": {
+   "x": 1120,
+   "y": 19440,
+   "w": 480,
+   "h": 320,
+   "title": "Deep sea waves (Monitor)"
+  },
+  "GlassWallWavesLock.dc.html": {
+   "x": 1120,
+   "y": 19880,
+   "w": 480,
+   "h": 320,
+   "title": "Deep sea waves (lock screen)"
+  },
+  "GlassWallBokehMonitor.dc.html": {
+   "x": 1680,
+   "y": 19440,
+   "w": 480,
+   "h": 320,
+   "title": "City lights, out of focus (Monitor)"
+  },
+  "GlassWallBokehLock.dc.html": {
+   "x": 1680,
+   "y": 19880,
+   "w": 480,
+   "h": 320,
+   "title": "City lights, out of focus (lock screen)"
+  },
+  "GlassWallFoldsMonitor.dc.html": {
+   "x": 2240,
+   "y": 19440,
+   "w": 480,
+   "h": 320,
+   "title": "Dark folds: quiet, nearly grey (Monitor)"
+  },
+  "GlassWallFoldsLock.dc.html": {
+   "x": 2240,
+   "y": 19880,
+   "w": 480,
+   "h": 320,
+   "title": "Dark folds: quiet, nearly grey (lock screen)"
+  },
+  "GlassWallpaperPick.dc.html": {
+   "x": 1120,
+   "y": 18300,
+   "w": 480,
+   "h": 320,
+   "title": "Settings, Wallpaper: Knob 4 turns, the picture behind changes"
   }
  },
  "order": [
@@ -1211,7 +1302,20 @@
   "SoundPics.dc.html",
   "SoundPicsPlaying.dc.html",
   "SoundPicsHighlight.dc.html",
-  "SoundPicsMusic.dc.html"
+  "SoundPicsMusic.dc.html",
+  "GlassHome.dc.html",
+  "GlassSounds.dc.html",
+  "GlassWallSoftMonitor.dc.html",
+  "GlassWallSoftLock.dc.html",
+  "GlassWallMountainsMonitor.dc.html",
+  "GlassWallMountainsLock.dc.html",
+  "GlassWallWavesMonitor.dc.html",
+  "GlassWallWavesLock.dc.html",
+  "GlassWallBokehMonitor.dc.html",
+  "GlassWallBokehLock.dc.html",
+  "GlassWallFoldsMonitor.dc.html",
+  "GlassWallFoldsLock.dc.html",
+  "GlassWallpaperPick.dc.html"
  ],
  "notes": {
   "snd2": {
@@ -1360,6 +1464,20 @@
    "text": "Music controls, song line on Home, mic mute light, notifications",
    "kind": "title1",
    "maxW": 2160
+  },
+  "glass": {
+   "x": 0,
+   "y": 18060,
+   "text": "Frosted glass theme (Dec 3)",
+   "kind": "title1",
+   "maxW": 2200
+  },
+  "glasswalls": {
+   "x": 0,
+   "y": 19200,
+   "text": "Frosted glass: the wallpapers (Dec 3)",
+   "kind": "title1",
+   "maxW": 2700
   }
  },
  "designSystems": []

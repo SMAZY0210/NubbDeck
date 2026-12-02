@@ -17,16 +17,24 @@ static const ThemeColors THEMES[] = {
     {"Terminal",    0x000000, 0x0B140D, 0xB6F5C2, 0x6FA37B, 0x39FF88, 0x39FF88, 0xFFD166, 0xFF6B6B, 0x1C2E20},
     {"Racing dash", 0x141416, 0x222226, 0xF5F5F5, 0xA0A0A8, 0xFF3B30, 0x4CD964, 0xFFCC00, 0xFF3B30, 0x38383E},
     {"Pixel",       0x12101F, 0x201C36, 0xF4F1FF, 0x9A93C4, 0xFFD23F, 0x5CE1A5, 0xFFD23F, 0xFF6B8A, 0x332D52},
+    // Frosted glass has no fonts of its own: it uses Clean's. Solid colours for what isn't glass (pop-ups).
+    {"Frosted glass", 0x0E1222, 0x1B2036, 0xFFFFFF, 0xC3C8D6, 0x9CCBFF, 0x7CF0B2, 0xFFD27A, 0xFF9AA0, 0x59617A},
 };
-static const int THEME_COUNT = sizeof(THEMES) / sizeof(THEMES[0]);
-static_assert(sizeof(FONTS) / sizeof(FONTS[0]) == THEME_COUNT, "re-run tools/build_fonts.py after changing the theme list");
-static int current = 0;
+static const int THEME_COUNT = sizeof(THEMES) / sizeof(THEMES[0]), GLASS = THEME_COUNT - 1;
+static const int FONT_COUNT = sizeof(FONTS) / sizeof(FONTS[0]);
+static_assert(FONT_COUNT == GLASS, "re-run tools/build_fonts.py after changing the theme list");
+static int current = 0, fontChoice = -1;
+static ThemeColors glassColors = THEMES[GLASS];
 
-const ThemeFonts &themeFonts() { return FONTS[current]; }
+const ThemeFonts &themeFonts() { return FONTS[fontChoice >= 0 ? fontChoice : current == GLASS ? 0 : current]; }
+int themeFontCount() { return FONT_COUNT; }
+void themeFontSelect(int index) { fontChoice = index >= 0 && index < FONT_COUNT ? index : -1; }
 
 int themeCount() { return THEME_COUNT; }
 int themeIndex() { return current; }
-const ThemeColors &theme() { return THEMES[current]; }
+bool themeIsGlass() { return current == GLASS; }
+void themeGlassAccent(uint32_t rgb) { glassColors.accent = rgb; }
+const ThemeColors &theme() { return current == GLASS ? glassColors : THEMES[current]; }
 const ThemeColors &themeAt(int i) { return THEMES[i]; }
 
 void themeSelect(int index) {

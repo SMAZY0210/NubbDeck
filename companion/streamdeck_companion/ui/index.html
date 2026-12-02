@@ -106,6 +106,26 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 #layTabs{display:flex;gap:4px;background:var(--side);border-radius:8px;padding:3px}
 #layTabs button{height:30px;border:0;border-radius:6px;padding:0 14px;font:inherit;font-size:13px;background:transparent;color:var(--muted);cursor:pointer}
 #layTabs button[aria-selected=true]{background:var(--line);color:var(--ink)}
+.wallGrid{display:grid;grid-template-columns:repeat(auto-fill,158px);gap:14px 18px}
+.wall{position:relative;width:158px;display:flex;flex-direction:column;gap:6px;font-size:12px}
+.wall > button.pic{width:158px;height:105px;padding:0;border:0;border-radius:6px;overflow:hidden;background:var(--line);color:var(--muted);font:inherit;cursor:pointer}
+.wall > button.pic img{display:block;width:158px;height:105px;object-fit:cover}
+.wall > button.pic[aria-pressed=true]{box-shadow:0 0 0 2px var(--accent)}
+.wall > button.pic:disabled{cursor:default}
+.wall .x{position:absolute;right:6px;top:6px;width:24px;height:24px;border:0;border-radius:12px;background:rgba(7,9,12,.75);color:#E8EAEE;font:inherit;font-size:11px;cursor:pointer}
+.wall div{display:flex;justify-content:space-between;gap:6px}.wall div span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#wallAdd{width:158px;height:105px;border:2px dashed var(--line);border-radius:6px;background:transparent;color:var(--soft);font:inherit;font-size:13px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+#wallAdd:disabled{opacity:.5;cursor:default}
+#page-walls.drop{outline:2px dashed var(--accent);outline-offset:10px;border-radius:6px}
+#wallDialog{width:660px;max-width:96vw;padding:18px}
+#wallCrop{display:block;width:360px;height:240px;border-radius:6px;box-shadow:0 0 0 2px var(--accent);cursor:grab;touch-action:none;background:#07090C}
+#wallDialog label{display:flex;flex-direction:column;gap:6px;font-size:13px}#wallDialog label > span{display:flex;justify-content:space-between}
+#wallDialog input[type=range]{width:100%;margin:0}
+/* Small copies of the deck's screen (480 x 320, shrunk) with the same glass the deck draws */
+.glassPrev{position:relative;width:221px;height:147px;border-radius:6px;overflow:hidden;background:#07090C;flex:none}
+.glassPrev > div{position:absolute;left:0;top:0;width:480px;height:320px;transform:scale(.46);transform-origin:0 0;color:#fff;background-size:cover;font-family:Montserrat,"Segoe UI",sans-serif;font-weight:500}
+.glassPrev span{position:absolute;white-space:nowrap;line-height:1.2}
+.glassPrev i{position:absolute;box-sizing:border-box;border:1px solid rgba(255,255,255,.24);border-top-color:rgba(255,255,255,.42);border-radius:14px;background:linear-gradient(rgba(255,255,255,.10),rgba(255,255,255,.03)),rgba(14,18,34,.42);backdrop-filter:blur(14px)}
 [hidden]{display:none!important}
 /* Scrollbars in the window's own colours (the Windows default is a light grey bar) */
 *{scrollbar-width:thin;scrollbar-color:var(--line) transparent}
@@ -123,6 +143,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
   <button data-page="stats">Stats</button>
   <button data-page="deckkeys">Deck keys</button>
   <button data-page="layout">Deck layout</button>
+  <button data-page="walls">Wallpapers</button>
   <button data-page="knobs">Knobs</button>
   <button data-page="keys">Keys per app</button>
   <button data-page="sounds">Sounds</button>
@@ -292,6 +313,45 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
     </div>
     <div class="row"><button class="btn small" id="dkReset" style="color:var(--bad);background:transparent;border:1px solid var(--line)">Reset all keys to the original layout</button>
       <span class="small muted">Asks first; key sets for apps stay as they are</span></div>
+  </section>
+
+  <section id="page-walls" hidden>
+    <h1>Wallpapers</h1>
+    <p class="small muted">The picture behind the glass on the deck. Click one to use it. They show with the Frosted glass theme.</p>
+    <div class="card" id="wallNone"><p id="wallNoneMsg"></p></div>
+    <div id="wallBody" style="display:flex;flex-direction:column;gap:14px" hidden>
+      <div class="card" id="wallTheme" style="flex-direction:row;align-items:center;padding:10px 14px"><span class="grow" id="wallThemeMsg"></span><button class="btn small primary" id="wallGlass">Switch to Frosted glass</button></div>
+      <h2>On every deck</h2>
+      <div class="wallGrid" id="wallBuiltin"></div>
+      <div class="row"><h2 class="grow">Your pictures</h2><span class="small muted" id="wallUsed"></span></div>
+      <div class="wallGrid" id="wallOwn"></div>
+      <div class="msg" id="wallMsg" role="status"></div>
+      <span class="small muted">Or drop a picture anywhere on this page. It's kept on the deck, so it also shows without the PC.</span>
+    </div>
+    <input type="file" id="wallFile" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp" hidden>
+    <dialog id="wallDialog" aria-labelledby="wallTitle">
+      <h2 id="wallTitle" style="font-size:16px">Add a wallpaper</h2>
+      <div style="display:flex;gap:18px;margin-top:14px">
+        <div style="width:360px;display:flex;flex-direction:column;gap:14px">
+          <canvas id="wallCrop" width="480" height="320" tabindex="0" aria-label="The picture: drag to move it, scroll to zoom, arrow keys move it too"></canvas>
+          <span class="small muted">Drag the picture to move it, scroll to zoom.</span>
+          <label><span>Zoom<span class="muted" id="wallZoomV"></span></span><input type="range" id="wallZoom" min="100" max="400"></label>
+          <label><span>Darken<span class="muted" id="wallDarkV"></span></span><input type="range" id="wallDark" min="0" max="80"></label>
+          <label>Name<input type="text" id="wallName" maxlength="16"></label>
+        </div>
+        <div style="flex:1;display:flex;flex-direction:column;gap:8px" class="small muted"><span>On the deck</span>
+          <div class="glassPrev"><div id="wallPrev1"><span style="left:12px;top:6px;font-size:20px">Monitor</span><span style="right:8px;top:6px;font-size:20px">21:47</span>
+            <i style="left:8px;top:36px;width:149px;height:205px"></i><i style="left:165px;top:36px;width:149px;height:205px"></i><i style="left:323px;top:36px;width:149px;height:205px"></i><i style="left:8px;top:249px;width:464px;height:63px"></i>
+            <span style="left:22px;top:48px;font-size:20px">CPU</span><span style="left:22px;top:118px;font-size:40px">38%</span><span style="left:179px;top:48px;font-size:20px">GPU</span><span style="left:179px;top:118px;font-size:40px">72%</span><span style="left:337px;top:48px;font-size:20px">RAM</span><span style="left:337px;top:118px;font-size:40px">58%</span>
+            <span style="left:22px;top:268px;font-size:20px">Network</span><span style="right:24px;top:268px;font-size:20px">12.0 MB/s</span></div></div>
+          <div class="glassPrev"><div id="wallPrev2"><span style="left:0;width:480px;text-align:center;top:64px;font-size:118px">21:47</span><span style="left:0;width:480px;text-align:center;top:206px;font-size:20px">Wednesday, 2 December</span>
+            <i style="left:116px;top:252px;width:248px;height:44px;border-radius:22px"></i><span style="left:0;width:480px;text-align:center;top:262px;font-size:20px">6&deg; Partly cloudy</span></div></div>
+          <span style="line-height:1.5">Sending it takes about 10 seconds.</span>
+        </div>
+      </div>
+      <div class="msg" id="wallDlgMsg" role="status"></div>
+      <div class="row" style="justify-content:flex-end"><button class="btn" id="wallCancel">Cancel</button><button class="btn primary" id="wallSave">Save and use</button></div>
+    </dialog>
   </section>
 
   <section id="page-layout" hidden>
@@ -473,7 +533,7 @@ function show(p) {
   page = p;
   document.querySelectorAll("nav button[data-page]").forEach(b => b.dataset.page === p ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   document.querySelectorAll("main > section").forEach(s => s.hidden = s.id !== "page-" + p);
-  ({stats: loadStats, sounds: loadSounds, music: loadMusic, deckkeys: () => { dkWait = 0; loadIcons(true); fillSoundPicks().then(() => loadDeckKeys()).then(dkEditShow); }, keys: () => { loadIcons(true); fillSoundPicks().then(loadKeys); }, layout: loadLayout, knobs: loadKnobs, sched: () => loadSched(), notify: loadNotify, options: loadOptions, about: loadAbout})[p]?.();
+  ({stats: loadStats, sounds: loadSounds, music: loadMusic, deckkeys: () => { dkWait = 0; loadIcons(true); fillSoundPicks().then(() => loadDeckKeys()).then(dkEditShow); }, keys: () => { loadIcons(true); fillSoundPicks().then(loadKeys); }, layout: loadLayout, walls: () => loadWalls(), knobs: loadKnobs, sched: () => loadSched(), notify: loadNotify, options: loadOptions, about: loadAbout})[p]?.();
 }
 
 // ---- Deck, refreshed every second ----
@@ -493,6 +553,7 @@ async function tick() {
   const st = s.stats || {};
   $("sCpu").textContent = pct(st.cpu); $("sCpuSub").textContent = [st.cput != null ? Math.round(st.cput) + "°C" : null, st.cpumhz ? (st.cpumhz / 1000).toFixed(1) + " GHz" : null].filter(Boolean).join(", ");
   if (page === "stats" && !cpuBusy) loadCpu();
+  if (page === "walls") loadWalls();
   $("sGpu").textContent = pct(st.gpu); $("sGpuSub").textContent = [st.gput != null ? st.gput + "°C" : null, st.gpuname].filter(Boolean).join(", ");
   $("sRam").textContent = pct(st.ram); $("sRamSub").textContent = st.ramu != null ? `${st.ramu.toFixed(1)} of ${Math.round(st.ramt)} GB` : "";
   $("sNet").textContent = st.down != null ? st.down.toFixed(1) + " MB/s" : "-"; $("sNetSub").textContent = st.up != null ? `down, ${st.up.toFixed(1)} MB/s up` : "";
@@ -1335,6 +1396,116 @@ $("rNewKey").addEventListener("click", async () => {
   const t = await api.remote_new_key(); $("rSendMsg").textContent = t.msg; $("rSendMsg").className = "msg " + (t.ok ? "ok" : "bad"); loadRemote();
 });
 $("rOff").addEventListener("click", () => api.remote_off().then(loadRemote));
+
+// ---- Wallpapers: the pictures behind the Frosted glass theme ----
+let wallShown = "", wallBusy = false, wallData = null;
+const wallThumbs = {};   // picture id -> data URL, or null when this PC has no copy
+async function loadWalls(data) {
+  if (wallBusy && !data) return;   // the once-a-second look doesn't overtake a click
+  const d = data || await api.wallpapers();
+  if (wallBusy && !data) return;
+  if (d.own) await Promise.all(d.own.filter(w => !(w.pic in wallThumbs)).map(async w => { wallThumbs[w.pic] = await api.wallpaper_thumb(w.pic); }));
+  const now = JSON.stringify(d);
+  if (now === wallShown) return;
+  wallShown = now; wallData = d;
+  const ready = d.connected && d.read;
+  $("wallNone").hidden = ready; $("wallBody").hidden = !ready;
+  if (!ready) {
+    $("wallNoneMsg").textContent = !d.connected ? "Connect the deck to choose its wallpaper." : d.old ? "The deck's firmware is older than this page. Update the deck first." : "Asking the deck...";
+    return;
+  }
+  $("wallTheme").hidden = d.glass;
+  $("wallThemeMsg").textContent = `The deck's theme is ${d.theme}, so you won't see the wallpaper yet.`;
+  const tile = (w, src) => {
+    const on = w.id === d.current;
+    const t = el("div", {class: "wall"}, el("button", {class: "pic", "aria-pressed": String(on), "aria-label": `Use ${w.name}`, onclick: () => wallDo(api.wallpaper_use(w.id))},
+      src ? el("img", {src, alt: ""}) : "On the deck only"));
+    if (w.slot != null) t.append(el("button", {class: "x", "aria-label": `Remove ${w.name}`, onclick: () => { if (confirm(`Remove ${w.name} from the deck?`)) wallDo(api.wallpaper_remove(w.slot)); }}, "\u2715"));
+    t.append(el("div", {}, el("span", {}, w.name), el("span", {style: "color:var(--accent)"}, on ? "On the deck" : "")));
+    return t;
+  };
+  $("wallBuiltin").replaceChildren(...d.builtin.map(w => tile(w, `wallpapers/${w.id}.jpg`)));
+  const full = d.own.length >= d.slots;
+  $("wallOwn").replaceChildren(...d.own.map(w => tile(w, wallThumbs[w.pic])),
+    ...(d.sending ? [el("div", {class: "wall"}, el("button", {class: "pic", disabled: true}, d.sending.pct < 95 ? `Sending, ${d.sending.pct}%` : "Saving on the deck"), el("div", {}, el("span", {}, d.sending.name)))]
+      : full ? [] : [el("button", {id: "wallAdd", disabled: !d.usb, onclick: () => $("wallFile").click()}, el("span", {style: "font-size:22px;line-height:1"}, "+"), el("span", {}, "Add a picture"))]));
+  $("wallUsed").textContent = `${d.own.length} of ${d.slots} used`;
+  $("wallMsg").textContent = d.error || (full ? "The deck is full. Remove a picture to add another." : !d.usb ? "Plug the deck in by USB to add a picture." : "");
+  $("wallMsg").className = "msg" + (d.error ? " bad" : "");
+}
+async function wallDo(call) {
+  wallBusy = true;
+  try { await loadWalls(await call); } finally { wallBusy = false; }
+}
+$("wallGlass").addEventListener("click", () => wallDo(api.wallpaper_glass()));
+
+const WP = {img: null, cx: .5, cy: .5, z: 1, dark: 0};
+function wallDraw() {   // the crop box is the deck's 480 x 320 itself
+  const g = $("wallCrop").getContext("2d"), iw = WP.img.width, ih = WP.img.height;
+  const k = Math.max(480 / iw, 320 / ih) * WP.z, fw = 480 / k, fh = 320 / k;
+  WP.k = k;
+  WP.cx = Math.max(fw / 2 / iw, Math.min(1 - fw / 2 / iw, WP.cx)); WP.cy = Math.max(fh / 2 / ih, Math.min(1 - fh / 2 / ih, WP.cy));
+  g.fillStyle = "#0E1222"; g.fillRect(0, 0, 480, 320);
+  g.imageSmoothingQuality = "high";
+  g.drawImage(WP.img, WP.cx * iw - fw / 2, WP.cy * ih - fh / 2, fw, fh, 0, 0, 480, 320);
+
+  g.fillStyle = `rgba(6,8,16,${WP.dark})`; g.fillRect(0, 0, 480, 320);
+  $("wallZoomV").textContent = Math.round(WP.z * 100) + "%"; $("wallZoom").value = WP.z * 100;
+  $("wallDarkV").textContent = Math.round(WP.dark * 100) + "%"; $("wallDark").value = WP.dark * 100;
+  cancelAnimationFrame(WP.raf);
+  WP.raf = requestAnimationFrame(() => { const u = `url(${$("wallCrop").toDataURL("image/jpeg", .8)})`; $("wallPrev1").style.backgroundImage = u; $("wallPrev2").style.backgroundImage = u; });
+}
+async function wallOpen(f) {
+  if (!wallData || !wallData.read) return;
+  if (wallData.sending || wallData.own.length >= wallData.slots || !wallData.usb) {
+    $("wallMsg").textContent = wallData.sending ? "Another picture is still on its way to the deck." : !wallData.usb ? "Plug the deck in by USB to add a picture." : "The deck is full. Remove a picture to add another.";
+    return;
+  }
+  try { WP.img = await picLoadFile(f); } catch (e) { $("wallMsg").textContent = "That picture couldn't be read."; $("wallMsg").className = "msg bad"; return; }
+  Object.assign(WP, {cx: .5, cy: .5, z: 1, dark: 0});
+  wallDraw();
+  // White text has to stay easy to read: the brighter the picture, the more it starts darkened
+  const px = $("wallCrop").getContext("2d").getImageData(0, 0, 480, 320).data;
+  let sum = 0;
+  for (let i = 0; i < px.length; i += 64) sum += .299 * px[i] + .587 * px[i + 1] + .114 * px[i + 2];
+  const mean = sum / (px.length / 64) / 255;
+  WP.dark = Math.round(Math.max(0, Math.min(.5, 1 - .42 / Math.max(mean, .01))) * 20) / 20;
+  $("wallName").value = f.name.replace(/\.[^.]*$/, "").replace(/[_|]+/g, " ").trim().slice(0, 16);
+  $("wallDlgMsg").textContent = ""; $("wallSave").disabled = false;
+  wallDraw();
+  if (!$("wallDialog").open) $("wallDialog").showModal();
+}
+$("wallFile").addEventListener("change", () => { const f = $("wallFile").files[0]; $("wallFile").value = ""; if (f) wallOpen(f); });
+$("wallZoom").addEventListener("input", e => { WP.z = e.target.value / 100; wallDraw(); });
+$("wallDark").addEventListener("input", e => { WP.dark = e.target.value / 100; wallDraw(); });
+$("wallCancel").addEventListener("click", () => $("wallDialog").close());
+$("wallSave").addEventListener("click", async () => {
+  $("wallSave").disabled = true;
+  const d = await api.wallpaper_add($("wallName").value, $("wallCrop").toDataURL("image/png").split(",")[1]);
+  if (d.error_now) { $("wallDlgMsg").textContent = d.error_now; $("wallDlgMsg").className = "msg bad"; $("wallSave").disabled = false; return; }
+  $("wallDialog").close(); loadWalls(d);
+});
+(() => {
+  const cv = $("wallCrop"); let drag = null;
+  const move = (dx, dy) => { WP.cx -= dx / WP.k / WP.img.width; WP.cy -= dy / WP.k / WP.img.height; wallDraw(); };
+  cv.addEventListener("pointerdown", e => { cv.setPointerCapture(e.pointerId); cv.style.cursor = "grabbing"; drag = e; });
+  cv.addEventListener("pointermove", e => { if (!drag) return; const s = 480 / cv.clientWidth; move((e.clientX - drag.clientX) * s, (e.clientY - drag.clientY) * s); drag = e; });
+  const end = () => { drag = null; cv.style.cursor = "grab"; };
+  cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
+  cv.addEventListener("wheel", e => { e.preventDefault(); WP.z = Math.max(1, Math.min(4, WP.z * (e.deltaY < 0 ? 1.08 : 1 / 1.08))); wallDraw(); }, {passive: false});
+  cv.addEventListener("keydown", e => { const m = {ArrowLeft: [10, 0], ArrowRight: [-10, 0], ArrowUp: [0, 10], ArrowDown: [0, -10]}[e.key]; if (m) { e.preventDefault(); move(...m); } });
+  // Dropping a file anywhere in the window while this page is open
+  const main = document.querySelector("main"), sec = $("page-walls");
+  const file = e => page === "walls" && !$("wallDialog").open && [...e.dataTransfer.items].some(x => x.kind === "file");
+  main.addEventListener("dragover", e => { if (file(e)) { e.preventDefault(); sec.classList.add("drop"); } });
+  main.addEventListener("dragleave", e => { if (!main.contains(e.relatedTarget)) sec.classList.remove("drop"); });
+  main.addEventListener("drop", e => {
+    if (page !== "walls") return;
+    e.preventDefault(); sec.classList.remove("drop");
+    const f = [...e.dataTransfer.files].find(x => x.type.startsWith("image/"));
+    if (f) wallOpen(f); else { $("wallMsg").textContent = "That isn't a picture."; $("wallMsg").className = "msg bad"; }
+  });
+})();
 
 // ---- Deck layout: the blocks on the deck's pages (the deck draws them from what's saved here) ----
 const LAY_NAMES = {home: "Home", monitor: "Monitor", sounds: "Sounds", timer: "Timer", settings: "Settings"};

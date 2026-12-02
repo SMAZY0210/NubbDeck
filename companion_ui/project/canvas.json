@@ -191,6 +191,20 @@
    "w": 960,
    "h": 720,
    "title": "Deck layout: block sizes (Sounds)"
+  },
+  "Wallpapers.dc.html": {
+   "x": 0,
+   "y": 8480,
+   "w": 960,
+   "h": 720,
+   "title": "Wallpapers: pick one, or add your own picture"
+  },
+  "WallpaperAdd.dc.html": {
+   "x": 1040,
+   "y": 8480,
+   "w": 960,
+   "h": 720,
+   "title": "Wallpapers: frame a picture, see it behind the glass"
   }
  },
  "order": [
@@ -216,7 +230,12 @@
   "SoundsAlso.dc.html",
   "KeyIconPicker.dc.html",
   "SoundsPictures.dc.html",
-  "SoundPicture.dc.html"
+  "SoundPicture.dc.html",
+  "Layout.dc.html",
+  "LayoutDragging.dc.html",
+  "LayoutSounds.dc.html",
+  "Wallpapers.dc.html",
+  "WallpaperAdd.dc.html"
  ],
  "notes": {
   "window": {
@@ -265,6 +284,13 @@
    "x": 0,
    "y": 6310,
    "text": "Sound pictures (Nov 27)",
+   "kind": "title1",
+   "maxW": 2000
+  },
+  "wallpapers": {
+   "x": 0,
+   "y": 8240,
+   "text": "Wallpapers (Dec 3)",
    "kind": "title1",
    "maxW": 2000
   }
