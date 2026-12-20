@@ -255,7 +255,8 @@ static const struct { const char *name; int8_t from, to; } SLEEP_CHOICES[] = {
 static int sleepChoice = 2;
 static bool forceNight = false;   // serial 'n', for testing in the daytime
 static bool sleepShown = false;   // the lock screen is showing the sleeping robot
-static lv_obj_t *wSleepLine;
+static lv_obj_t *wSleepLine, *wSleepAmPm, *wSleepDate, *wSleepInfo, *wSleepBatt;   // the night screen
+static uint32_t sleepInfoKey = 0;   // what the info line shows now; redrawn when this changes
 static lv_obj_t *wLock2Time, *wLock2AmPm, *wLock2Day, *wLock1Time, *wLock1AmPm;   // two clocks on the lock screen
 static uint32_t robotShowMs();
 static void startSound(int i);
@@ -779,7 +780,7 @@ static void clearRefs() {
     wKeysStatus = wPairStatus = wStatusBt = wStatusPc = wStatusMic = wStatusNotes = nullptr;
     wMusicBar = wMusicPos = wStatusKeys = nullptr;
     wCpuName = wGpuName = wGpuVram = wCpuExtra = wGpuExtra = wLegendCpu = wLegendGpu = wLegendCpuBox = wLegendGpuBox = wFocusName = nullptr;
-    wSleepLine = nullptr;
+    wSleepLine = wSleepAmPm = wSleepDate = wSleepInfo = wSleepBatt = nullptr;
     wLock1Time = wLock1AmPm = wLock2Time = wLock2AmPm = wLock2Day = nullptr;
     wTimerPill = wTimerPillText = wTimerTime = wTimerBar = wTimerTenth = wTimerSide = nullptr;
 }
@@ -3166,20 +3167,136 @@ static uint32_t dimmed(uint32_t c, float f) {
     return (r << 16) | (g << 8) | b;
 }
 
+// Night screen: a big dim clock, the date, a small sleeping robot in the corner, and one line
+// with the weather, the next calendar event and new notifications. Everything is drawn dark.
+static const int SLEEP_INFO_Y = 248, SLEEP_INFO_H = 48;
+static lv_obj_t *flexText(lv_obj_t *parent, const lv_font_t *f, uint32_t c, const char *s);
+
+// One dim part of the info line; a small dot goes between parts
+static lv_obj_t *sleepPart(lv_obj_t *row, uint32_t c, const char *s) {
+    if (lv_obj_get_child_count(row) > 0) {
+        lv_obj_t *d = lv_obj_create(row);
+        lv_obj_remove_style_all(d);
+        lv_obj_set_size(d, 4, 4);
+        lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(d, col(dimmed(theme().muted, 0.45f)), 0);
+        lv_obj_set_style_bg_opa(d, LV_OPA_COVER, 0);
+    }
+    return flexText(row, F14, c, s);
+}
+
+static void sleepInfoFill() {
+    if (!wSleepInfo) return;
+    const ThemeColors &th = theme();
+    time_t now = time(nullptr);
+    struct tm t;
+    localtime_r(&now, &t);
+    WeatherData w = weatherGet();
+    int unread = notesUnread();
+    static CalData cd;
+    bool cal = calLinked();
+    if (cal) calGet(cd);
+    // Redraw only when something shown changes (this runs with the clock, every second)
+    uint32_t key = weatherVersion() * 2654435761u ^ (cal ? calVersion() * 40503u : 7u) ^ (uint32_t)unread * 97u ^
+                   (uint32_t)(now / 60) * 13u ^ (uint32_t)batteryPercent() * 1009u;
+    if (key == sleepInfoKey) return;
+    sleepInfoKey = key;
+    uint32_t ink = dimmed(th.ink, 0.5f), mut = dimmed(th.muted, 0.6f);
+    if (wSleepBatt) {
+        char b[24];
+        batteryText(b, sizeof(b));
+        lv_label_set_text(wSleepBatt, b);
+    }
+    lv_obj_t *row = wSleepInfo;
+    lv_obj_clean(row);
+    char buf[80];
+    // Weather: after midnight the day ahead is today; in the evening it's tomorrow
+    int di = t.tm_hour < 12 ? 0 : 1;
+    if (w.valid && w.days[di].wday >= 0) {
+        lv_obj_t *ic = lv_obj_create(row);
+        lv_obj_remove_style_all(ic);
+        lv_obj_set_size(ic, 32, 32);
+        WeatherKind k = weatherKind(w.days[di].code, true);
+        const wx_icon_t &wi = WX_ICONS[k];
+        uint32_t acc = (k == WX_SUNNY || k == WX_PARTLY || k == WX_STORM) ? SUN_COLOR : WATER_COLOR;
+        tinted(ic, wi.main32, ink, 0, 0);
+        tinted(ic, wi.acc32, dimmed(acc, 0.45f), 0, 0);
+        snprintf(buf, sizeof(buf), "%d" DEG " / %d" DEG " %s", (int)lroundf(w.days[di].hi), (int)lroundf(w.days[di].lo),
+                 di == 0 ? "today" : "tomorrow");
+        flexText(row, F14, ink, buf);
+    }
+    // The next event that hasn't started yet
+    if (cal) {
+        for (int i = 0; i < cd.count; i++) {
+            if (cd.ev[i].start <= now) continue;
+            char at[12];
+            timeText(at, sizeof(at), cd.ev[i].start);
+            snprintf(buf, sizeof(buf), "%s %s", at, cd.ev[i].title);
+            lv_obj_t *l = sleepPart(row, ink, buf);
+            lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+            lv_obj_set_style_max_width(l, 190, 0);
+            break;
+        }
+    }
+    if (unread > 0) {
+        snprintf(buf, sizeof(buf), "%d new", unread);
+        sleepPart(row, dimmed(th.accent, 0.6f), buf);
+    }
+    if (lv_obj_get_child_count(row) == 0) {
+        if (wifiConnected()) lv_obj_add_flag(row, LV_OBJ_FLAG_HIDDEN);
+        else flexText(row, F14, mut, LV_SYMBOL_WIFI "  No Wi-Fi");
+    }
+    if (lv_obj_get_child_count(row) > 0) lv_obj_remove_flag(row, LV_OBJ_FLAG_HIDDEN);
+}
+
 static void sleepLineText() {
     if (!wSleepLine) return;
     char hm[8];
     bool pm;
     struct tm t;
     clockText(hm, sizeof(hm), pm, t);
-    lv_label_set_text_fmt(wSleepLine, "%s %s    %s, %d %s", hm, pm ? "PM" : "AM", DAY_NAMES[t.tm_wday % 7], t.tm_mday, MONTH_NAMES[t.tm_mon % 12]);
+    lv_label_set_text(wSleepLine, hm);
+    lv_label_set_text(wSleepAmPm, pm ? "PM" : "AM");
+    lv_label_set_text_fmt(wSleepDate, "%s, %d %s", DAY_NAMES[t.tm_wday % 7], t.tm_mday, MONTH_NAMES[t.tm_mon % 12]);
+    // Keep the time and AM/PM together, on the time's baseline, centred above the date
+    lv_obj_update_layout(wSleepLine);
+    lv_obj_update_layout(wSleepAmPm);
+    const lv_font_t *f = lv_obj_get_style_text_font(wSleepLine, 0), *af = lv_obj_get_style_text_font(wSleepAmPm, 0);
+    int lh = lv_font_get_line_height(f), amAbove = lv_font_get_line_height(af) - af->base_line;
+    int cw = lv_obj_get_width(wSleepLine), aw = lv_obj_get_width(wSleepAmPm);
+    int dateY = lv_obj_get_y(wSleepDate);
+    int y0 = dateY - 4 - lh, x0 = (SCREEN_W - (cw + 10 + aw)) / 2;
+    lv_obj_set_pos(wSleepLine, x0, y0);
+    lv_obj_set_pos(wSleepAmPm, x0 + cw + 10, y0 + lh - f->base_line - amAbove);
+    sleepInfoFill();
 }
 
 static void buildSleepLock() {
     const ThemeColors &th = theme();
     lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
-    lockRobot = robotCreate(scr, RB_ASLEEP, 0, 30, 1.0f, dimmed(th.accent, 0.45f), 0x000000, 0);
-    wSleepLine = text(scr, F20, dimmed(th.muted, 0.6f), LV_ALIGN_BOTTOM_MID, 0, -24, "");
+    int dateY = SLEEP_INFO_Y - 16 - lv_font_get_line_height(F20);
+    wSleepLine = text(scr, D120, dimmed(th.ink, 0.4f), LV_ALIGN_TOP_LEFT, 0, 0, "");
+    wSleepAmPm = text(scr, F28, dimmed(th.muted, 0.6f), LV_ALIGN_TOP_LEFT, 0, 0, "");
+    wSleepDate = text(scr, F20, dimmed(th.muted, 0.6f), LV_ALIGN_TOP_MID, 0, dateY, "");
+    lockRobot = robotCreate(scr, RB_ASLEEP, 4, 0, 0.3f, dimmed(th.accent, 0.45f), 0x000000, 0);
+    wSleepBatt = text(scr, F14, dimmed(th.muted, 0.45f), LV_ALIGN_TOP_RIGHT, -16, 12, "");
+    // The info line: a dark pill with the parts in a row
+    lv_obj_t *row = lv_obj_create(scr);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_pos(row, 24, SLEEP_INFO_Y);
+    lv_obj_set_size(row, SCREEN_W - 48, SLEEP_INFO_H);
+    lv_obj_set_style_bg_color(row, col(0x0A0C10), 0);
+    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(row, col(0x171A20), 0);
+    lv_obj_set_style_border_width(row, 1, 0);
+    lv_obj_set_style_radius(row, 12, 0);
+    lv_obj_set_style_pad_hor(row, 14, 0);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row, 10, 0);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    wSleepInfo = row;
+    sleepInfoKey = 0;
     sleepLineText();
 }
 
@@ -6555,8 +6672,8 @@ void appUpdate() {
     }
 
     crumb(CR_WEATHER_UI);
-    // New weather: redraw the pages that show it
-    if (weatherVersion() != shownWeather && !controlsUp && (locked || shows(BK_WEATHER) || mode == MODE_FORECAST)) rebuild();
+    // New weather: redraw the pages that show it (the night screen updates its own line, so the robot sleeps on)
+    if (weatherVersion() != shownWeather && !controlsUp && (locked ? !sleepShown : shows(BK_WEATHER) || mode == MODE_FORECAST)) rebuild();
 
     // Auto clock: everywhere except Monitor and the Wi-Fi setup screen. Only a Knob 4 press brings the page back.
     if (!locked && !controlsUp && !timerAlert && clockAfterMin > 0 && page != PAGE_MONITOR && mode != MODE_WIFI && mode != MODE_KEYS && mode != MODE_PAIR &&

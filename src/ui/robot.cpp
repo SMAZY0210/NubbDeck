@@ -19,6 +19,7 @@ struct Robot {
     lv_obj_t *eyeBox[2];     // clips its contents: shrinking its height closes the eye
     lv_obj_t *eyeArt[2];     // the eye's shapes, centred inside eyeBox
     lv_obj_t *zz[2];
+    lv_obj_t *lid[2];      // small sleeping face: closed eyes as curved lines (a sliver of eye is too thin to see)
     uint32_t nextBlink;
     uint32_t pokeAt, wakeAt;   // night sleep: when it last stirred, and when it started waking (0 = not)
 };
@@ -63,6 +64,30 @@ static void happyEye(lv_obj_t *parent, Robot *r, float cx, float cy) {
     lv_obj_set_style_arc_width(a, lroundf(22 * r->s), LV_PART_INDICATOR);
     lv_obj_set_style_arc_rounded(a, true, LV_PART_INDICATOR);
     lv_obj_set_style_arc_color(a, lv_color_hex(r->color), LV_PART_INDICATOR);
+}
+
+// A closed eye: the bottom of a circle, 92 wide and 16 deep in grid units
+static lv_obj_t *closedEye(Robot *r, int i) {
+    const float R = 81;   // to the line's outer edge; the line is 14 thick
+    lv_obj_t *a = lv_arc_create(r->root);
+    lv_obj_remove_flag(a, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_style(a, NULL, LV_PART_KNOB);
+    lv_obj_set_size(a, lroundf(2 * R * r->s), lroundf(2 * R * r->s));
+    lv_obj_set_pos(a, lroundf((EYE_X[i] - R) * r->s), lroundf((92 - R) * r->s));
+    lv_obj_set_style_arc_opa(a, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_arc_set_bg_angles(a, 0, 360);
+    lv_arc_set_angles(a, 52, 128);
+    lv_obj_set_style_arc_width(a, LV_MAX(3, lroundf(14 * r->s)), LV_PART_INDICATOR);
+    lv_obj_set_style_arc_rounded(a, true, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(a, lv_color_hex(r->color), LV_PART_INDICATOR);
+    lv_obj_add_flag(a, LV_OBJ_FLAG_HIDDEN);
+    return a;
+}
+
+static void showIf(lv_obj_t *o, bool on) {   // only touches it on a change, so nothing is redrawn for free
+    if (lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) != on) return;
+    if (on) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void heartEye(lv_obj_t *parent, Robot *r, float cx, float cy) {
@@ -157,13 +182,16 @@ Robot *robotCreate(lv_obj_t *parent, RobotExpr e, int x, int y, float scale, uin
         lv_obj_set_size(r->eyeArt[i], lroundf(BOX_W * scale), lroundf(BOX_H * scale));
         lv_obj_add_flag(r->eyeArt[i], LV_OBJ_FLAG_OVERFLOW_VISIBLE);
         buildEye(r, i);
-        r->zz[i] = nullptr;
+        r->zz[i] = r->lid[i] = nullptr;
     }
-    if ((e == RB_SLEEPY || e == RB_ASLEEP) && scale > 0.5f) {
+    if (e == RB_ASLEEP && scale <= 0.5f) {
+        for (int i = 0; i < 2; i++) r->lid[i] = closedEye(r, i);
+    }
+    if ((e == RB_SLEEPY && scale > 0.5f) || e == RB_ASLEEP) {
         for (int i = 0; i < 2; i++) {
             lv_obj_t *z = lv_label_create(r->root);
             lv_label_set_text(z, "z");
-            lv_obj_set_style_text_font(z, i ? &lv_font_montserrat_20 : &lv_font_montserrat_28, 0);
+            lv_obj_set_style_text_font(z, scale <= 0.5f ? &lv_font_montserrat_14 : i ? &lv_font_montserrat_20 : &lv_font_montserrat_28, 0);
             lv_obj_set_style_text_color(z, lv_color_hex(eyeColor), 0);
             r->zz[i] = z;
         }
@@ -206,6 +234,12 @@ static void asleepTick(Robot *r, uint32_t now, float t) {
         if (!waking && i == 1 && r->pokeAt) {   // one eye peeks when a key or knob is used
             float pt = since(now, r->pokeAt);
             if (pt < POKE_MS) oi = fmaxf(oi, SLEEP_OPEN + 0.33f * sinf(pt / POKE_MS * 3.1416f));
+        }
+        if (r->lid[i]) {
+            bool shut = !waking && oi <= SLEEP_OPEN + 0.05f;
+            showIf(r->lid[i], shut);
+            showIf(r->eyeBox[i], !shut);
+            if (shut) continue;
         }
         float h = BOX_H * oi;
         int bw = lroundf(BOX_W * s), bh = LV_MAX(1, lroundf(h * s));

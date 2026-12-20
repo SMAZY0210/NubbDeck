@@ -1227,6 +1227,27 @@
    "w": 480,
    "h": 320,
    "title": "One notification open: press Knob 4 (or tap) clears it"
+  },
+  "SleepInfoCards.dc.html": {
+   "x": 0,
+   "y": 22760,
+   "w": 480,
+   "h": 320,
+   "title": "Night (new): small robot, time, and three cards"
+  },
+  "SleepInfoLine.dc.html": {
+   "x": 560,
+   "y": 22760,
+   "w": 480,
+   "h": 320,
+   "title": "Night (new, other idea): big dim clock, one info line"
+  },
+  "SleepInfoQuiet.dc.html": {
+   "x": 1120,
+   "y": 22760,
+   "w": 480,
+   "h": 320,
+   "title": "Night (new): nothing new, empty cards are left out"
   }
  },
  "order": [
@@ -1403,7 +1424,10 @@
   "GlassFog100.dc.html",
   "GlassNotesClear.dc.html",
   "GlassNotesSure.dc.html",
-  "GlassNoteClear.dc.html"
+  "GlassNoteClear.dc.html",
+  "SleepInfoCards.dc.html",
+  "SleepInfoLine.dc.html",
+  "SleepInfoQuiet.dc.html"
  ],
  "notes": {
   "snd2": {
