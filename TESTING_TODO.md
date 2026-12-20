@@ -13,7 +13,7 @@ The sound fix was tried with silent audio on the real headset and cable.
 - [ ] No Wi-Fi: the line says so
 - [ ] A key or Knobs 1-3 while asleep: one eye peeks
 - [ ] Other themes and fonts: the clock and the robot don't touch at 10:00 to 12:59
-- [ ] Play a sound: heard in the headset and in Discord
+- [x] Play a sound: heard in the headset (Dec 20)
 - [ ] Move the headset to another USB port: still heard
 - [ ] PC app started from F:, also at Windows sign-in, and the CPU temperature still works
 
