@@ -8,7 +8,7 @@ import time
 from . import layout
 from .audio import SKIP, friendly
 from .profiles import IGNORED
-from .sounds import DEFAULT_NAMES
+from .sounds import DEFAULT_NAMES, match_output
 
 log = logging.getLogger("window")
 IS_WINDOWS = platform.system() == "Windows"
@@ -144,11 +144,18 @@ class WindowApi:
     # ---- Sounds ----
     def sounds(self):
         b = self._app.sounds
+        outs = b.outputs()
+
+        def shown(key):
+            """The saved output, by the name Windows gives it now."""
+            name = self._app.settings.get(key)
+            i = match_output(name, outs) if name else None
+            return name if i is None else outs[i]
         return {"slots": [{"name": s.name, "file": os.path.basename(s.path) if s.path else None, "duration": round(s.duration, 1),
                            "default_name": DEFAULT_NAMES[i]} for i, s in enumerate(b.slots)],
-                "outputs": b.outputs(), "output": self._app.settings.get("sound_device"),
+                "outputs": outs, "output": shown("sound_device"),
                 "volume": self._app.settings.get("sound_volume"), "folder": b.folder,
-                "output2": self._app.settings.get("sound_device2"), "volume2": self._app.settings.get("sound_volume2"),
+                "output2": shown("sound_device2"), "volume2": self._app.settings.get("sound_volume2"),
                 "pics": [b.pic_id(i) for i in range(len(b.slots))]}
 
     def sound_picture(self, i):

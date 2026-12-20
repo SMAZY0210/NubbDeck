@@ -33,6 +33,36 @@ def _fresh_devices(force=False):
             _pa["at"] = time.monotonic()
         except Exception as e:
             log.warning("can't read the sound devices again: %s", e)
+
+
+def _plain(name):
+    """A device's name without the number Windows adds when it moves to another USB port:
+    "Speakers (3- Headset)" and "Speakers (Headset)" are the same headset."""
+    return re.sub(r"\(\d+- ?", "(", name).strip().lower()
+
+
+def match_output(name, names):
+    """The place in names of the output saved as name, or None. The exact name wins; then the same
+    device under another number. The short names Windows gives are cut off at 31 characters."""
+    if name in names:
+        return names.index(name)
+    want = _plain(name)
+    for i, n in enumerate(names):
+        a, b = sorted((want, _plain(n)), key=len)
+        if a == b or (len(a) >= 20 and b.startswith(a)):
+            return i
+    return None
+
+
+def _outputs_now():
+    """[(PortAudio's number, name)] of the outputs, one entry per device (Windows lists each one
+    once per sound system, so a name alone can mean several)."""
+    import sounddevice as sd
+    api = sd.default.hostapi if isinstance(sd.default.hostapi, int) and sd.default.hostapi >= 0 else 0
+    return [(i, d["name"]) for i, d in enumerate(sd.query_devices())
+            if d["max_output_channels"] > 0 and d["hostapi"] == api]
+
+
 SLOTS = 12
 DEFAULT_NAMES = ["Airhorn", "Laugh", "Drums", "Bell", "Win", "Fail", "Intro", "Crowd", "Boo", "Ding", "Rimshot", "Outro"]
 EXTENSIONS = (".mp3", ".wav", ".ogg", ".flac")
@@ -203,15 +233,31 @@ class SoundBoard:
         outs = [(self.device, self.volume)]
         if self.device2 and self.device2 != self.device:
             outs.append((self.device2, self.volume2))
-        streams = []
+        streams, played, used = [], [], set()
         for dev, vol in outs:
             try:
-                streams.append(self._start(data * vol, rate, dev))
+                number = self._find(dev)
+                if number is not None and number in used:
+                    continue   # both settings mean the same device: once is enough
+                streams.append(self._start(data * vol, rate, number))
+                used.add(number)
+                played.append(dev or "the default output")
             except Exception as e:
                 log.warning("can't play %s on %s: %s", os.path.basename(path), dev or "the default output", e)
         with self._lock:
             self._streams = streams
-        log.info("playing %s on %s", os.path.basename(path), ", ".join(d or "the default output" for d, _ in outs[:len(streams)]) or "nothing")
+        log.info("playing %s on %s", os.path.basename(path), ", ".join(played) or "nothing")
+
+    @staticmethod
+    def _find(name):
+        """The number of the output saved as name; None is the system's default."""
+        if not name:
+            return None
+        outs = _outputs_now()
+        i = match_output(name, [n for _, n in outs])
+        if i is None:
+            raise RuntimeError("that output isn't connected")
+        return outs[i][0]
 
     @staticmethod
     def _start(data, rate, device):
@@ -248,15 +294,9 @@ class SoundBoard:
     def outputs(self):
         """Output device names (one entry per device, as Windows' sound settings list them)."""
         try:
-            import sounddevice as sd
             if not self._streams:
                 _fresh_devices()   # a headset plugged in since shows up
-            default_api = sd.default.hostapi if isinstance(sd.default.hostapi, int) else 0
-            names = []
-            for d in sd.query_devices():
-                if d["max_output_channels"] > 0 and d["hostapi"] == default_api and d["name"] not in names:
-                    names.append(d["name"])
-            return names
+            return list(dict.fromkeys(n for _, n in _outputs_now()))
         except Exception:
             return []
 
