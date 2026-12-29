@@ -132,6 +132,22 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 .glassPrev > div{position:absolute;left:0;top:0;width:480px;height:320px;transform:scale(.46);transform-origin:0 0;color:#fff;background-size:cover;font-family:Montserrat,"Segoe UI",sans-serif;font-weight:500}
 .glassPrev span{position:absolute;white-space:nowrap;line-height:1.2}
 .glassPrev i{position:absolute;box-sizing:border-box;border:1px solid rgba(255,255,255,.24);border-top-color:rgba(255,255,255,.42);border-radius:14px;background:linear-gradient(rgba(255,255,255,calc(.1*var(--fog,1))),rgba(255,255,255,calc(.03*var(--fog,1)))),rgba(14,18,34,var(--glass,.4));backdrop-filter:blur(calc(14px*var(--fog,1)))}
+textarea{border-radius:8px;border:2px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;padding:7px 8px;resize:none}
+#rmForm > .row > label:first-child,#rmForm .lab{width:52px;flex:none}
+.rmIc{width:36px;height:36px;border-radius:8px;background:var(--bg);display:flex;align-items:center;justify-content:center;flex:none}
+.rmIc svg,.rmPick svg,.rmPrev svg{fill:none;stroke:var(--accent);stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.rmPick{width:34px;height:34px;padding:0;border-radius:8px;border:2px solid var(--line);background:var(--bg);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.rmPick svg{stroke:var(--ink)}.rmPick[aria-pressed=true]{border-color:var(--accent)}
+.rmReady{border:0;border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;text-align:left;padding:14px;display:flex;gap:12px;align-items:center;cursor:pointer}
+.rmReady .rmIc{width:44px;height:44px}
+/* The big reminder card as on the deck (always dark), shrunk */
+.rmPrev{position:relative;width:242px;height:141px;overflow:hidden}
+.rmPrev > div{position:absolute;left:0;top:0;width:440px;height:256px;box-sizing:border-box;transform:scale(.55);transform-origin:0 0;background:#1A1F27;border-radius:8px;box-shadow:inset 0 0 0 3px #2E9BE8;color:#E8EAEE;font-family:Montserrat,"Segoe UI",sans-serif;font-weight:500}
+.rmPrev span,.rmPrev b,.rmPrev .eye{position:absolute;white-space:nowrap;line-height:1.2}
+.rmPrev .ic{left:16px;top:16px;width:56px;height:56px;border-radius:12px;background:#0E1116;display:flex;align-items:center;justify-content:center}.rmPrev svg{stroke:#2E9BE8}
+.rmPrev .eye{top:30px;width:19px;height:26px;border-radius:8px;background:#2E9BE8}
+.rmPrev #rmPNote{left:16px;top:83px;width:408px;height:72px;overflow:hidden;white-space:normal;overflow-wrap:anywhere;font-size:20px}
+.rmPrev b{top:191px;width:130px;height:48px;border-radius:8px;background:#2A313B;font-weight:500;font-size:20px;display:flex;align-items:center;justify-content:center}
 [hidden]{display:none!important}
 /* Scrollbars in the window's own colours (the Windows default is a light grey bar) */
 *{scrollbar-width:thin;scrollbar-color:var(--line) transparent}
@@ -447,8 +463,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
   </section>
 
   <section id="page-notify" hidden>
-    <div class="row"><h1 class="grow">Notifications</h1><label class="check small"><input type="checkbox" id="nOn"> Show on the deck</label></div>
-    <p class="small muted">A short card on the deck for 6 seconds. Pick what's worth it.</p>
+    <div class="row"><h1 class="vh">Notifications</h1><p class="small muted grow">A short card on the deck for 6 seconds. Pick what's worth it.</p><label class="check small"><input type="checkbox" id="nOn"> Show on the deck</label></div>
     <div class="card" id="nKept" style="flex-direction:row;align-items:center" hidden>
       <div style="flex:1;display:flex;flex-direction:column;gap:4px"><h2>Kept on the deck</h2><span class="small muted" id="nKeptMsg"></span></div>
       <button class="btn" id="nClear">Clear all</button>
@@ -473,6 +488,38 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
     <div class="card"><h2>Quiet</h2>
       <label class="check"><input type="checkbox" id="nGame"> Not while a game is in front <span class="small muted">(cards wait; the deck shows how many came in)</span></label>
       <label class="check"><input type="checkbox" id="nNight"> Not at night <span class="small muted">(the deck's night sleep hours)</span></label>
+    </div>
+  </section>
+
+  <!-- Reminders -->
+  <section id="page-remind" hidden>
+    <div class="row" style="flex-wrap:nowrap"><h1 class="vh">Reminders</h1>
+      <p class="small muted grow">The deck reminds you through the day. It keeps the list and its own clock, so this app can be closed. Up to 8.</p>
+      <button class="btn" id="rmPause">Pause for today</button><button class="btn primary" id="rmAdd">+ Add</button></div>
+    <span class="msg" id="rmTop" role="status" hidden></span>
+    <div id="rmStart" style="display:flex;flex-direction:column;gap:10px" hidden><h2>Pick one to start</h2>
+      <div id="rmReady" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px"></div>
+      <span class="small muted">You can change the times and add a note before it is saved.</span></div>
+    <div class="card" id="rmMine" hidden><div class="row"><h2 class="grow">My reminders</h2><span class="small muted" id="rmNext"></span></div><div id="rmList"></div></div>
+    <div class="card" id="rmEdit" hidden style="outline:1px solid var(--accent)">
+      <div class="row"><h2 class="grow" id="rmTitle"></h2><button class="btn small" id="rmDel" style="color:var(--bad)">Delete</button></div>
+      <div style="display:flex;gap:18px;flex-wrap:wrap">
+        <div style="flex:1;min-width:330px;display:flex;flex-direction:column;gap:10px" id="rmForm">
+          <div class="row"><label class="small muted" for="rmName">Name</label><input type="text" id="rmName" maxlength="23" style="width:240px"></div>
+          <div class="row"><span class="small muted lab">Icon</span><div class="row" id="rmIcons" role="group" aria-label="Icon" style="gap:4px"></div></div>
+          <div class="row" style="flex-wrap:nowrap"><label class="small muted" for="rmNote">Note</label><textarea id="rmNote" maxlength="100" rows="2" class="grow" placeholder="What to do, shown on the card"></textarea></div>
+          <div class="row"><label class="small muted" for="rmKind">Repeat</label><select id="rmKind"><option value="0">Every so often</option><option value="1">At a set time</option></select>
+            <select id="rmEvery" aria-label="How often"></select></div>
+          <div class="row"><label class="small muted" for="rmFrom" id="rmFromL">Between</label><input type="time" id="rmFrom" step="60"><span id="rmToBox" class="row"><span class="small muted">and</span><input type="time" id="rmTo" step="60" aria-label="Until"></span></div>
+          <div class="row"><span class="small muted lab">Days</span><div class="row" id="rmDays" role="group" aria-label="Days" style="gap:4px"></div><span class="small muted" id="rmDaysText"></span></div>
+        </div>
+        <div style="width:242px;flex:none;display:flex;flex-direction:column;gap:8px"><span class="small muted">On the deck</span>
+          <div class="rmPrev" aria-hidden="true"><div><span class="ic" id="rmPIcon"></span><span style="left:86px;top:18px;font-size:14px;color:#2E9BE8">Reminder</span><span id="rmPName" style="left:86px;top:37px;font-size:28px;max-width:236px;overflow:hidden;text-overflow:ellipsis"></span>
+            <i class="eye" style="left:355px"></i><i class="eye" style="left:387px"></i><span id="rmPNote"></span><span id="rmPWhen" style="left:16px;top:167px;font-size:14px;color:#7D8794"></span>
+            <b style="left:16px;background:#3CCB7F;color:#0E1116;border:3px solid #E8EAEE">&#10003; Done</b><b style="left:155px">In 10 min</b><b style="left:294px">Skip</b></div></div>
+          <span class="small muted" id="rmHint"></span></div>
+      </div>
+      <div class="row" style="justify-content:flex-end"><span class="msg grow" id="rmMsg" role="status"></span><button class="btn" id="rmClose">Close</button><button class="btn" id="rmTry">Try it on the deck</button><button class="btn primary" id="rmSave">Save to the deck</button></div>
     </div>
   </section>
 
@@ -550,7 +597,7 @@ const GROUPS = {
   keys: [["deckkeys", "Deck keys"], ["keys", "Keys per app"], ["sched", "Scheduled"], ["knobs", "Knobs"]],
   screen: [["layout", "Layout"], ["walls", "Wallpapers"]],
   sounds: [["sounds", "Sounds"], ["music", "Now playing"]],
-  notify: [["notify", "Notifications"]],
+  notify: [["notify", "Notifications"], ["remind", "Reminders"]],
   options: [["options", "Options"], ["about", "About"]],
 };
 const lastTab = {};   // an entry opens the tab you were last on
@@ -571,7 +618,7 @@ function show(p) {
   page = p;
   showTabs(p);
   document.querySelectorAll("main > section").forEach(s => s.hidden = s.id !== "page-" + p);
-  ({stats: loadStats, sounds: loadSounds, music: loadMusic, deckkeys: () => { dkWait = 0; loadIcons(true); fillSoundPicks().then(() => loadDeckKeys()).then(dkEditShow); }, keys: () => { loadIcons(true); fillSoundPicks().then(loadKeys); }, layout: loadLayout, walls: () => loadWalls(), knobs: loadKnobs, sched: () => loadSched(), notify: loadNotify, options: loadOptions, about: loadAbout})[p]?.();
+  ({stats: loadStats, sounds: loadSounds, music: loadMusic, deckkeys: () => { dkWait = 0; loadIcons(true); fillSoundPicks().then(() => loadDeckKeys()).then(dkEditShow); }, keys: () => { loadIcons(true); fillSoundPicks().then(loadKeys); }, layout: loadLayout, walls: () => loadWalls(), knobs: loadKnobs, sched: () => loadSched(), remind: () => loadReminds(), notify: loadNotify, options: loadOptions, about: loadAbout})[p]?.();
 }
 
 // ---- Deck, refreshed every second ----
@@ -593,6 +640,7 @@ async function tick() {
   if (page === "stats" && !cpuBusy) loadCpu();
   if (page === "walls") loadWalls();
   if (page === "notify") loadKept();
+  if (page === "remind") loadReminds();
   $("sGpu").textContent = pct(st.gpu); $("sGpuSub").textContent = [st.gput != null ? st.gput + "°C" : null, st.gpuname].filter(Boolean).join(", ");
   $("sRam").textContent = pct(st.ram); $("sRamSub").textContent = st.ramu != null ? `${st.ramu.toFixed(1)} of ${Math.round(st.ramt)} GB` : "";
   $("sNet").textContent = st.down != null ? st.down.toFixed(1) + " MB/s" : "-"; $("sNetSub").textContent = st.up != null ? `down, ${st.up.toFixed(1)} MB/s up` : "";
@@ -1372,6 +1420,120 @@ $("skRec").addEventListener("click", () => {
   };
   document.addEventListener("keydown", on, true);
 });
+
+// ---- Reminders ----
+const RM_ICONS = [["Stretch", '<circle cx="12" cy="4" r="2"/><path d="M4 5l8 5 8-5M12 10v5M12 15l-4 6M12 15l4 6"/>'],
+  ["Walking", '<circle cx="13.5" cy="4" r="2"/><path d="M12.5 8l-1.5 6 4 3 1 5M11 14l-2.5 7M12.5 8.5L8.5 10l-1 3.5M12.8 9l2.7 2.5 3 .5"/>'],
+  ["Water", '<path d="M12 3s6.5 7 6.5 11.5a6.5 6.5 0 0 1-13 0C5.5 10 12 3 12 3z"/><path d="M9 15a3 3 0 0 0 3 3"/>'],
+  ["Eye", '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'],
+  ["Weights", '<path d="M7 7v10M4 9v6M17 7v10M20 9v6M7 12h10"/>'],
+  ["Bell", '<path d="M6 9a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 21h4"/>']];
+const RM_READY = [["Stretch", 0, 45, 540, 1080], ["Move", 1, 120, 600, 1200], ["Drink water", 2, 60, 540, 1320],
+  ["Rest your eyes", 3, 20, 540, 1080], ["Workout", 4, 0, 1080, 1080], ["", 5, 60, 540, 1080]];
+const RM_EVERY = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360];
+let RM = null, rmShown = "", rmIdx = -1, rmIcon = 0, rmDays = 127, rmAdding = false;
+function rmSvg(i, size) { const s = el("span", {class: "rmIc"}); s.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${(RM_ICONS[i] || RM_ICONS[5])[1]}</svg>`; return s; }
+const rmMins = m => hm(Math.floor(m / 60), m % 60).replace(":00", "");
+const rmLen = m => m < 60 ? `${m} min` : (Math.floor(m / 60) + " h") + (m % 60 ? ` ${m % 60} min` : "");
+const rmClock = m => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const rmToMin = v => { const [h, m] = (v || "09:00").split(":").map(Number); return h * 60 + m; };
+function rmAt(t) {
+  const d = new Date(t * 1000), days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
+  return (days === 0 ? "" : days === 1 ? "tomorrow " : DAYNAMES[(d.getDay() + 6) % 7] + " ") + hm(d.getHours(), d.getMinutes());
+}
+async function loadReminds(data) {
+  RM = data || await api.remind_info();
+  const sig = JSON.stringify(RM) + rmAdding;
+  if (sig === rmShown) return;   // asked every second while open: redraw only when something changed
+  rmShown = sig;
+  const old = RM.connected && !RM.from_deck;
+  $("rmTop").hidden = RM.connected && !old; $("rmTop").className = "msg bad";
+  $("rmTop").textContent = old ? "The deck needs its new firmware for reminders." : "The deck isn't connected, so nothing can be changed. This is the last list it sent.";
+  $("rmMine").hidden = !RM.list.length; $("rmStart").hidden = !rmAdding && RM.list.length > 0;
+  $("rmAdd").hidden = !RM.list.length; $("rmAdd").disabled = RM.list.length >= 8;
+  $("rmPause").hidden = !RM.list.length; $("rmPause").textContent = RM.paused ? "Turn back on" : "Pause for today";
+  const next = RM.list.filter(e => e.on && e.next).sort((a, b) => a.next - b.next)[0];
+  $("rmNext").textContent = RM.paused ? "Paused until tomorrow" : next ? `Next: ${next.name}, ${rmAt(next.next)}` : "";
+  $("rmList").replaceChildren(...RM.list.map((e, i) => {
+    const sw = el("input", {type: "checkbox", "aria-label": `${e.name} on`}); sw.checked = e.on;
+    sw.addEventListener("change", () => { const l = RM.list.map(x => ({...x})); l[i].on = sw.checked; rmSend(l); });
+    return el("div", {class: "row", style: `flex-wrap:nowrap;gap:14px;border-top:1px solid var(--line);padding:9px 0;${e.on && !RM.paused ? "" : "opacity:.6"}`},
+      rmSvg(e.icon, 20),
+      el("div", {class: "grow", style: "display:flex;flex-direction:column;gap:2px"}, el("span", {}, e.name), el("span", {class: "small muted", style: "white-space:nowrap;overflow:hidden;text-overflow:ellipsis"}, e.note || "No note")),
+      el("div", {style: "width:215px;flex:none;display:flex;flex-direction:column;gap:2px"}, el("span", {}, e.daily ? hm(Math.floor(e.from / 60), e.from % 60) : "Every " + rmLen(e.every)),
+        el("span", {class: "small muted"}, (e.daily ? "" : `${rmMins(e.from)} - ${rmMins(e.to)}, `) + (e.daily ? daysText(e.days) : daysText(e.days).replace("Every", "every")) + (e.done ? ` · ${e.done} done` : ""))),
+      sw, el("button", {class: "btn small", onclick: () => rmOpen(i)}, "Edit"));
+  }));
+}
+function rmDayChips() {
+  $("rmDays").replaceChildren(...DAYNAMES.map((n, j) => el("button", {class: "chip", style: "width:30px;padding:0", "aria-pressed": String(!!(rmDays & (1 << j))), "aria-label": n,
+    onclick: () => { rmDays ^= 1 << j; rmDayChips(); $("rmDays").children[j].focus(); }}, n[0])));
+  $("rmDaysText").textContent = daysText(rmDays);
+}
+function rmIconChips() {
+  $("rmIcons").replaceChildren(...RM_ICONS.map(([n], j) => { const b = el("button", {class: "rmPick", "aria-pressed": String(j === rmIcon), "aria-label": n, title: n,
+    onclick: () => { rmIcon = j; rmIconChips(); rmPreview(); $("rmIcons").children[j].focus(); }}); b.append(...rmSvg(j, 18).childNodes); return b; }));
+}
+function rmPreview() {   // the card as the deck will draw it, and what only one of the two kinds shows
+  const daily = $("rmKind").value === "1";
+  $("rmEvery").hidden = daily; $("rmToBox").hidden = daily; $("rmFromL").textContent = daily ? "At" : "Between";
+  $("rmPIcon").replaceChildren(...rmSvg(rmIcon, 34).childNodes);
+  $("rmPName").textContent = $("rmName").value || "Name"; $("rmPNote").textContent = $("rmNote").value;
+  $("rmPWhen").textContent = daily ? "" : `Every ${rmLen(+$("rmEvery").value)}`;
+  $("rmHint").textContent = (daily ? "" : `The next one comes ${rmLen(+$("rmEvery").value)} after you press Done. `) + "Small card during a game, quiet during the deck's night sleep.";
+}
+function rmForm(e, title) {
+  rmIcon = e.icon; rmDays = e.days;
+  $("rmTitle").textContent = title; $("rmDel").hidden = rmIdx < 0;
+  $("rmName").value = e.name; $("rmNote").value = e.note; $("rmKind").value = e.daily ? "1" : "0";
+  if (!RM_EVERY.includes(e.every) && ![...$("rmEvery").options].some(o => +o.value === e.every)) $("rmEvery").append(el("option", {value: e.every}, rmLen(e.every)));
+  $("rmEvery").value = e.every; $("rmFrom").value = rmClock(e.from); $("rmTo").value = rmClock(e.to);
+  $("rmMsg").textContent = ""; rmDayChips(); rmIconChips(); rmPreview();
+  $("rmEdit").hidden = false; $("rmEdit").scrollIntoView({block: "nearest"});
+}
+function rmOpen(i) { rmIdx = i; rmAdding = false; loadReminds(RM); rmForm(RM.list[i], "Edit: " + RM.list[i].name); }
+function rmNew([name, icon, every, from, to]) {
+  rmIdx = -1; rmForm({icon, name, note: "", daily: !every, every: every || 60, from, to, days: 127}, name ? "New: " + name : "New reminder");
+  $(name ? "rmNote" : "rmName").focus();
+}
+function rmFromForm() {
+  const was = rmIdx >= 0 ? RM.list[rmIdx] : {on: true};
+  return {...was, icon: rmIcon, name: $("rmName").value.trim(), note: $("rmNote").value.trim(), daily: $("rmKind").value === "1", every: +$("rmEvery").value,
+    from: rmToMin($("rmFrom").value), to: rmToMin($("rmTo").value), days: rmDays};
+}
+function rmSay(msg, ok) { $("rmMsg").textContent = msg; $("rmMsg").className = "msg grow " + (ok ? "ok" : "bad"); }
+function rmWrong(e) {   // why it can't be saved, or ""
+  if (!e.name) return "Give it a name first.";
+  if (!e.days) return "Pick at least one day.";
+  if (!e.daily && e.from === e.to) return "The two times are the same.";
+  return "";
+}
+async function rmSend(list) {
+  const r = await api.remind_save(list);
+  rmSay(r.msg, r.ok); rmShown = "";   // a refused switch goes back to how it was
+  await loadReminds(r.info);
+  if (!r.ok) { $("rmTop").hidden = false; $("rmTop").textContent = r.msg; }
+  return r.ok;
+}
+RM_EVERY.forEach(m => $("rmEvery").append(el("option", {value: m}, rmLen(m))));
+RM_READY.forEach(r => { const b = el("button", {class: "rmReady", onclick: () => rmNew(r)}, rmSvg(r[1], 24),
+  el("span", {style: "display:flex;flex-direction:column;gap:3px"}, el("span", {}, r[0] || "Your own"), el("span", {class: "small muted"}, !r[0] ? "Any name, note and time" : r[2] ? "Every " + rmLen(r[2]) : "Once a day, " + hm(18, 0)))); $("rmReady").append(b); });
+for (const id of ["rmName", "rmNote", "rmKind", "rmEvery"]) $(id).addEventListener("input", rmPreview);
+$("rmAdd").addEventListener("click", () => { rmAdding = !rmAdding; $("rmEdit").hidden = true; loadReminds(RM); });
+$("rmClose").addEventListener("click", () => { $("rmEdit").hidden = true; });
+$("rmPause").addEventListener("click", async () => { const r = await api.remind_pause(!RM.paused); rmShown = ""; await loadReminds(r.info); });
+$("rmSave").addEventListener("click", async () => {
+  const e = rmFromForm(), bad = rmWrong(e);
+  if (bad) return rmSay(bad, false);
+  const l = RM.list.map(x => ({...x}));
+  if (rmIdx >= 0) l[rmIdx] = e; else l.push(e);
+  if (await rmSend(l)) { rmAdding = false; $("rmEdit").hidden = true; rmShown = ""; loadReminds(RM); }
+});
+$("rmDel").addEventListener("click", async () => {
+  if (rmIdx < 0 || !confirm(`Delete ${RM.list[rmIdx].name}?`)) return;
+  if (await rmSend(RM.list.filter((_, i) => i !== rmIdx))) $("rmEdit").hidden = true;
+});
+$("rmTry").addEventListener("click", async () => { const e = rmFromForm(); if (!e.name) return rmSay("Give it a name first.", false); const r = await api.remind_try(e); rmSay(r.msg, r.ok); });
 
 // ---- Notifications ----
 async function loadKept(k) {

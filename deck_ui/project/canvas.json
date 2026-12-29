@@ -1248,6 +1248,41 @@
    "w": 480,
    "h": 320,
    "title": "Night (new): nothing new, empty cards are left out"
+  },
+  "RemindDue.dc.html": {
+   "x": 0,
+   "y": 23440,
+   "w": 480,
+   "h": 320,
+   "title": "A reminder is due: Done, again in 10 min, or Skip"
+  },
+  "RemindGame.dc.html": {
+   "x": 560,
+   "y": 23440,
+   "w": 480,
+   "h": 320,
+   "title": "The same reminder during a game: a small card, the page stays visible"
+  },
+  "RemindDone.dc.html": {
+   "x": 1120,
+   "y": 23440,
+   "w": 480,
+   "h": 320,
+   "title": "After Done: the robot is happy, and when the next one comes"
+  },
+  "RemindList.dc.html": {
+   "x": 1680,
+   "y": 23440,
+   "w": 480,
+   "h": 320,
+   "title": "Settings, Reminders: next time and on or off"
+  },
+  "RemindPaused.dc.html": {
+   "x": 2240,
+   "y": 23440,
+   "w": 480,
+   "h": 320,
+   "title": "Paused for today: they come back by themselves tomorrow"
   }
  },
  "order": [
@@ -1427,7 +1462,12 @@
   "GlassNoteClear.dc.html",
   "SleepInfoCards.dc.html",
   "SleepInfoLine.dc.html",
-  "SleepInfoQuiet.dc.html"
+  "SleepInfoQuiet.dc.html",
+  "RemindDue.dc.html",
+  "RemindGame.dc.html",
+  "RemindDone.dc.html",
+  "RemindList.dc.html",
+  "RemindPaused.dc.html"
  ],
  "notes": {
   "snd2": {
@@ -1611,6 +1651,13 @@
    "text": "Clear notifications (Dec 3)",
    "kind": "title1",
    "maxW": 2200
+  },
+  "reminders": {
+   "x": 0,
+   "y": 23200,
+   "text": "Reminders: stretch, move, drink water, with a note (Dec 30)",
+   "kind": "title1",
+   "maxW": 2700
   }
  },
  "designSystems": []

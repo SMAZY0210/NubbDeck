@@ -3,6 +3,17 @@
 Things built but not yet checked on the real hardware, newest first. Tick them off as they pass;
 note anything odd next to the item.
 
+## Reminders
+
+- [ ] Add one in the PC app (Notifications, Reminders): it shows in the deck's Settings, Reminders with its next time
+- [ ] A real one comes at its time; Done, In 10 min and Skip each do what they say
+- [ ] During a game it's the small card, and Knob 4 (or a tap) on Done answers it
+- [ ] No answer for 2 minutes: the card goes and it's in the notifications
+- [ ] Pause for today: quiet, and they come back the next day with the counts at zero
+- [ ] A set-time one (Workout) comes at its time
+- [ ] The deck restarts: the list, next times and today's counts are still there
+- [ ] Nothing comes during night sleep
+
 ## Night screen with more info, and the headset's sounds
 
 Seen on the deck (Dec 20): clock, date, tomorrow's weather, "20 new", closed eyes and "z"s; Knob 4 wakes it to Home.

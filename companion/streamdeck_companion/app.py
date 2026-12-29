@@ -12,7 +12,7 @@ import threading
 import time
 from logging.handlers import RotatingFileHandler
 
-from .deck_link import DeckLink
+from .deck_link import DeckLink, clean_bytes
 from .media import MediaWatcher, cover_id, cover_lines, track_line
 from .sounds import SoundBoard
 from .audio import AudioControl, Target, friendly
@@ -58,6 +58,30 @@ def parse_sched(body):
     return {"on": bool(f.get("on", 1)), "h": f["h"], "m": f["m"], "days": f.get("days", 127), "cd": bool(f.get("cd", 1)),
             "kind": f.get("kind", 0), "mods": f.get("mods", 0), "code": f.get("code", 0), "key": f.get("key", -1),
             "name": name.strip(), "text": text[1:] if text.startswith(" ") else text}
+
+
+def remind_line(cmd, i, e):
+    """'rm <i> on= ic= daily= days= every= from= to= | name | note' (PROTOCOL.md)."""
+    return (f"{cmd} {i} on={1 if e.get('on', True) else 0} ic={int(e.get('icon', 0))} daily={1 if e.get('daily') else 0} "
+            f"days={int(e.get('days', 127))} every={int(e.get('every', 60))} from={int(e.get('from', 540))} to={int(e.get('to', 1080))} "
+            f"| {clean_bytes(e.get('name'), 23)} | {clean_bytes(e.get('note'), 100)}")
+
+
+def parse_remind(body):
+    head, _, rest = body.partition("|")
+    name, _, note = rest.partition("|")
+    f = {}
+    for kv in head.split()[2:]:
+        k, _, v = kv.partition("=")
+        try:
+            f[k] = int(v)
+        except ValueError:
+            pass
+    if "from" not in f or "every" not in f:
+        return None
+    return {"on": bool(f.get("on", 1)), "icon": f.get("ic", 0), "daily": bool(f.get("daily", 0)), "days": f.get("days", 127),
+            "every": f["every"], "from": f["from"], "to": f.get("to", 1080), "next": f.get("next", 0), "done": f.get("done", 0),
+            "name": name.strip(), "note": note.strip()}
 _crash_file = None
 
 
@@ -122,6 +146,9 @@ class Companion:
         self.layout_asked = 0.0
         self._sk_buf = []
         self._sk_asked = False
+        self.reminders = None            # the deck's reminders (None until it has told us)
+        self.reminders_paused = False    # paused for today
+        self._rm_buf = []
         self._front_sent = None          # the app the deck was last told is in front
         self._profile_at = 0.0           # when a key set last went to the deck
         self._hist = []           # (cpu, gpu, fps) each second since the last stats line
@@ -424,11 +451,31 @@ class Companion:
             self.settings.set("sched_last", last)
             log.info("scheduled key %d %s", i, parts[2])
             return
+        if parts and parts[0] == "rm" and len(parts) > 1:
+            # "rm <i> on= ic= daily= days= every= from= to= next= done= | name | note": one of the deck's reminders
+            if parts[1] == "0":
+                self._rm_buf = []
+            e = parse_remind(body)
+            if e is not None:
+                self._rm_buf.append(e)
+            return
+        if parts and parts[0] == "rme":
+            # "rme <n> paused=0|1": that was the whole list
+            try:
+                n = int(parts[1]) if len(parts) > 1 else len(self._rm_buf)
+            except ValueError:
+                n = len(self._rm_buf)
+            self.reminders, self._rm_buf = self._rm_buf[:n], []
+            self.reminders_paused = "paused=1" in parts
+            self.settings.set("reminders", self.reminders)
+            log.info("deck has %d reminders", len(self.reminders))
+            return
         if parts and parts[0] == "deck":
             if not self._sk_asked:
                 self._sk_asked = True
                 self._sk_buf = []
                 self.link.send("skget")      # the deck's scheduled keys, for the window
+                self.link.send("rmget")      # and its reminders
                 self.deck_icons = {}
                 self.link.send("iconsget")   # and the icons uploaded to it
                 self.deck_layout = {}
@@ -537,6 +584,30 @@ class Companion:
         if not self.link.connected:
             return False
         self.link.send(sched_line("sktry", 0, e))
+        return True
+
+    # ---- reminders (the deck keeps them and runs them on its own clock) ----
+    def remind_save(self, entries):
+        if not self.link.connected or self.reminders is None:   # None: firmware from before reminders
+            return False
+        for i, e in enumerate(entries):
+            self.link.send(remind_line("rm", i, e))
+        self.link.send(f"rme {len(entries)}")   # the deck answers with its list, next times included
+        self.reminders = entries
+        self.settings.set("reminders", entries)
+        return True
+
+    def remind_try(self, e):
+        if not self.link.connected or self.reminders is None:
+            return False
+        self.link.send(remind_line("rmtry", 0, e))
+        return True
+
+    def remind_pause(self, on):
+        if not self.link.connected or self.reminders is None:
+            return False
+        self.link.send(f"rmpause {1 if on else 0}")
+        self.reminders_paused = bool(on)
         return True
 
     def _stats_loop(self):

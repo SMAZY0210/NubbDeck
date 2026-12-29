@@ -17,6 +17,11 @@ ESPRESSIF_VID = 0x303A
 HELLO_EVERY_S = 10
 
 
+def clean_bytes(s, n):
+    """One line of text for a deck field: at most n bytes of UTF-8, never half a character."""
+    return " ".join(str(s or "").replace("|", "/").split()).encode("utf-8")[:n].decode("utf-8", "ignore")
+
+
 def find_deck_port(preferred="auto"):
     ports = list_ports.comports()
     if preferred and preferred != "auto":

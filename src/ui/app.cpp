@@ -30,6 +30,7 @@
 #include "../net/keys_web.h"
 #include "../net/device_auth.h"
 #include "../net/calendar.h"
+#include "remind_icons.h"
 #include "safe_serial.h"   // Serial that never waits (see the header)
 
 // The current theme's fonts (see tools/build_fonts.py)
@@ -50,7 +51,7 @@ enum Page { PAGE_HOME, PAGE_MONITOR, PAGE_SOUNDS, PAGE_TIMER, PAGE_SETTINGS, PAG
 enum Mode { MODE_NONE, MODE_HIGHLIGHT, MODE_FOCUS, MODE_LIST, MODE_WIFI, MODE_KEYS, MODE_PAIR, MODE_FORECAST, MODE_REMOTE,
             MODE_NOTES, MODE_NOTE, MODE_ABOUT };   // the notification hub (list, one opened) and Settings, About
 enum ListKind { LIST_THEME, LIST_CLOCK, LIST_COUNTRY, LIST_CITY, LIST_UNIT, LIST_FOCUS, LIST_BREAK, LIST_ROBOT, LIST_BLE, LIST_SLEEP,
-                LIST_TIMER, LIST_COUNTDOWN, LIST_WORLD, LIST_WORLD_COUNT, LIST_LOCKCLK, LIST_LOCKLAYOUT, LIST_SCHED, LIST_FONT, LIST_WALL, LIST_OPACITY, LIST_FOG };
+                LIST_TIMER, LIST_COUNTDOWN, LIST_WORLD, LIST_WORLD_COUNT, LIST_LOCKCLK, LIST_LOCKLAYOUT, LIST_SCHED, LIST_REMIND, LIST_FONT, LIST_WALL, LIST_OPACITY, LIST_FOG };
 
 static const uint8_t KNOB_MAIN = 3;   // Knob 4 drives the display
 
@@ -376,6 +377,39 @@ static SchedKey schedTry;             // "Try now" from the PC app
 static int schedPending = -1;         // counting down to this one (-1: none)
 static uint32_t schedRunAt = 0;
 static lv_obj_t *schedCard = nullptr, *schedCountLabel = nullptr, *schedRing = nullptr;
+
+// Reminders (stretch, drink water, ...): every so often between two times of day, or once a day at a
+// set time, each with a note. The PC app edits the list ('@rm' lines, then '@rme'); the deck keeps it
+// in flash and runs it on its own clock.
+struct Remind {
+    uint8_t on, icon, daily, days;   // icon: a RemindIcon; daily: once a day at `from`; days: bit 0 Monday
+    uint16_t every, from, to;        // minutes; from and to are minutes of the day
+    char name[24];
+    char note[101];
+};
+static const int REMIND_MAX = 8, REMIND_TRY = REMIND_MAX;   // the extra one is "Try it" from the PC app
+static const int REMIND_SNOOZE_MIN = 10;
+static const uint32_t REMIND_WAIT_MS = 120000;   // no answer for this long: it goes to the notifications
+static Remind *reminds = nullptr, *remindIn = nullptr;   // in PSRAM: the list, and one arriving
+static int remindCount = 0;
+static struct {
+    uint32_t day, pausedDay;         // which day the counts are for, and which day is paused (dayStamp)
+    uint32_t next[REMIND_MAX];       // when each is due (seconds since 1970)
+    uint16_t done[REMIND_MAX];       // Done presses today
+} remindSt;
+static int remindUp = -1;            // the one waiting for an answer (-1: none)
+static bool remindBig = false;       // as the big card (else the small one, during a game)
+static int remindSel = 0;            // the big card's highlighted button: Done, In 10 min, Skip
+static uint32_t remindShownMs = 0, remindDueAt = 0;
+static lv_obj_t *remindCard = nullptr, *remindBtn[3];
+static void remindAct(int what);
+static void remindMark();
+static void remindToggle(int row);
+static bool remindPaused();
+static void remindWhen(const Remind &e, char *b, size_t n);
+static void remindAt(char *b, size_t n, uint32_t at);
+static void remindNextText(char *b, size_t n);
+static lv_obj_t *remindIconAt(lv_obj_t *parent, int icon, int size, uint32_t color, int x, int y);
 static lv_obj_t *frontCard = nullptr;   // "Switched to ..." (a newer one may replace it)
 static void schedDaysText(char *b, size_t n, int d);
 static void schedNextText(char *b, size_t n);
@@ -2125,12 +2159,12 @@ static void soundsBlock(int x, int y, int w, int h) {
 }
 
 // Settings rows
-enum { SET_THEME, SET_FONT, SET_WALL, SET_OPACITY, SET_FOG, SET_CLOCK, SET_ROBOT, SET_SLEEP, SET_LOCKCLK, SET_CAL, SET_NOTES, SET_WORLD, SET_KEYS, SET_SCHED, SET_BLE, SET_PAIR, SET_WIFI, SET_REGION, SET_UNIT, SET_SERVER, SET_TOUCH, SET_ABOUT, SET_COUNT };
+enum { SET_THEME, SET_FONT, SET_WALL, SET_OPACITY, SET_FOG, SET_CLOCK, SET_ROBOT, SET_SLEEP, SET_LOCKCLK, SET_CAL, SET_NOTES, SET_WORLD, SET_KEYS, SET_SCHED, SET_REMIND, SET_BLE, SET_PAIR, SET_WIFI, SET_REGION, SET_UNIT, SET_SERVER, SET_TOUCH, SET_ABOUT, SET_COUNT };
 static const int VISIBLE_ROWS = 6;
 
 // The rows' order on screen (the PC app's Deck layout page changes it); their names in '@lay settings'
 static const char *SET_IDS[SET_COUNT] = {"theme", "font", "wallpaper", "opacity", "fog", "clockafter", "robot", "sleep", "lockclocks", "calendar", "notes", "world", "keys",
-                                         "sched", "bluetooth", "pair", "wifi", "region", "unit", "remote", "touch", "about"};
+                                         "sched", "remind", "bluetooth", "pair", "wifi", "region", "unit", "remote", "touch", "about"};
 static uint8_t setOrder[SET_COUNT];
 
 // "theme,wifi,...": the rows in this order. One that isn't named (new in an update) goes after the
@@ -2138,7 +2172,7 @@ static uint8_t setOrder[SET_COUNT];
 static void setOrderFrom(const char *list) {
     bool used[SET_COUNT] = {};
     int n = 0;
-    char b[200];
+    char b[260];
     strlcpy(b, list ? list : "", sizeof(b));
     char *save = nullptr;
     for (char *t = strtok_r(b, ",", &save); t; t = strtok_r(nullptr, ",", &save))
@@ -2212,6 +2246,7 @@ static int listCount() {
         case LIST_LOCKCLK: return 4;
         case LIST_LOCKLAYOUT: return 2;
         case LIST_SCHED: return max(1, schedCount);
+        case LIST_REMIND: return 1 + remindCount;   // Pause for today first
         default: return 2;
     }
 }
@@ -2238,17 +2273,65 @@ static const char *listTitle() {
         case LIST_LOCKCLK: return "Lock screen clocks";
         case LIST_LOCKLAYOUT: return "Layout";
         case LIST_SCHED: return "Scheduled keys";
+        case LIST_REMIND: return "Reminders";
         default: return "Temperature";
     }
 }
 
+// Reminders have taller rows (two lines each), so fewer fit
+static int listRows() { return listKind == LIST_REMIND ? 5 : VISIBLE_ROWS; }
+static int listPitch() { return listKind == LIST_REMIND ? 52 : 46; }
+
 // The first row shown: where a finger scrolled to, else two rows above the highlight
 static int listFirst() {
-    int maxFirst = max(0, listCount() - VISIBLE_ROWS);
+    int maxFirst = max(0, listCount() - listRows());
     return constrain(touchFirst >= 0 ? touchFirst : listSel - 2, 0, maxFirst);
 }
 
+// Settings, Reminders: Pause for today, then each one with its schedule, next time and a switch
+static void buildReminds() {
+    const ThemeColors &th = theme();
+    if (!remindCount) {
+        tapTarget(settingRow(36, "None yet", "Add them in the PC app", true), TT_BACK);
+        return;
+    }
+    bool paused = remindPaused();
+    int first = listFirst();
+    for (int i = 0; i < listRows() && first + i < listCount(); i++) {
+        int item = first + i;
+        bool hl = item == listSel, on = item ? reminds[item - 1].on && !paused : paused;
+        lv_obj_t *r = card(scr, 8, 34 + i * listPitch(), 464, 48, hl);
+        int o = hl && !glassy ? 3 : 0;   // a border moves what's inside; keep it still
+        char line[64], at[24] = "";
+        if (item) {
+            remindWhen(reminds[item - 1], line, sizeof(line));
+            if (on && remindSt.next[item - 1]) remindAt(at, sizeof(at), remindSt.next[item - 1]);
+        } else {
+            snprintf(line, sizeof(line), "All quiet until tomorrow");
+        }
+        remindIconAt(r, item ? reminds[item - 1].icon : RI_PAUSE, 24, on ? th.accent : th.muted, 12 - o, 12 - o);
+        text(r, F14, th.ink, LV_ALIGN_RIGHT_MID, -(64 - o), 0, at);
+        int w = 464 - 50 - 64 - 12 - (at[0] ? textWidth(F14, at) + 8 : 0);
+        lv_obj_t *n = text(r, F20, on ? th.ink : th.muted, LV_ALIGN_TOP_LEFT, 50 - o, 2 - o, item ? reminds[item - 1].name : "Pause for today");
+        oneLine(n);
+        lv_obj_set_width(n, w);
+        lv_obj_t *l = text(r, F14, th.muted, LV_ALIGN_TOP_LEFT, 50 - o, 27 - o, line);
+        oneLine(l);
+        lv_obj_set_width(l, w);
+        bool knob = item ? reminds[item - 1].on : paused;   // the switch keeps its place while paused
+        lv_obj_t *s = box(r, 412 - o, 13 - o, 40, 22, on ? th.accent : th.line, 11);
+        box(s, knob ? 21 : 3, 3, 16, 16, on ? th.surface : th.muted, 8);
+        tapTarget(r, TT_LIST, item);
+    }
+    text(scr, F14, th.muted, LV_ALIGN_TOP_LEFT, 12, 296,
+         paused ? "They come back by themselves tomorrow." : "Press to turn on or off. Change them in the PC app.");
+}
+
 static void buildList() {
+    if (listKind == LIST_REMIND) {
+        buildReminds();
+        return;
+    }
     int count = listCount();
     int first = listFirst();
     for (int i = 0; i < VISIBLE_ROWS && first + i < count; i++) {
@@ -2692,6 +2775,8 @@ static void buildSettings() {
     }
     char schedBuf[40];
     schedNextText(schedBuf, sizeof(schedBuf));
+    char remindBuf[40];
+    remindNextText(remindBuf, sizeof(remindBuf));
     char notesBuf[32];
     if (noteCount) snprintf(notesBuf, sizeof(notesBuf), "%d new, %d kept", notesUnread(), noteCount);
     else snprintf(notesBuf, sizeof(notesBuf), "None yet");
@@ -2710,6 +2795,7 @@ static void buildSettings() {
         {"World clocks", worldBuf},
         {"Keys", "Edit from your phone"},
         {"Scheduled keys", schedBuf},
+        {"Reminders", remindBuf},
         {"Bluetooth", !bluetoothOn ? "Off" : bleConnected() ? "On, connected" : "On"},
         {"Pair Bluetooth", "Add a laptop, phone or tablet"},
         {"Wi-Fi", wifiBuf},
@@ -3150,8 +3236,9 @@ static void buildRobotLock() {
 // The deck starts asleep: the robot dozes until Knob 4 is pressed (keys and knobs work meanwhile)
 static bool bootSleep = true;
 
-static bool nightNow() {
-    if (forceNight || bootSleep) return true;
+// The sleep hours themselves (reminders stay quiet then)
+static bool nightHours() {
+    if (forceNight) return true;
     int from = SLEEP_CHOICES[sleepChoice].from, to = SLEEP_CHOICES[sleepChoice].to;
     if (from < 0) return false;
     time_t now = time(nullptr);
@@ -3160,6 +3247,8 @@ static bool nightNow() {
     int h = t.tm_hour;
     return from <= to ? (h >= from && h < to) : (h >= from || h < to);   // e.g. 23 to 6 wraps midnight
 }
+
+static bool nightNow() { return bootSleep || nightHours(); }
 
 // A colour at a fraction of its brightness: the backlight can't dim, so the night screen draws darker
 static uint32_t dimmed(uint32_t c, float f) {
@@ -3949,7 +4038,7 @@ static void closeOverlay() {
 static void closeToast() {
     robotDelete(toastRobot);
     toastRobot = nullptr;
-    schedCard = schedCountLabel = schedRing = frontCard = nullptr;
+    schedCard = schedCountLabel = schedRing = frontCard = remindCard = nullptr;
     if (toastLayer) lv_obj_delete(toastLayer);
     toastLayer = nullptr;
     toastUntil = 0;
@@ -4552,6 +4641,10 @@ static void closeAlert() {
     alertLayer = nullptr;
     timerAlert = false;
     alertCloseOnly = false;
+    if (remindBig) {   // another alert took its place: it's still due, so it comes back after that one
+        remindBig = false;
+        remindUp = -1;
+    }
 }
 
 // The cell is nearly flat: a worried robot until Knob 4 is pressed or held
@@ -4590,6 +4683,468 @@ static void showCountdownAlert() {
     text(alertLayer, F14, th.muted, LV_ALIGN_TOP_MID, 0, 118, buf);
     lv_obj_t *b = box(alertLayer, 16, 150, 362, 42, th.warn);
     text(b, F20, th.bg, LV_ALIGN_CENTER, 0, 0, "Press Knob 4 to close");
+}
+
+// ---- Reminders ----
+
+static lv_obj_t *remindIconAt(lv_obj_t *parent, int icon, int size, uint32_t color, int x, int y) {
+    static lv_image_dsc_t dsc[2][RI_COUNT];
+    if (icon < 0 || icon >= RI_COUNT) icon = RI_BELL;
+    lv_image_dsc_t &d = dsc[size == 36][icon];
+    if (!d.data) {
+        d.header.magic = LV_IMAGE_HEADER_MAGIC;
+        d.header.cf = LV_COLOR_FORMAT_A8;
+        d.header.w = d.header.h = d.header.stride = size;
+        d.data_size = size * size;
+        d.data = size == 36 ? REMIND_ICONS_36[icon] : REMIND_ICONS_24[icon];
+    }
+    return tinted(parent, &d, color, x, y);
+}
+
+static uint32_t dayStamp(time_t at) {
+    struct tm t;
+    localtime_r(&at, &t);
+    return (uint32_t)(t.tm_year + 1900) * 1000 + t.tm_yday;
+}
+
+static bool remindPaused() { return remindSt.pausedDay && remindSt.pausedDay == dayStamp(time(nullptr)); }
+
+// Between its two times, on one of its days? (8 PM to 1 AM: after midnight still counts as the day before)
+static bool remindInWindow(const Remind &e, time_t at) {
+    struct tm t;
+    localtime_r(&at, &t);
+    int m = t.tm_hour * 60 + t.tm_min, wd = (t.tm_wday + 6) % 7;
+    if (e.from <= e.to) return (e.days & (1 << wd)) && m >= e.from && m <= e.to;
+    if (m >= e.from) return e.days & (1 << wd);
+    return m <= e.to && (e.days & (1 << ((wd + 6) % 7)));
+}
+
+// When it's due next, counting from `after` (0: never)
+static uint32_t remindNextFrom(const Remind &e, time_t after) {
+    if (!e.days) return 0;
+    if (!e.daily && remindInWindow(e, after + e.every * 60)) return after + e.every * 60;
+    struct tm t0;
+    localtime_r(&after, &t0);
+    for (int add = 0; add < 9; add++) {   // else the next time its hours start (or its set time)
+        struct tm t = t0;
+        t.tm_mday += add;
+        t.tm_hour = e.from / 60;
+        t.tm_min = e.from % 60;
+        t.tm_sec = 0;
+        t.tm_isdst = -1;
+        time_t at = mktime(&t);
+        if (at > after && (e.days & (1 << ((t.tm_wday + 6) % 7)))) return at;
+    }
+    return 0;
+}
+
+// "9 AM", or "9:30 AM"
+static void shortTime(char *b, size_t n, int m) {
+    if (m % 60) minutesText(b, n, m);
+    else hourText(b, n, m / 60);
+}
+
+// "Every 45 min, 9 AM - 6 PM", "Mon to Fri at 6:00 PM"
+static void remindWhen(const Remind &e, char *b, size_t n) {
+    char f[16], t[16], d[32];
+    if (e.daily) {
+        minutesText(f, sizeof(f), e.from);
+        schedDaysText(d, sizeof(d), e.days);
+        snprintf(b, n, "%s at %s", d, f);
+        return;
+    }
+    shortTime(f, sizeof(f), e.from);
+    shortTime(t, sizeof(t), e.to);
+    if (e.every < 60) snprintf(d, sizeof(d), "%d min", e.every);
+    else if (e.every % 60) snprintf(d, sizeof(d), "%d h %d min", e.every / 60, e.every % 60);
+    else snprintf(d, sizeof(d), "%d h", e.every / 60);
+    snprintf(b, n, "Every %s, %s - %s", d, f, t);
+}
+
+// "3:17 PM", with the day when it isn't today
+static void remindAt(char *b, size_t n, uint32_t at) {
+    time_t when = at;
+    struct tm t;
+    localtime_r(&when, &t);
+    char hm[16];
+    minutesText(hm, sizeof(hm), t.tm_hour * 60 + t.tm_min);
+    if (dayStamp(when) == dayStamp(time(nullptr))) snprintf(b, n, "%s", hm);
+    else snprintf(b, n, "%s %s", SHORT_DAYS[t.tm_wday], hm);
+}
+
+static void remindNextText(char *b, size_t n) {
+    if (!remindCount) { snprintf(b, n, "Add them in the PC app"); return; }
+    if (remindPaused()) { snprintf(b, n, "Paused for today"); return; }
+    int on = 0;
+    uint32_t next = 0;
+    for (int i = 0; i < remindCount; i++) {
+        if (!reminds[i].on || !reminds[i].days) continue;
+        on++;
+        if (remindSt.next[i] && (!next || remindSt.next[i] < next)) next = remindSt.next[i];
+    }
+    if (!on) { snprintf(b, n, "All off"); return; }
+    char at[24];
+    if (next) remindAt(at, sizeof(at), next);
+    if (next) snprintf(b, n, "%d on, next %s", on, at);
+    else snprintf(b, n, "%d on", on);
+}
+
+static void remindSaveState() {
+    File f = LittleFS.open("/remindst.bin", "w");
+    if (!f) return;
+    f.write((const uint8_t *)&remindSt, sizeof(remindSt));
+    f.close();
+}
+
+static void remindSave() {
+    File f = LittleFS.open("/remind.bin", "w");
+    if (f) {
+        uint8_t n = remindCount;
+        f.write(&n, 1);
+        f.write((const uint8_t *)reminds, sizeof(Remind) * remindCount);
+        f.close();
+    }
+    remindSaveState();
+}
+
+static void remindLoad() {
+    reminds = (Remind *)ps_calloc(REMIND_MAX + 1, sizeof(Remind));
+    remindIn = (Remind *)ps_calloc(REMIND_MAX, sizeof(Remind));
+    if (!reminds || !remindIn) return;
+    File f = LittleFS.exists("/remind.bin") ? LittleFS.open("/remind.bin", "r") : File();
+    if (f) {
+        uint8_t n = 0;
+        if (f.read(&n, 1) == 1 && n <= REMIND_MAX && f.size() == 1 + sizeof(Remind) * n) {
+            f.read((uint8_t *)reminds, sizeof(Remind) * n);
+            remindCount = n;
+            for (int i = 0; i < n; i++) reminds[i].name[23] = reminds[i].note[100] = 0;
+        }
+        f.close();
+    }
+    f = LittleFS.exists("/remindst.bin") ? LittleFS.open("/remindst.bin", "r") : File();
+    if (f) {
+        if (f.size() == sizeof(remindSt)) f.read((uint8_t *)&remindSt, sizeof(remindSt));
+        f.close();
+    }
+}
+
+// The list, for the PC app's window ("!rm" lines, then "!rme <n>")
+static void remindSendList() {
+    for (int i = 0; i < remindCount; i++) {
+        const Remind &e = reminds[i];
+        pcPrintf("!rm %d on=%u ic=%u daily=%u days=%u every=%u from=%u to=%u next=%lu done=%u | %s | %s\n", i, e.on, e.icon, e.daily,
+                 e.days, e.every, e.from, e.to, (unsigned long)remindSt.next[i], remindSt.done[i], e.name, e.note);
+    }
+    pcPrintf("!rme %d paused=%d\n", remindCount, remindPaused() ? 1 : 0);
+}
+
+static void remindChanged() {
+    remindSaveState();
+    if (pcConnected()) remindSendList();
+}
+
+// A press in Settings, Reminders: row 0 pauses them all for today
+static void remindToggle(int row) {
+    if (row == 0) {
+        if (!remindCount) return;
+        remindSt.pausedDay = remindPaused() ? 0 : dayStamp(time(nullptr));
+        Serial.printf("ui: reminders %s\n", remindPaused() ? "paused for today" : "back on");
+        remindChanged();
+        return;
+    }
+    if (row > remindCount) return;
+    Remind &e = reminds[row - 1];
+    e.on = !e.on;
+    remindSt.next[row - 1] = e.on ? remindNextFrom(e, time(nullptr)) : 0;
+    remindSave();
+    if (pcConnected()) remindSendList();
+    Serial.printf("ui: reminder %d %s\n", row - 1, e.on ? "on" : "off");
+}
+
+static void remindClose() {
+    if (remindBig) closeAlert();   // clears remindUp too
+    else if (remindCard) closeToast();
+    remindUp = -1;
+}
+
+// White edge on the big card's highlighted button
+static void remindMark() {
+    for (int i = 0; i < 3; i++) lv_obj_set_style_border_width(remindBtn[i], i == remindSel ? 3 : 0, 0);
+}
+
+static void remindHead(char *b, size_t n) {
+    char at[24];
+    remindAt(at, sizeof(at), remindDueAt);
+    snprintf(b, n, "Reminder, %s", at);
+}
+
+static void remindBigCard() {
+    const Remind &e = reminds[remindUp];
+    const ThemeColors &th = theme();
+    timerAlert = true;
+    alertLayer = card(lv_layer_top(), 20, 34, 440, 256);
+    lv_obj_set_style_border_color(alertLayer, col(th.accent), 0);
+    lv_obj_set_style_border_width(alertLayer, 3, 0);
+    lv_obj_t *badge = box(alertLayer, 13, 13, 56, 56, th.bg, 12);
+    remindIconAt(badge, e.icon, 36, th.accent, 10, 10);
+    char head[40], line[64];
+    remindHead(head, sizeof(head));
+    text(alertLayer, F14, th.accent, LV_ALIGN_TOP_LEFT, 83, 16, head);
+    lv_obj_t *n = text(alertLayer, F28, th.ink, LV_ALIGN_TOP_LEFT, 83, 34, e.name);
+    oneLine(n);
+    lv_obj_set_width(n, 236);
+    alertRobot = robotCreate(alertLayer, RB_LOOK, 326, 14, 0.2f, th.accent, th.surface, 0);
+    lv_obj_t *t = text(alertLayer, F20, th.ink, LV_ALIGN_TOP_LEFT, 13, 80, e.note);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_obj_set_size(t, 408, 3 * lv_font_get_line_height(F20));
+    int done = remindUp < REMIND_MAX ? remindSt.done[remindUp] : 0;
+    if (remindUp == REMIND_TRY) {
+        snprintf(line, sizeof(line), "Just a try from the PC app");
+    } else {
+        remindWhen(e, line, sizeof(line));
+        char *comma = strchr(line, ',');   // "Every 45 min", without its hours
+        if (comma && !e.daily) *comma = 0;
+        size_t l = strlen(line);
+        if (done) snprintf(line + l, sizeof(line) - l, ". Done %d time%s today.", done, done == 1 ? "" : "s");
+    }
+    lv_obj_t *f = text(alertLayer, F14, th.muted, LV_ALIGN_TOP_LEFT, 13, 164, line);
+    oneLine(f);
+    lv_obj_set_width(f, 408);
+    static const char *NAMES[3] = {LV_SYMBOL_OK " Done", "In 10 min", "Skip"};
+    for (int i = 0; i < 3; i++) {
+        remindBtn[i] = box(alertLayer, 13 + i * 139, 188, 130, 48, i ? th.line : th.ok);
+        lv_obj_set_style_border_color(remindBtn[i], col(th.ink), 0);
+        lv_obj_t *l = text(remindBtn[i], F20, i ? th.ink : th.bg, LV_ALIGN_CENTER, 0, 0, NAMES[i]);
+        if (i == 1) setFitted(l, 116, {"In 10 min", "10 min"});
+    }
+    remindMark();
+}
+
+// During a game: along the top, so the page stays visible. Another card can replace it; it comes back.
+static void remindSmallCard() {
+    const Remind &e = reminds[remindUp];
+    closeToast();
+    const ThemeColors &th = theme();
+    toastLayer = card(lv_layer_top(), 40, 6, 400, 80);
+    lv_obj_set_style_border_color(toastLayer, col(th.accent), 0);
+    lv_obj_set_style_border_width(toastLayer, 2, 0);
+    lv_obj_t *badge = box(toastLayer, 10, 14, 48, 48, th.bg, 12);
+    remindIconAt(badge, e.icon, 24, th.accent, 12, 12);
+    char head[40];
+    remindHead(head, sizeof(head));
+    const struct { const lv_font_t *f; uint32_t c; int y; const char *s; } L[] = {{F14, th.accent, 6, head}, {F20, th.ink, 24, e.name}, {F14, th.muted, 50, e.note}};
+    for (auto &l : L) {
+        lv_obj_t *o = text(toastLayer, l.f, l.c, LV_ALIGN_TOP_LEFT, 70, l.y, l.s);
+        oneLine(o);
+        lv_obj_set_width(o, 220);
+    }
+    lv_obj_t *b = box(toastLayer, 304, 12, 80, 52, th.ok);
+    text(b, F20, th.bg, LV_ALIGN_CENTER, 0, 0, "Done");
+    toastUntil = remindShownMs + REMIND_WAIT_MS + 5000;   // checkReminds closes it before this
+    remindCard = toastLayer;
+}
+
+static void remindShow(int i) {
+    pendingLockAt = 0;
+    closeOverlay();
+    if (!gameActive()) closeAlert();
+    remindUp = i;
+    remindSel = 0;
+    remindShownMs = millis();
+    remindDueAt = (uint32_t)time(nullptr);
+    remindBig = !gameActive();
+    if (remindBig) remindBigCard();
+    else remindSmallCard();
+    Serial.printf("ui: reminder %d due (%s card)\n", i, remindBig ? "big" : "small");
+}
+
+// Done (0), again in 10 min (1) or skip (2)
+static void remindAct(int what) {
+    if (remindUp < 0) return;
+    int i = remindUp;
+    bool big = remindBig, real = i != REMIND_TRY;
+    const Remind &e = reminds[i];
+    time_t now = time(nullptr);
+    remindClose();
+    if (real) {
+        if (what == 0) remindSt.done[i]++;
+        remindSt.next[i] = what == 1 ? (uint32_t)now + REMIND_SNOOZE_MIN * 60 : remindNextFrom(e, now);
+        remindChanged();
+    }
+    if (big && !(locked && sleepShown)) rebuild();   // the sleeping robot isn't disturbed
+    Serial.printf("ui: reminder %d %s\n", i, what == 0 ? "done" : what == 1 ? "in 10 min" : "skipped");
+    if (what == 2) return;
+    closeToast();   // a notification that came over it
+    const ThemeColors &th = theme();
+    uint32_t tone = what == 0 ? th.ok : th.accent;
+    toastLayer = card(lv_layer_top(), 40, 6, 400, 80);
+    lv_obj_set_style_border_color(toastLayer, col(tone), 0);
+    lv_obj_set_style_border_width(toastLayer, 2, 0);
+    toastRobot = robotCreate(toastLayer, what == 0 ? RB_HAPPY : RB_WINK, 10, 12, 0.2f, th.accent, th.surface, TOAST_MS);
+    char a[40], b[40], c[48], at[24] = "";
+    if (real && remindSt.next[i]) remindAt(at, sizeof(at), remindSt.next[i]);
+    snprintf(a, sizeof(a), what == 0 ? "%s done" : "%s", e.name);
+    if (what == 1) snprintf(b, sizeof(b), "Again in %d min", REMIND_SNOOZE_MIN);
+    else if (!real) snprintf(b, sizeof(b), "Nice!");
+    else if (remindSt.done[i] == 1) snprintf(b, sizeof(b), "First one today, nice!");
+    else snprintf(b, sizeof(b), "%d today, nice!", remindSt.done[i]);
+    if (at[0]) snprintf(c, sizeof(c), "%s %s", what == 0 ? "Next one:" : "At", at);
+    else snprintf(c, sizeof(c), "%s", real ? "" : "Just a try");
+    const struct { const lv_font_t *f; uint32_t c; int y; const char *s; } L[] = {{F14, tone, 6, a}, {F20, th.ink, 24, b}, {F14, th.muted, 50, c}};
+    for (auto &l : L) {
+        lv_obj_t *o = text(toastLayer, l.f, l.c, LV_ALIGN_TOP_LEFT, 118, l.y, l.s);
+        oneLine(o);
+        lv_obj_set_width(o, 270);
+    }
+    toastUntil = millis() + TOAST_MS;
+}
+
+// Nobody answered for 2 minutes: it goes to the notifications, and the next one counts from when it came
+static void remindMissed() {
+    int i = remindUp;
+    char head[40];
+    remindHead(head, sizeof(head));
+    remindClose();
+    Serial.printf("ui: reminder %d not answered\n", i);
+    if (i != REMIND_TRY) {
+        remindSt.next[i] = remindNextFrom(reminds[i], remindDueAt);
+        remindChanged();
+        notesAdd("rem", head, reminds[i].name, reminds[i].note);
+    }
+    if (!controlsUp && !timerAlert && !(locked && sleepShown)) rebuild();
+}
+
+// The deck has no clock chip: until the internet sets it, the time is the firmware's build time.
+// A jump against millis() means it's been set; without Wi-Fi, reminders start after 3 minutes anyway.
+static bool remindClockSet() {
+    static bool ok = false;
+    static int64_t base = 0;
+    int64_t off = (int64_t)time(nullptr) - millis() / 1000;
+    if (!base) base = off;
+    if (!ok) ok = llabs(off - base) > 90 || millis() > 180000;
+    return ok;
+}
+
+// Polled from appUpdate, once a second
+static void checkReminds() {
+    if (!reminds || !remindIn) return;
+    if (remindUp >= 0) {
+        if (millis() - remindShownMs > REMIND_WAIT_MS) remindMissed();
+        else if (!remindBig && !toastLayer && !controlsUp) remindSmallCard();
+        return;
+    }
+    if (!remindClockSet()) return;
+    time_t now = time(nullptr);
+    uint32_t day = dayStamp(now);
+    bool changed = false;
+    if (remindSt.day != day) {   // a new day: the counts start again
+        remindSt.day = day;
+        memset(remindSt.done, 0, sizeof(remindSt.done));
+        changed = true;
+    }
+    static const char *tz = nullptr;
+    if (tz && tz != city().tz) memset(remindSt.next, 0, sizeof(remindSt.next));   // another city: work the times out again
+    tz = city().tz;
+    bool paused = remindPaused(), quiet = paused || nightHours();
+    for (int i = 0; i < remindCount; i++) {
+        const Remind &e = reminds[i];
+        uint32_t &next = remindSt.next[i];
+        if (!e.on || !e.days) continue;
+        if (!next || next > (uint32_t)now + 9 * 86400) {
+            next = remindNextFrom(e, now);
+            changed = true;
+        } else if (next <= (uint32_t)now) {
+            if (quiet || now - next > 15 * 60) {   // night, paused, or the deck was off when it was due
+                if (!quiet && e.daily) {
+                    char at[24], head[40];
+                    remindAt(at, sizeof(at), next);
+                    snprintf(head, sizeof(head), "Reminder missed, %s", at);
+                    notesAdd("rem", head, e.name, e.note);
+                }
+                next = remindNextFrom(e, now);
+                changed = true;
+            } else if (!timerAlert && !controlsUp && !toastLayer) {   // else it waits for that to go
+                remindShow(i);
+                break;
+            }
+        }
+    }
+    if (changed) remindChanged();
+}
+
+// One "@rm" or "@rmtry" line from the PC app
+static void remindLine(int i, char *fields, char *text, bool tryIt) {
+    if (!reminds || !remindIn) return;
+    Remind e = {};
+    e.on = 1;
+    e.days = 127;
+    e.every = 60;
+    e.from = 9 * 60;
+    e.to = 18 * 60;
+    char *save = nullptr;
+    for (char *kv = strtok_r(fields, " ", &save); kv; kv = strtok_r(nullptr, " ", &save)) {
+        char *eq = strchr(kv, '=');
+        if (!eq) continue;
+        *eq = 0;
+        int v = atoi(eq + 1);
+        if (!strcmp(kv, "on")) e.on = v ? 1 : 0;
+        else if (!strcmp(kv, "ic")) e.icon = v >= 0 && v < RI_PAUSE ? v : RI_BELL;
+        else if (!strcmp(kv, "daily")) e.daily = v ? 1 : 0;
+        else if (!strcmp(kv, "days")) e.days = v & 127;
+        else if (!strcmp(kv, "every")) e.every = constrain(v, 5, 720);
+        else if (!strcmp(kv, "from")) e.from = constrain(v, 0, 1439);
+        else if (!strcmp(kv, "to")) e.to = constrain(v, 0, 1439);
+    }
+    if (text) {
+        char *bar = strchr(text, '|');
+        if (bar) *bar = 0;
+        char *end = text + strlen(text);
+        while (end > text && end[-1] == ' ') *--end = 0;
+        strlcpy(e.name, text, sizeof(e.name));
+        if (bar) strlcpy(e.note, bar[1] == ' ' ? bar + 2 : bar + 1, sizeof(e.note));
+    }
+    if (!tryIt) {
+        if (i >= 0 && i < REMIND_MAX) remindIn[i] = e;
+        return;
+    }
+    if ((remindUp >= 0 && remindUp != REMIND_TRY) || controlsUp || (timerAlert && !remindBig)) return;   // a real one is up
+    remindClose();
+    closeToast();
+    reminds[REMIND_TRY] = e;
+    remindShow(REMIND_TRY);
+}
+
+// "@rme <n>": the new list is complete. One that kept its name keeps today's count, and its next
+// time too if its schedule is the same.
+static void remindTake(int n) {
+    if (!reminds || !remindIn) return;
+    n = constrain(n, 0, REMIND_MAX);
+    if (remindUp >= 0) remindClose();
+    time_t now = time(nullptr);
+    uint32_t next[REMIND_MAX] = {};
+    uint16_t done[REMIND_MAX] = {};
+    for (int i = 0; i < n; i++) {
+        const Remind &e = remindIn[i];
+        for (int k = 0; k < remindCount; k++) {
+            const Remind &o = reminds[k];
+            if (strcmp(o.name, e.name)) continue;
+            done[i] = remindSt.done[k];
+            if (o.on && o.daily == e.daily && o.days == e.days && o.from == e.from && (e.daily || (o.every == e.every && o.to == e.to)))
+                next[i] = remindSt.next[k];
+            break;
+        }
+        if (!e.on) next[i] = 0;
+        else if (!next[i]) next[i] = remindNextFrom(e, now);
+    }
+    memcpy(reminds, remindIn, sizeof(Remind) * n);
+    memcpy(remindSt.next, next, sizeof(next));
+    memcpy(remindSt.done, done, sizeof(done));
+    remindCount = n;
+    if (listKind == LIST_REMIND) listSel = min(listSel, n);
+    remindSave();
+    remindSendList();
+    Serial.printf("ui: %d reminders\n", n);
+    if (!locked && !controlsUp && !timerAlert) rebuild();
 }
 
 // Shown when a phase ends; Knob 4 press starts the next one, hold just closes it
@@ -4847,6 +5402,11 @@ static void openList(ListKind k, int current) {
 }
 
 static void mainTurn(int delta) {
+    if (remindBig) {   // the reminder's buttons
+        remindSel = constrain(remindSel + delta, 0, 2);
+        remindMark();
+        return;
+    }
     if (locked || controlsUp || timerAlert) return;
     touchFirst = -1;
     switch (mode) {
@@ -4889,6 +5449,10 @@ static void mainTurn(int delta) {
 static void mainPress() {
     touchFirst = -1;
     int row = 0;   // Settings: which row the highlight is on
+    if (remindBig || remindCard) {   // a reminder: the highlighted button, or Done on the small card
+        if (millis() - remindShownMs > 500) remindAct(remindBig ? remindSel : 0);   // not a press meant for the page
+        return;
+    }
     if (timerAlert && alertCloseOnly) {
         closeAlert();
         rebuild();
@@ -5012,6 +5576,8 @@ static void mainPress() {
                 openList(LIST_BLE, bluetoothOn ? 0 : 1);
             } else if (row == SET_SCHED) {
                 openList(LIST_SCHED, 0);
+            } else if (row == SET_REMIND) {
+                openList(LIST_REMIND, remindCount ? 1 : 0);
             } else if (row == SET_NOTES) {
                 mode = MODE_NOTES;
                 noteSel = 0;
@@ -5117,6 +5683,9 @@ static void mainPress() {
                         if (pcConnected()) schedSendList();
                         Serial.printf("ui: scheduled key %s %s\n", sched[listSel].name, sched[listSel].on ? "on" : "off");
                     }
+                    break;
+                case LIST_REMIND:   // a press turns one on or off (or pauses them all today); the list stays open
+                    remindToggle(listSel);
                     break;
                 case LIST_BLE:
                     bluetoothOn = listSel == 0;
@@ -5224,6 +5793,10 @@ static void mainPress() {
 
 static void mainHold() {
     touchFirst = -1;
+    if (remindBig || remindCard) {
+        remindAct(2);   // skip
+        return;
+    }
     if (timerAlert && alertCloseOnly) {
         closeAlert();
         rebuild();
@@ -5411,9 +5984,20 @@ static void touchTap(int x, int y) {
                 Serial.printf("ui: scheduled key %s cancelled\n", sched[schedPending].name);
                 schedPending = -1;
             }
-            closeToast();
+            if (remindCard) remindAct(x >= a.x2 - 104 ? 0 : 2);   // Done, or just close it
+            else closeToast();
             return;
         }
+    }
+    if (remindBig) {   // only its buttons answer it
+        for (int i = 0; i < 3; i++) {
+            lv_area_t a;
+            lv_obj_get_coords(remindBtn[i], &a);
+            if (x < a.x1 - 3 || x > a.x2 + 4 || y < a.y1 - 8 || y > a.y2 + 12) continue;
+            if (millis() - remindShownMs > 500) remindAct(i);
+            return;
+        }
+        return;
     }
     const TouchTarget *hit = nullptr;
     for (int i = touchTargetCount - 1; i >= 0 && !hit; i--)   // later targets are drawn on top
@@ -5495,7 +6079,7 @@ static bool touchCanDrag() {
     return mode == MODE_LIST || (page == PAGE_SETTINGS && (mode == MODE_NONE || mode == MODE_HIGHLIGHT));
 }
 static int touchDragFirst() { return mode == MODE_LIST ? listFirst() : settingsFirst(); }
-static int touchDragMax() { return mode == MODE_LIST ? max(0, listCount() - VISIBLE_ROWS) : SET_COUNT - VISIBLE_ROWS; }
+static int touchDragMax() { return mode == MODE_LIST ? max(0, listCount() - listRows()) : SET_COUNT - VISIBLE_ROWS; }
 
 // Polled from appUpdate. The XPT2046 has no interrupt line wired, so it's read every 20 ms.
 static void touchLoop() {
@@ -5508,7 +6092,7 @@ static void touchLoop() {
     static int16_t x0, y0, lx, ly;
     static uint32_t t0;
     static int upCount = 0, dragBase = 0;
-    const int ROW = 46, TAP_MOVE = 14, SWIPE_MIN = 50;
+    const int ROW = mode == MODE_LIST ? listPitch() : 46, TAP_MOVE = 14, SWIPE_MIN = 50;
     int16_t x, y;
     if (touchReadPoint(x, y)) {
         upCount = 0;
@@ -5730,6 +6314,18 @@ static void handlePcLine(char *line) {
         if (page == PAGE_SETTINGS && !locked && !controlsUp && !timerAlert) rebuild();
     } else if (!strcmp(cmd, "skget")) {
         schedSendList();
+    } else if (!strcmp(cmd, "rm") || !strcmp(cmd, "rmtry")) {   // "rm <i> on= ic= daily= days= every= from= to= | name | note"
+        char *is = strtok_r(nullptr, " ", &save);
+        remindLine(is ? atoi(is) : -1, save, text, !strcmp(cmd, "rmtry"));
+    } else if (!strcmp(cmd, "rme")) {   // "rme <n>": the list is complete; keep it
+        char *t = strtok_r(nullptr, " ", &save);
+        remindTake(t ? atoi(t) : 0);
+    } else if (!strcmp(cmd, "rmget")) {
+        remindSendList();
+    } else if (!strcmp(cmd, "rmpause")) {   // "rmpause 1": quiet until tomorrow
+        char *t = strtok_r(nullptr, " ", &save);
+        if (remindPaused() != (t && *t == '1')) remindToggle(0);
+        if (page == PAGE_SETTINGS && !locked && !controlsUp && !timerAlert) rebuild();
     } else if (!strcmp(cmd, "notecount")) {   // notifications held while a game is in front
         char *t = strtok_r(nullptr, " ", &save);
         int n = t ? atoi(t) : 0;
@@ -6509,6 +7105,7 @@ void appBegin() {
     remoteBegin();
     hidSetRemote([]() { return remoteLinkActive(); }, pcSendLine);
     notesLoad();   // the hub's notifications from before the restart
+    remindLoad();
     sndPicsLoad();   // the sounds' pictures
     glassBegin();    // the user's wallpapers
     hidSetSoundHandler([](int i) {   // a key set to a sound plays it, as the Sounds page does
@@ -6657,6 +7254,11 @@ void appUpdate() {
     if (now - schedCheckedAt >= 200) {
         schedCheckedAt = now;
         checkSched();
+    }
+    static uint32_t remindCheckedAt = 0;
+    if (now - remindCheckedAt >= 1000) {
+        remindCheckedAt = now;
+        checkReminds();
     }
 
     crumb(CR_CAL);

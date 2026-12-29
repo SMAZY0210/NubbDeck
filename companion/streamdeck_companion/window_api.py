@@ -7,6 +7,7 @@ import time
 
 from . import layout
 from .audio import SKIP, friendly
+from .deck_link import clean_bytes
 from .profiles import IGNORED
 from .sounds import DEFAULT_NAMES, match_output
 
@@ -589,6 +590,40 @@ class WindowApi:
     def sched_try(self, e):
         ok = self._app.sched_try(self._sched_clean(e))
         return {"ok": ok, "msg": "The deck pressed it." if ok else "The deck isn't connected."}
+
+    # ---- Reminders ----
+    def remind_info(self):
+        a = self._app
+        known = a.reminders is not None
+        return {"list": [dict(e) for e in (a.reminders if known else a.settings.get("reminders") or [])],
+                "connected": a.link.connected, "from_deck": known, "paused": known and a.reminders_paused}
+
+    @staticmethod
+    def _remind_clean(e):
+        def num(k, d, lo, hi):
+            return max(lo, min(hi, int(e.get(k, d))))
+        return {"on": bool(e.get("on", True)), "icon": num("icon", 5, 0, 5), "daily": bool(e.get("daily")), "days": num("days", 127, 0, 127),
+                "every": num("every", 60, 5, 720), "from": num("from", 540, 0, 1439), "to": num("to", 1080, 0, 1439),
+                "next": int(e.get("next") or 0), "done": int(e.get("done") or 0),
+                "name": clean_bytes(e.get("name"), 23) or "Reminder", "note": clean_bytes(e.get("note"), 100)}
+
+    def _remind_no(self):
+        return ("The deck needs its new firmware for reminders." if self._app.link.connected
+                else "The deck isn't connected, so nothing was changed.")
+
+    def remind_save(self, entries):
+        clean = [self._remind_clean(e) for e in (entries or [])][:8]
+        if not self._app.remind_save(clean):
+            return {"ok": False, "msg": self._remind_no()}
+        return {"ok": True, "msg": "Saved on the deck.", "info": self.remind_info()}
+
+    def remind_try(self, e):
+        ok = self._app.remind_try(self._remind_clean(e))
+        return {"ok": ok, "msg": "Look at the deck." if ok else self._remind_no()}
+
+    def remind_pause(self, on):
+        ok = self._app.remind_pause(bool(on))
+        return {"ok": ok, "msg": "" if ok else self._remind_no(), "info": self.remind_info()}
 
     # ---- From anywhere (Options) ----
     def remote_info(self):

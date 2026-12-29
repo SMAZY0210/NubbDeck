@@ -30,7 +30,7 @@ DEFAULTS = {
 }
 SETTINGS = [("theme", "Theme"), ("font", "Font"), ("wallpaper", "Wallpaper"), ("opacity", "Card opacity"), ("fog", "Fog"), ("clockafter", "Clock after"), ("robot", "Robot face"), ("sleep", "Night sleep"),
             ("lockclocks", "Lock screen clocks"), ("calendar", "Calendar"), ("notes", "Notifications"), ("world", "World clocks"),
-            ("keys", "Keys"), ("sched", "Scheduled keys"), ("bluetooth", "Bluetooth"), ("pair", "Pair Bluetooth"), ("wifi", "Wi-Fi"),
+            ("keys", "Keys"), ("sched", "Scheduled keys"), ("remind", "Reminders"), ("bluetooth", "Bluetooth"), ("pair", "Pair Bluetooth"), ("wifi", "Wi-Fi"),
             ("region", "Region"), ("unit", "Temperature"), ("remote", "From anywhere"), ("touch", "Touch"), ("about", "About")]
 
 

@@ -240,6 +240,20 @@
    "w": 960,
    "h": 900,
    "title": "Notifications: clear what the deck keeps"
+  },
+  "Reminders.dc.html": {
+   "x": 0,
+   "y": 12180,
+   "w": 960,
+   "h": 890,
+   "title": "Reminders: a new tab under Notifications, with the list and the editor"
+  },
+  "RemindersStart.dc.html": {
+   "x": 1040,
+   "y": 12180,
+   "w": 960,
+   "h": 520,
+   "title": "No reminders yet: pick a ready-made one or make your own"
   }
  },
  "order": [
@@ -275,7 +289,9 @@
   "MenuKeys.dc.html",
   "MenuScreen.dc.html",
   "ScreenFog.dc.html",
-  "NotifyClear.dc.html"
+  "NotifyClear.dc.html",
+  "Reminders.dc.html",
+  "RemindersStart.dc.html"
  ],
  "notes": {
   "window": {
@@ -345,6 +361,13 @@
    "x": 0,
    "y": 10560,
    "text": "Fog, and clear notifications (Dec 3)",
+   "kind": "title1",
+   "maxW": 2000
+  },
+  "reminders": {
+   "x": 0,
+   "y": 11940,
+   "text": "Reminders (Dec 30)",
    "kind": "title1",
    "maxW": 2000
   }

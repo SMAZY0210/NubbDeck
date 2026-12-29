@@ -120,6 +120,19 @@ The stats line `@s` also carries `mic=0|1`: the PC's default microphone is muted
 | `@sktry ...` | PC to deck | "Try now": press it at once (the same fields as `@sk`). |
 | `!skrun <i> ran\|missed` | deck to PC | A scheduled key's time came; missed: nothing was connected to receive keys. |
 
+## Reminders
+
+| Line | Direction | Meaning |
+|---|---|---|
+| `@rm <i> on=0\|1 ic=<0-5> daily=0\|1 days=<bits> every=<min> from=<min> to=<min> \| <name> \| <note>` | PC to deck | One reminder (0-7). ic: stretch, move, water, eyes, workout, bell. from and to: minutes of the day. daily 0: every `every` minutes (5-720) between from and to; daily 1: once a day at from. days: bit 0 Monday to bit 6 Sunday. Name up to 23 bytes, note up to 100. |
+| `@rme <n>` | PC to deck | The list is complete: the deck keeps these n in flash, runs them on its own clock and answers with its list. |
+| `@rmget` | PC to deck | Asks for the list (once per connection). |
+| `!rm ... next=<seconds since 1970, 0 none> done=<today> \| <name> \| <note>` / `!rme <n> paused=0\|1` | deck to PC | The deck's list; also sent when one is answered or changed on the deck. |
+| `@rmpause 0\|1` | PC to deck | Pause them all until tomorrow, or turn them back on. |
+| `@rmtry ...` | PC to deck | "Try it": show this one's card now (the same fields as `@rm`). Nothing is saved. |
+
+The next one counts from the answer (Done or Skip), or from when the card came if nobody answered within 2 minutes (it's then kept in the notifications). In 10 min brings the same one back. During a game it's a small card. Nothing shows during the deck's night sleep.
+
 ## Knob on recent apps
 
 A knob set to "Recent apps' volume" turns the app in front if it's playing sound, else the app
