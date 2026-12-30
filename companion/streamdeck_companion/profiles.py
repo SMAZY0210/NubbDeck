@@ -12,7 +12,7 @@ import time
 log = logging.getLogger("profiles")
 
 # Clicking these shouldn't drop the keys of the app you were using a moment ago
-IGNORED = {"explorer.exe", "python.exe", "pythonw.exe", "shellexperiencehost.exe", "searchhost.exe",
+IGNORED = {"streamdeckv2.exe", "explorer.exe", "python.exe", "pythonw.exe", "shellexperiencehost.exe", "searchhost.exe",
            "startmenuexperiencehost.exe", "lockapp.exe", "taskmgr.exe", "systemsettings.exe"}
 
 # A starting set, until the settings window can make more. Keys 1-3 (Copy, Paste, Undo) and 8-14 stay.

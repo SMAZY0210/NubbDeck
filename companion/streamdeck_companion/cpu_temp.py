@@ -31,6 +31,13 @@ def pythonw():
     return exe
 
 
+def helper_command():
+    """(program, its arguments, its folder) for the helper. The built .exe runs itself (run.pyw)."""
+    if getattr(sys, "frozen", False):
+        return sys.executable, "--cpu-helper", os.path.dirname(sys.executable)
+    return pythonw(), f'"{HELPER}"', ROOT
+
+
 def driver_installed():
     if not IS_WINDOWS:
         return False
@@ -77,6 +84,7 @@ def task_xml():
     import win32api
     import win32con
     user = win32api.GetUserNameEx(win32con.NameSamCompatible)
+    exe, params, folder = helper_command()
     esc = lambda s: s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -91,7 +99,7 @@ def task_xml():
     <StartWhenAvailable>false</StartWhenAvailable>
     <Enabled>true</Enabled>
   </Settings>
-  <Actions Context="Author"><Exec><Command>{esc(pythonw())}</Command><Arguments>"{esc(HELPER)}"</Arguments><WorkingDirectory>{esc(ROOT)}</WorkingDirectory></Exec></Actions>
+  <Actions Context="Author"><Exec><Command>{esc(exe)}</Command><Arguments>{esc(params)}</Arguments><WorkingDirectory>{esc(folder)}</WorkingDirectory></Exec></Actions>
 </Task>
 """
 
@@ -214,7 +222,7 @@ class CpuTemp:
                 return
         else:
             self.state = "asking"
-            r = run_elevated(pythonw(), f'"{HELPER}"')
+            r = run_elevated(*helper_command()[:2])
             if r == "declined":
                 self._close()
                 self._fail("declined", "")

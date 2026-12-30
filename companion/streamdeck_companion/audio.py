@@ -42,7 +42,7 @@ class Target:
         self.info = None   # for "recent": (how many, which, why) after the change
 
 
-SKIP = ("python.exe", "pythonw.exe", "explorer.exe", "shellexperiencehost.exe", "searchhost.exe",
+SKIP = ("streamdeckv2.exe", "python.exe", "pythonw.exe", "explorer.exe", "shellexperiencehost.exe", "searchhost.exe",
         "startmenuexperiencehost.exe", "lockapp.exe", "systemsettings.exe", "audiodg.exe", "svchost.exe",
         "nvcontainer.exe", "rtkauduservice64.exe")   # Windows itself and audio drivers, not apps you'd turn
 PLAYING_S = 3.0    # heard within this long counts as playing

@@ -750,6 +750,8 @@ class WindowApi:
 
     def _command(self):
         exe = sys.executable
+        if getattr(sys, "frozen", False):   # the built .exe
+            return f'"{exe}"'
         if IS_WINDOWS and exe.lower().endswith("python.exe"):
             exe = exe[:-10] + "pythonw.exe"   # no console window at sign-in
         run = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "run.pyw")

@@ -3,6 +3,12 @@
 Things built but not yet checked on the real hardware, newest first. Tick them off as they pass;
 note anything odd next to the item.
 
+## PC app as an .exe (companion/StreamdeckV2.spec)
+
+- [ ] Starts, connects to the deck, window and tray icon show
+- [ ] Sounds, Spotify info, notifications, knobs and CPU temperature work from the .exe
+- [ ] Start with Windows (off, then on, from the .exe) starts the .exe
+
 ## App logo
 
 - [ ] The tray, window and taskbar show the logo; grey with closed eyes while the deck is unplugged
