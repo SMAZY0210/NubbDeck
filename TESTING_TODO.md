@@ -5,13 +5,16 @@ note anything odd next to the item.
 
 ## New name: NubbDeck
 
-- [ ] First start of the new app: settings, sounds, wallpapers and reminders are all there (%APPDATA%\NubbDeck)
-- [ ] CPU temperature still works; Bluetooth devices still connect (they may show the old name until paired again)
-- [ ] Deck: About page, http://nubbdeck.local, the NubbDeck-Setup Wi-Fi
+- [x] First start of the new app: settings, sounds, wallpapers and reminders are all there (%APPDATA%\NubbDeck; 31 Dec, the old folder is gone)
+- [x] CPU temperature still works, through the old Windows task (31 Dec)
+- [ ] Bluetooth devices still connect (they may show the old name until paired again)
+- [x] Deck: About page (31 Dec)
+- [ ] Deck: http://nubbdeck.local, the NubbDeck-Setup Wi-Fi
 
 ## PC app installer (companion/installer.iss, Inno Setup)
 
-- [ ] It compiles, installs without administrator rights, and NubbDeck is in the Start menu
+- [x] It compiles and installs to the user's own Programs folder (31 Dec)
+- [ ] NubbDeck is in the Start menu
 - [ ] Opening it again while it's in the tray shows the window (no second copy)
 - [ ] Setup and Uninstall ask for the app to be quit when it's running
 - [ ] Installing over an older version keeps the settings
@@ -19,7 +22,8 @@ note anything odd next to the item.
 
 ## PC app as an .exe (companion/NubbDeck.spec)
 
-- [ ] Starts, connects to the deck, window and tray icon show
+- [x] Starts and connects to the deck (31 Dec)
+- [ ] Window and tray icon show
 - [ ] Sounds, Spotify info, notifications, knobs and CPU temperature work from the .exe
 - [ ] Start with Windows (off, then on, from the .exe) starts the .exe
 
