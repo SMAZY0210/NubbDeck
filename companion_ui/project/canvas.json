@@ -254,6 +254,20 @@
    "w": 960,
    "h": 520,
    "title": "No reminders yet: pick a ready-made one or make your own"
+  },
+  "Logo.dc.html": {
+   "x": 0,
+   "y": 13580,
+   "w": 960,
+   "h": 666,
+   "title": "Logo: four directions to choose from"
+  },
+  "LogoColors.dc.html": {
+   "x": 1040,
+   "y": 13580,
+   "w": 960,
+   "h": 584,
+   "title": "Logo: A and C in six colour sets"
   }
  },
  "order": [
@@ -291,7 +305,9 @@
   "ScreenFog.dc.html",
   "NotifyClear.dc.html",
   "Reminders.dc.html",
-  "RemindersStart.dc.html"
+  "RemindersStart.dc.html",
+  "Logo.dc.html",
+  "LogoColors.dc.html"
  ],
  "notes": {
   "window": {
@@ -368,6 +384,13 @@
    "x": 0,
    "y": 11940,
    "text": "Reminders (Dec 30)",
+   "kind": "title1",
+   "maxW": 2000
+  },
+  "logo": {
+   "x": 0,
+   "y": 13340,
+   "text": "Logo (Dec 31)",
    "kind": "title1",
    "maxW": 2000
   }

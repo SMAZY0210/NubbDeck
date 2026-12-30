@@ -674,16 +674,14 @@ class Companion:
             self._stop.wait(max(0.05, next_t - time.monotonic()))
 
 
+UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
+
+
 def make_icon_image(connected):
-    from PIL import Image, ImageDraw
-    img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    c = (46, 155, 232, 255) if connected else (125, 135, 148, 255)
-    d.rounded_rectangle((4, 12, 60, 52), radius=8, outline=c, width=5)
-    for x in (14, 26, 38):
-        d.rectangle((x, 22, x + 8, 28), fill=c)
-        d.rectangle((x, 34, x + 8, 40), fill=c)
-    return img
+    """The logo for the tray: grey with closed eyes while the deck isn't connected (tools/make_logo.py)."""
+    from PIL import Image
+    with Image.open(os.path.join(UI_DIR, "logo.png" if connected else "logo_off.png")) as img:
+        return img.convert("RGBA")
 
 
 def open_folder(path):
@@ -823,7 +821,7 @@ def run_with_window(app, show_at_start=False):
     from .window_api import WindowApi
 
     api = WindowApi(app)
-    page = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui", "index.html")
+    page = os.path.join(UI_DIR, "index.html")
     # The file's date in the address: the window's browser keeps old pages for hours, so after an update
     # it would go on showing the last one
     page += f"?v={int(os.path.getmtime(page))}"
@@ -860,7 +858,15 @@ def run_with_window(app, show_at_start=False):
             _guard_window_scripts()   # now: webview has loaded WebView2 (see the function)
         icon.run(setup=icon.ready)
 
-    webview.start(start_tray, private_mode=False, storage_path=os.path.join(data_dir(), "webview"))
+    extra = {}
+    if platform.system() == "Windows":
+        extra["icon"] = os.path.join(UI_DIR, "logo.ico")
+        try:   # else the taskbar treats the window as Python's
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_NAME)
+        except Exception:
+            log.debug("no taskbar id", exc_info=True)
+    webview.start(start_tray, private_mode=False, storage_path=os.path.join(data_dir(), "webview"), **extra)
 
 
 def main(argv=None):
