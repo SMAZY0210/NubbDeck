@@ -1,4 +1,4 @@
-// LVGL 9.2 configuration for the StreamdeckV2. Anything not set here uses LVGL's default.
+// LVGL 9.2 configuration for the NubbDeck. Anything not set here uses LVGL's default.
 #ifndef LV_CONF_H
 #define LV_CONF_H
 

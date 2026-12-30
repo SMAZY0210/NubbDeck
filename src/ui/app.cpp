@@ -1299,7 +1299,9 @@ static void buildAbout() {
     const ThemeColors &th = theme();
     statusBar("About", false);
     lv_obj_t *c = card(scr, 8, 36, 464, 276);
-    text(c, F28, th.ink, LV_ALIGN_TOP_LEFT, 16, 12, "Streamdeck");
+    lv_obj_t *nm = text(c, F28, th.ink, LV_ALIGN_TOP_LEFT, 16, 12, "NubbDeck");
+    lv_obj_t *by = text(c, F20, th.muted, LV_ALIGN_TOP_LEFT, 0, 0, "by SMAZY");   // smaller: the QR code is close
+    lv_obj_align_to(by, nm, LV_ALIGN_OUT_RIGHT_BOTTOM, 8, -3);
     text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 16, 48, "14 keys, 4 knobs and a touch screen");
     char buf[64];
     struct { const char *k; char v[40]; } rows[3];
@@ -2150,7 +2152,7 @@ static void soundsBlock(int x, int y, int w, int h) {
         lv_obj_set_style_border_width(c, 2, 0);
         text(c, F40, th.high, LV_ALIGN_LEFT_MID, 18, 0, LV_SYMBOL_WARNING);
         text(c, F20, th.ink, LV_ALIGN_TOP_LEFT, 76, 18, "Sounds play on the PC");
-        text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 76, 48, "Open the Streamdeck app to use them");
+        text(c, F14, th.muted, LV_ALIGN_TOP_LEFT, 76, 48, "Open the NubbDeck app to use them");
     }
     bool note = soundNote[0] && (int32_t)(soundNoteUntil - millis()) > 0;
     if (note && !off) {   // "No file on the PC for Bell"
@@ -2556,7 +2558,7 @@ static void buildKeysScreen() {
         return;
     }
     String url = keysWebUrl(), ssid = wifiSsid();   // kept alive while the labels copy them
-    const char *steps[3][2] = {{"On your phone, use the Wi-Fi", ssid.c_str()}, {"Open", "streamdeck.local"}, {"or scan, or go to", url.c_str()}};
+    const char *steps[3][2] = {{"On your phone, use the Wi-Fi", ssid.c_str()}, {"Open", "nubbdeck.local"}, {"or scan, or go to", url.c_str()}};
     for (int i = 0; i < 3; i++) {
         int y = 16 + i * 62;
         lv_obj_t *dot = box(c, 16, y, 24, 24, th.accent, 12);
@@ -2609,7 +2611,7 @@ static void buildPairScreen() {
     lv_obj_t *c = card(scr, 8, 36, 464, 276);
     const char *steps[3][2] = {
         {"On your laptop, phone or tablet", "Open Bluetooth settings"},
-        {"Add a device, then choose", "StreamdeckV2"},
+        {"Add a device, then choose", "NubbDeck"},
         {"Next time it reconnects", "by itself"},
     };
     for (int i = 0; i < 3; i++) {
@@ -2704,7 +2706,7 @@ static void buildRemoteScreen() {
         row(148, "Keys", "not sent");
     }
     const char *foot = ok ? "Plugged in by USB, the deck uses the cable instead."
-                     : rs == RS_RELAY_UP ? "Check the PC is on and the StreamdeckV2 app is running."
+                     : rs == RS_RELAY_UP ? "Check the PC is on and the NubbDeck app is running."
                      : rs == RS_ERROR ? "Check the relay details in the PC app, then send them again."
                      : "The relay is used when the deck isn't plugged into the PC.";
     lv_obj_t *f = text(c, F14, th.muted, LV_ALIGN_BOTTOM_LEFT, 16, -14, foot);
@@ -2807,7 +2809,7 @@ static void buildSettings() {
         {"Temperature", useFahrenheit ? DEG "F" : DEG "C"},
         {"From anywhere", remoteRowText()},
         {"Touch", "Recalibrate"},
-        {"About", "Streamdeck, who made it"},
+        {"About", "NubbDeck, who made it"},
     };
     int first = settingsFirst();
     for (int i = 0; i < VISIBLE_ROWS; i++) {

@@ -1,4 +1,4 @@
-// Pin map for the StreamdeckV2 PCB, traced from the KiCad netlist (U1 pads)
+// Pin map for the NubbDeck PCB, traced from the KiCad netlist (U1 pads)
 // to the ESP32-S3-DevKitC-1 v1.1 pinout.
 #pragma once
 #include <stdint.h>

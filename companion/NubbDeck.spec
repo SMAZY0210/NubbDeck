@@ -1,5 +1,5 @@
-# Builds the PC app as dist/StreamdeckV2/StreamdeckV2.exe. In Command Prompt, from this folder:
-#   .venv\Scripts\python.exe -m PyInstaller --noconfirm StreamdeckV2.spec
+# Builds the PC app as dist/NubbDeck/NubbDeck.exe. In Command Prompt, from this folder:
+#   .venv\Scripts\python.exe -m PyInstaller --noconfirm NubbDeck.spec
 import os
 import sys
 
@@ -9,7 +9,7 @@ sys.path.insert(0, SPECPATH)
 from streamdeck_companion import logo
 
 os.makedirs(workpath, exist_ok=True)
-ICON = os.path.join(workpath, "StreamdeckV2.ico")
+ICON = os.path.join(workpath, "NubbDeck.ico")
 logo.save_ico(ICON, *logo.DEFAULT)
 
 # Kept in the same places as in the source folder: the code finds them next to itself
@@ -24,5 +24,5 @@ for package in ("pythonnet", "clr_loader"):   # these load parts of themselves b
 
 a = Analysis(["run.pyw"], pathex=[SPECPATH], binaries=binaries, datas=datas, hiddenimports=hidden, excludes=["tkinter"])
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, exclude_binaries=True, name="StreamdeckV2", icon=ICON, console=False, upx=False)
-coll = COLLECT(exe, a.binaries, a.datas, name="StreamdeckV2", upx=False)
+exe = EXE(pyz, a.scripts, exclude_binaries=True, name="NubbDeck", icon=ICON, console=False, upx=False)
+coll = COLLECT(exe, a.binaries, a.datas, name="NubbDeck", upx=False)

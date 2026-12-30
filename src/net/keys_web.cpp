@@ -21,7 +21,7 @@ static const int MAX_TRIES = 5;
 static const uint32_t LOCKOUT_MS = 60000;
 
 static const char PAGE[] PROGMEM = R"HTML(<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>StreamdeckV2 keys</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>NubbDeck keys</title>
 <style>
 :root{--bg:#0E1116;--surface:#1A1F27;--line:#2A313B;--ink:#E8EAEE;--muted:#9AA4B1;--accent:#2E9BE8;--ok:#3CCB7F;--bad:#E5575B}
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--ink)}
@@ -40,7 +40,7 @@ select,input[type=text],input[type=url]{height:44px;border-radius:8px;border:2px
 #msg{min-height:20px;font-size:14px}[hidden]{display:none!important}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 </style></head><body><main>
-<div class="k">StreamdeckV2</div><h1>Keys</h1>
+<div class="k">NubbDeck</div><h1>Keys</h1>
 <p>Pick a key, choose what it does, then save. Top row is keys 1 to 7, bottom row 8 to 14, as on the deck.</p>
 <section class="card" id="auth" hidden><strong id="authTitle">Sign in</strong><p id="authHelp"></p>
 <form id="authForm" style="display:flex;flex-direction:column;gap:12px">
@@ -376,13 +376,13 @@ bool keysWebStart() {
         server.onNotFound([] { server.send(404, "text/plain", "not found"); });
         routesAdded = true;
     }
-    if (!mdnsUp && MDNS.begin("streamdeck")) {
+    if (!mdnsUp && MDNS.begin("nubbdeck")) {
         MDNS.addService("http", "tcp", 80);
         mdnsUp = true;
     }
     server.begin();
     active = true;
-    Serial.printf("keys: editor open at %s and http://streamdeck.local/\n", keysWebUrl().c_str());
+    Serial.printf("keys: editor open at %s and http://nubbdeck.local/\n", keysWebUrl().c_str());
     return true;
 }
 

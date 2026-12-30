@@ -763,7 +763,7 @@ class WindowApi:
         import winreg
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
-                winreg.QueryValueEx(k, "StreamdeckV2")
+                winreg.QueryValueEx(k, "NubbDeck")
                 return True
         except OSError:
             return False
@@ -774,10 +774,10 @@ class WindowApi:
         import winreg
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
             if on:
-                winreg.SetValueEx(k, "StreamdeckV2", 0, winreg.REG_SZ, self._command())
+                winreg.SetValueEx(k, "NubbDeck", 0, winreg.REG_SZ, self._command())
             else:
                 try:
-                    winreg.DeleteValue(k, "StreamdeckV2")
+                    winreg.DeleteValue(k, "NubbDeck")
                 except OSError:
                     pass
 

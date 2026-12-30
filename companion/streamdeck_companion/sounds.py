@@ -70,7 +70,7 @@ PIC_W, PIC_H = 110, 90                # a sound's picture on the deck: RGB565, l
 PIC_BYTES = PIC_W * PIC_H * 2
 PIC_CHUNK_B64 = 900                    # base64 characters per line (675 bytes), as for covers
 
-README = """Sounds for the StreamdeckV2's Sounds page.
+README = """Sounds for the NubbDeck's Sounds page.
 
 Name a file with the sound's number first, then the name to show on the deck:
   1 Airhorn.mp3

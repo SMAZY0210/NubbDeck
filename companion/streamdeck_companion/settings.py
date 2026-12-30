@@ -1,4 +1,4 @@
-"""The app's settings, kept as JSON next to its log (%APPDATA%\\StreamdeckV2\\settings.json)."""
+"""The app's settings, kept as JSON next to its log (%APPDATA%\\NubbDeck\\settings.json)."""
 import copy
 import json
 import logging

@@ -5,7 +5,7 @@
 #include <NimBLEHIDDevice.h>
 #include "safe_serial.h"   // Serial that never waits (see the header)
 
-static const char *DEVICE_NAME = "StreamdeckV2";
+static const char *DEVICE_NAME = "NubbDeck";
 static const uint32_t AUTH_TIMEOUT_MS = 10000;   // drop a link that never encrypts
 
 // One report each: keyboard (ID 1), media keys (ID 2), mouse wheel and buttons (ID 3)
@@ -95,7 +95,7 @@ static void startStack() {
     hid->outputReport(1);   // LEDs, ignored
     mediaIn = hid->inputReport(2);
     mouseIn = hid->inputReport(3);
-    hid->manufacturer()->setValue("StreamdeckV2");
+    hid->manufacturer()->setValue("NubbDeck");
     hid->pnp(0x02, 0x303A, 0x4002, 0x0100);
     hid->hidInfo(0x00, 0x01);
     hid->reportMap((uint8_t *)REPORT_MAP, sizeof(REPORT_MAP));

@@ -1,4 +1,4 @@
-// Bluetooth LE keyboard, media keys and mouse wheel ("StreamdeckV2").
+// Bluetooth LE keyboard, media keys and mouse wheel ("NubbDeck").
 //
 // Paired devices reconnect by themselves. New devices are only accepted during a pairing
 // window (Settings > Pair Bluetooth); outside it, a device that pairs anyway is forgotten and

@@ -30,7 +30,7 @@ def protect(text):
     if not text:
         return ""
     import win32crypt
-    return base64.b64encode(win32crypt.CryptProtectData(text.encode("utf-8"), "StreamdeckV2", None, None, None, 0)).decode()
+    return base64.b64encode(win32crypt.CryptProtectData(text.encode("utf-8"), "NubbDeck", None, None, None, 0)).decode()
 
 
 def unprotect(blob):

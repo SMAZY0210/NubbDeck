@@ -8,7 +8,7 @@
 
 enum PortalState { PORTAL_OFF, PORTAL_WAITING, PORTAL_CONNECTING, PORTAL_FAILED, PORTAL_DONE };
 
-#define WIFI_SETUP_AP "Streamdeck-Setup"
+#define WIFI_SETUP_AP "NubbDeck-Setup"
 
 void wifiBegin();
 void wifiLoop();                 // call from loop()

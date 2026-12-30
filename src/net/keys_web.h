@@ -1,6 +1,6 @@
 // The key editor: a web page on the home network, open only while Settings > Keys is on screen.
 //
-// Phone: http://streamdeck.local (or the deck's IP address). Changes are saved on the deck.
+// Phone: http://nubbdeck.local (or the deck's IP address). Changes are saved on the deck.
 #pragma once
 #include <Arduino.h>
 

@@ -1,4 +1,4 @@
-// StreamdeckV2 firmware entry point. The UI itself lives in src/ui/app.cpp.
+// NubbDeck firmware entry point. The UI itself lives in src/ui/app.cpp.
 #include <Arduino.h>
 #include <lvgl.h>
 #include "app_config.h"

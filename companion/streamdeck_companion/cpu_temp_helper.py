@@ -1,6 +1,6 @@
 r"""The CPU temperature helper. Runs with administrator rights (Windows asks first) and does one
 thing: reads the CPU's temperature sensor with LibreHardwareMonitor (through the PawnIO driver)
-and passes it to the companion app through its named pipe (\\.\pipe\StreamdeckV2.cputemp), once
+and passes it to the companion app through its named pipe (\\.\pipe\NubbDeck.cputemp), once
 a second. It quits when the app goes away.
 """
 import glob
@@ -11,11 +11,11 @@ import platform
 import sys
 import time
 
-APP_DIR = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "StreamdeckV2")
+APP_DIR = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "NubbDeck")
 VENDOR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "vendor", "lhm")
 log = logging.getLogger("cpu-helper")
 
-PIPE = r"\\.\pipe\StreamdeckV2.cputemp"
+PIPE = r"\\.\pipe\NubbDeck.cputemp"
 # Best first: Intel's package sensor, AMD's control temperature, then single-die names
 PREFERRED = ("CPU Package", "Core (Tctl/Tdie)", "Tdie", "Tctl", "Package")
 POWER = ("Package", "CPU Package")      # the whole chip's power, in watts

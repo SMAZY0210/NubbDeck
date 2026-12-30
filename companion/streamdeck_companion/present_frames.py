@@ -16,7 +16,7 @@ import time
 from collections import deque
 
 log = logging.getLogger("cpu-helper")
-SESSION = "StreamdeckV2"
+SESSION = "NubbDeck"
 NO_WINDOW = 0x08000000
 KEEP = 1024                    # frames kept per process (the 1% low is taken over these)
 LIVE_S = 2.0                   # a process with no frame for this long isn't drawing
@@ -24,7 +24,7 @@ LIVE_S = 2.0                   # a process with no frame for this long isn't dra
 NOT_GAMES = {"dwm.exe", "explorer.exe", "searchhost.exe", "startmenuexperiencehost.exe", "textinputhost.exe",
              "shellexperiencehost.exe", "applicationframehost.exe", "opera.exe", "chrome.exe", "msedge.exe",
              "firefox.exe", "brave.exe", "discord.exe", "steamwebhelper.exe", "claude.exe", "code.exe",
-             "msedgewebview2.exe", "streamdeckv2.exe", "pythonw.exe", "python.exe", "signalrgb.exe", "parsecd.exe",
+             "msedgewebview2.exe", "nubbdeck.exe", "pythonw.exe", "python.exe", "signalrgb.exe", "parsecd.exe",
              "overwolf.exe", "nvcontainer.exe", "rtss.exe", "msiafterburner.exe", "presentmon.exe"}
 
 

@@ -16,8 +16,9 @@ import time
 
 log = logging.getLogger("cputemp")
 IS_WINDOWS = platform.system() == "Windows"
-TASK = "StreamdeckV2 CPU temperature"
-PIPE = r"\\.\pipe\StreamdeckV2.cputemp"
+TASK = "NubbDeck CPU temperature"
+OLD_TASK = "StreamdeckV2 CPU temperature"   # made before the app's new name; it still works
+PIPE = r"\\.\pipe\NubbDeck.cputemp"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))       # companion/
 HELPER = os.path.join(ROOT, "cpu_helper.pyw")
 ERROR_CANCELLED = 1223          # the person said no to Windows' permission window
@@ -71,11 +72,17 @@ def run_elevated(exe, params, wait=False):
     return win32process.GetExitCodeProcess(h)
 
 
+def task_name():
+    """The helper's Windows task, by its new or its old name; None if there isn't one."""
+    if IS_WINDOWS:
+        for name in (TASK, OLD_TASK):
+            if subprocess.run(["schtasks", "/query", "/tn", name], capture_output=True, creationflags=NO_WINDOW).returncode == 0:
+                return name
+    return None
+
+
 def task_exists():
-    if not IS_WINDOWS:
-        return False
-    r = subprocess.run(["schtasks", "/query", "/tn", TASK], capture_output=True, creationflags=NO_WINDOW)
-    return r.returncode == 0
+    return task_name() is not None
 
 
 def task_xml():
@@ -88,7 +95,7 @@ def task_xml():
     esc = lambda s: s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>Reads the CPU temperature for the StreamdeckV2 companion app.</Description></RegistrationInfo>
+  <RegistrationInfo><Description>Reads the CPU temperature for the NubbDeck companion app.</Description></RegistrationInfo>
   <Principals><Principal id="Author"><UserId>{esc(user)}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
   <Settings>
     <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
@@ -166,7 +173,7 @@ class CpuTemp:
     def ask_every_time(self):
         """Drop the task; the helper keeps running until the app quits."""
         if task_exists():
-            r = run_elevated("schtasks", f'/delete /tn "{TASK}" /f', wait=True)
+            r = run_elevated("schtasks", f'/delete /tn "{task_name()}" /f', wait=True)
             if r == "declined":
                 self.reason = "Windows' permission window was closed, so the task is still there."
                 return
@@ -179,7 +186,7 @@ class CpuTemp:
         self.state = "off"
         self.reason = ""
         if task_exists():
-            r = run_elevated("schtasks", f'/delete /tn "{TASK}" /f', wait=True)
+            r = run_elevated("schtasks", f'/delete /tn "{task_name()}" /f', wait=True)
             if r == "declined":
                 self.reason = "Turned off. The Windows task is still there; Windows' permission window was closed."
 
@@ -214,7 +221,7 @@ class CpuTemp:
         mode = self.settings.get("cpu_temp")
         if mode == "task" and task_exists():
             self.state = "starting"
-            r = subprocess.run(["schtasks", "/run", "/tn", TASK], capture_output=True, text=True, creationflags=NO_WINDOW)
+            r = subprocess.run(["schtasks", "/run", "/tn", task_name() or TASK], capture_output=True, text=True, creationflags=NO_WINDOW)
             if r.returncode != 0:
                 log.warning("task didn't start: %s", (r.stderr or r.stdout).strip())
                 self._close()
@@ -234,7 +241,7 @@ class CpuTemp:
 
     # ---- the link with the helper ----
     def _make_task(self):
-        path = os.path.join(tempfile.gettempdir(), "streamdeckv2_cpu_task.xml")
+        path = os.path.join(tempfile.gettempdir(), "nubbdeck_cpu_task.xml")
         with open(path, "w", encoding="utf-16") as f:
             f.write(task_xml())
         self.state = "asking"

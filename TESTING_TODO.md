@@ -3,15 +3,21 @@
 Things built but not yet checked on the real hardware, newest first. Tick them off as they pass;
 note anything odd next to the item.
 
+## New name: NubbDeck
+
+- [ ] First start of the new app: settings, sounds, wallpapers and reminders are all there (%APPDATA%\NubbDeck)
+- [ ] CPU temperature still works; Bluetooth devices still connect (they may show the old name until paired again)
+- [ ] Deck: About page, http://nubbdeck.local, the NubbDeck-Setup Wi-Fi
+
 ## PC app installer (companion/installer.iss, Inno Setup)
 
-- [ ] It compiles, installs without administrator rights, and Streamdeck is in the Start menu
+- [ ] It compiles, installs without administrator rights, and NubbDeck is in the Start menu
 - [ ] Opening it again while it's in the tray shows the window (no second copy)
 - [ ] Setup and Uninstall ask for the app to be quit when it's running
 - [ ] Installing over an older version keeps the settings
 - [ ] Uninstall removes the app, its Start with Windows entry and its CPU temperature task
 
-## PC app as an .exe (companion/StreamdeckV2.spec)
+## PC app as an .exe (companion/NubbDeck.spec)
 
 - [ ] Starts, connects to the deck, window and tray icon show
 - [ ] Sounds, Spotify info, notifications, knobs and CPU temperature work from the .exe
@@ -251,8 +257,8 @@ Away from the PC (deck on a charger or power bank, on Wi-Fi):
 
 ## PC app start-up
 
-- [ ] PC app runs for a day with the window opened now and then: crash.log in %APPDATA%\StreamdeckV2 stays as it is (window-script crash fixed 27 Nov)
-- [ ] No tray crash over the next days (crash.log in %APPDATA%\StreamdeckV2 stays as it is)
+- [ ] PC app runs for a day with the window opened now and then: crash.log in %APPDATA%\NubbDeck stays as it is (window-script crash fixed 27 Nov)
+- [ ] No tray crash over the next days (crash.log in %APPDATA%\NubbDeck stays as it is)
 
 ## CPU temperature
 

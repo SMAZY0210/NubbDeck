@@ -1,6 +1,6 @@
 # UI design
 
-Source of the StreamdeckV2 UI design canvas:
+Source of the NubbDeck UI design canvas:
 https://claude.ai/artifact/QFfJcbd6tkZo5fK14ho6L9
 
 - `project/` holds one `.dc.html` file per artboard plus `canvas.json`, which places them on the canvas.

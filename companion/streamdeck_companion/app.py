@@ -1,4 +1,4 @@
-"""StreamdeckV2 companion: sends the PC's stats to the deck, from the tray.
+"""NubbDeck companion: sends the PC's stats to the deck, from the tray.
 
     python -m streamdeck_companion              # tray icon
     python -m streamdeck_companion --no-tray --seconds 30 --deck-log   # for testing
@@ -26,8 +26,9 @@ from . import logo, remote_input
 from .notify import NotificationCenter
 from .wallpapers import Wallpapers
 
-APP_NAME = "StreamdeckV2"     # the settings folder, startup entry and task names: kept, or settings would be lost
-DISPLAY_NAME = "Streamdeck"   # what people see: the window, the tray
+APP_NAME = "NubbDeck"       # the settings folder, startup entry and task names
+DISPLAY_NAME = "NubbDeck"   # what people see: the window, the tray
+OLD_NAME = "StreamdeckV2"   # the app's name until Dec 2026: what it left behind is moved over once
 log = logging.getLogger("app")
 
 
@@ -91,8 +92,43 @@ def data_dir():
     else:
         base = os.path.expanduser("~/Library/Application Support")
     d = os.path.join(base, APP_NAME)
+    old = os.path.join(base, OLD_NAME)
+    if os.path.isfile(os.path.join(old, "settings.json")) and not os.path.isfile(os.path.join(d, "settings.json")):
+        return move_data(old, d)
     os.makedirs(d, exist_ok=True)
     return d
+
+
+def move_data(old, new):
+    """The settings folder from before the app's new name. Returns the folder to use: the old one if
+    neither moving nor copying works, so nothing is ever lost."""
+    import shutil
+    try:
+        os.rename(old, new)
+        return new
+    except OSError:   # a file in it is open, or the new folder is already there: copy instead
+        pass
+    try:
+        # settings.json last: while it's missing, the next start tries again
+        shutil.copytree(old, new, dirs_exist_ok=True, ignore=shutil.ignore_patterns("settings.json", "webview", "*.log*"))
+        shutil.copy2(os.path.join(old, "settings.json"), os.path.join(new, "settings.json.part"))
+        os.replace(os.path.join(new, "settings.json.part"), os.path.join(new, "settings.json"))
+        return new
+    except OSError:
+        return old
+
+
+def move_autostart(command):
+    """"Start with Windows" under the old name starts this copy under the new one."""
+    import winreg
+    from .window_api import RUN_KEY
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as k:
+            winreg.QueryValueEx(k, OLD_NAME)   # not there: nothing to move
+            winreg.SetValueEx(k, APP_NAME, 0, winreg.REG_SZ, command)
+            winreg.DeleteValue(k, OLD_NAME)
+    except OSError:
+        pass
 
 
 def setup_logging(verbose):
@@ -845,7 +881,7 @@ class OneCopy:
     """Only one copy of the app may run: two would fight over the deck. Opening it again (the Start
     menu, while it sits in the tray) shows the first one's window. The installer looks for the same
     mutex, to say the app must be quit first (installer.iss)."""
-    MUTEX, SHOW = "StreamdeckV2_running", "StreamdeckV2_show"
+    MUTEX, SHOW = "NubbDeck_running", "NubbDeck_show"
 
     def __init__(self):
         import win32api
@@ -853,6 +889,13 @@ class OneCopy:
         self._show = win32event.CreateEvent(None, False, False, self.SHOW)
         self._mutex = win32event.CreateMutex(None, False, self.MUTEX)   # held until the app ends
         self.first = win32api.GetLastError() != 183   # ERROR_ALREADY_EXISTS
+        if self.first:
+            try:   # a copy from before the new name is still running: it counts too
+                win32event.OpenMutex(0x00100000, False, OLD_NAME + "_running")   # SYNCHRONIZE
+                self._show = win32event.OpenEvent(0x0002, False, OLD_NAME + "_show")   # EVENT_MODIFY_STATE
+                self.first = False
+            except Exception:
+                pass   # none
 
     def show_first(self):
         import ctypes
@@ -945,6 +988,8 @@ def main(argv=None):
         if not one.first:
             one.show_first()
             return
+        from .window_api import WindowApi
+        move_autostart(WindowApi._command(None))
     setup_logging(args.verbose or args.deck_log)
     app = Companion(log_deck=args.deck_log)
     app.start()

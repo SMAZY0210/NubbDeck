@@ -8,6 +8,6 @@
 graphify-out/
 tools/_real_appdata/
 
-# The built PC app (companion/StreamdeckV2.spec)
+# The built PC app (companion/NubbDeck.spec)
 companion/build/
 companion/dist/

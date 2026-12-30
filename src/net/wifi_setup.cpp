@@ -53,7 +53,7 @@ static String esc(const String &s) {
 }
 
 static const char PAGE_HEAD[] PROGMEM = R"(<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>StreamdeckV2 Wi-Fi</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>NubbDeck Wi-Fi</title>
 <style>
 body{margin:0;font-family:system-ui,sans-serif;background:#0E1116;color:#E8EAEE}
 main{max-width:420px;margin:0 auto;padding:28px 20px;display:flex;flex-direction:column;gap:16px}
@@ -65,7 +65,7 @@ label.n:has(input:checked){border-color:#2E9BE8}
 input[type=text],input[type=password]{width:100%;box-sizing:border-box;height:48px;padding:0 14px;border-radius:10px;border:2px solid #2A313B;background:#0E1116;color:#E8EAEE;font-size:16px}
 button{height:52px;border:0;border-radius:10px;background:#2E9BE8;color:#0E1116;font-size:18px}
 .f{display:flex;flex-direction:column;gap:6px}.f label{font-size:14px;color:#9AA4B1}
-</style></head><body><main><div class="k">StreamdeckV2</div>)";
+</style></head><body><main><div class="k">NubbDeck</div>)";
 
 static void handleRoot() {
     int n = WiFi.scanNetworks();
@@ -150,7 +150,7 @@ static void handleRedirect() {
 void wifiBegin() {
     WiFi.persistent(false);   // our own NVS copy, written only after a successful connect
     WiFi.mode(WIFI_STA);
-    WiFi.setHostname("streamdeck");
+    WiFi.setHostname("nubbdeck");
     WiFi.setAutoReconnect(true);
     loadCredentials();
     if (!savedSsid.isEmpty()) {
