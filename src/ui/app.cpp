@@ -139,6 +139,10 @@ enum TimerKind { TK_POMODORO, TK_STOPWATCH, TK_COUNTDOWN, TK_WORLD, TK_COUNT };
 static const char *TK_NAMES[TK_COUNT] = {"Pomodoro", "Stopwatch", "Countdown", "World clocks"};
 static const char *TK_ICONS[TK_COUNT] = {LV_SYMBOL_BELL, LV_SYMBOL_PLAY, LV_SYMBOL_DOWN, LV_SYMBOL_GPS};
 static int timerKind = TK_POMODORO;
+static uint32_t alertShownMs = 0;     // the finish card comes up by itself: presses this soon after it aren't for it
+static const uint32_t ALERT_GUARD_MS = 700;
+static lv_obj_t *alertBtn = nullptr;  // its "Press to start" button
+static bool touchPress = false;       // mainPress() came from a tap
 static bool alertCloseOnly = false;   // the alert card (countdown, low battery) just closes on Knob 4
 
 // Stopwatch
@@ -4641,6 +4645,7 @@ static void closeAlert() {
     alertLayer = nullptr;
     timerAlert = false;
     alertCloseOnly = false;
+    alertBtn = nullptr;
     if (remindBig) {   // another alert took its place: it's still due, so it comes back after that one
         remindBig = false;
         remindUp = -1;
@@ -5151,6 +5156,7 @@ static void remindTake(int n) {
 static void showAlert(bool focusEnded) {
     closeAlert();
     timerAlert = true;
+    alertShownMs = millis();
     const ThemeColors &th = theme();
     uint32_t next = phaseColor(phase);
     alertLayer = card(lv_layer_top(), 40, 50, 400, 220);
@@ -5165,12 +5171,13 @@ static void showAlert(bool focusEnded) {
         snprintf(buf, sizeof(buf), "Ready for focus session %d of %d.", sessionsDone + 1, SESSIONS_PER_ROUND);
     }
     text(alertLayer, F14, th.muted, LV_ALIGN_TOP_MID, 0, 118, buf);
-    lv_obj_t *b = box(alertLayer, 16, 144, 362, 42, next);
+    lv_obj_t *b = alertBtn = box(alertLayer, 16, 144, 362, 42, next);
     text(b, F20, th.bg, LV_ALIGN_CENTER, 0, 0, focusEnded ? "Press to start break" : "Press to start focus");
     text(alertLayer, F14, th.muted, LV_ALIGN_TOP_MID, 0, 192, "Hold Knob 4 to skip");
 }
 
-static void timerStartPause() {
+// by: what asked for it, for the PC app's log
+static void timerStartPause(const char *by) {
     if (timerRunning) {
         timerLeft = timerRemaining();
         if (timerLeft == 0) timerLeft = 1;
@@ -5179,6 +5186,8 @@ static void timerStartPause() {
         pomodoroEnd = millis() + (timerLeft ? timerLeft : phaseMs(phase));
         timerRunning = true;
     }
+    Serial.printf("timer: %s %s (%s)\n", phaseName(phase), timerRunning ? "started" : "paused", by);
+    pcPrintf("!timer %s %s | %s\n", phase == PH_FOCUS ? "focus" : "break", timerRunning ? "start" : "pause", by);
 }
 
 static void timerReset() {
@@ -5460,8 +5469,9 @@ static void mainPress() {
         return;
     }
     if (timerAlert) {   // start the next phase
+        if (millis() - alertShownMs < ALERT_GUARD_MS) return;   // that press was meant for the page
         closeAlert();
-        timerStartPause();
+        timerStartPause(touchPress ? "touch on the finish card" : "Knob 4 on the finish card");
         rebuild();
         logState("alert: start next");
         return;
@@ -5534,7 +5544,7 @@ static void mainPress() {
                         for (int i = 0; i < COUNT(CD_CHOICES); i++) if (CD_CHOICES[i] == cdMin) cur = i;
                         openList(LIST_COUNTDOWN, cur);
                     }
-                } else if (it == TM_START) timerStartPause();
+                } else if (it == TM_START) timerStartPause(touchPress ? "touch on the Timer page" : "Knob 4 on the Timer page");
                 else if (it == TM_RESET) timerReset();
                 else if (it == TM_FOCUS) {
                     int cur = 0;
@@ -5999,6 +6009,14 @@ static void touchTap(int x, int y) {
         }
         return;
     }
+    if (timerAlert && alertBtn) {   // focus or break is over: only the button starts the next one, a tap elsewhere closes it
+        if (millis() - alertShownMs < ALERT_GUARD_MS) return;
+        lv_area_t a;
+        lv_obj_get_coords(alertBtn, &a);
+        if (x >= a.x1 - 4 && x <= a.x2 + 4 && y >= a.y1 - 6 && y <= a.y2 + 6) mainPress();
+        else mainHold();
+        return;
+    }
     const TouchTarget *hit = nullptr;
     for (int i = touchTargetCount - 1; i >= 0 && !hit; i--)   // later targets are drawn on top
         if (touchHit(touchTargets[i], x, y)) hit = &touchTargets[i];
@@ -6131,7 +6149,9 @@ static void touchLoop() {
     if (abs(dx) >= SWIPE_MIN && abs(dx) > 2 * abs(dy) && now - t0 < 900) {
         touchSwipe(dx < 0 ? 1 : -1);
     } else if (abs(dx) < TAP_MOVE && abs(dy) < TAP_MOVE && now - t0 < 800) {
+        touchPress = true;
         touchTap(x0, y0);
+        touchPress = false;
     }
 }
 
@@ -6935,6 +6955,13 @@ static void handlePcLine(char *line) {
 
 // Lets the flow be tested over USB serial without touching the hardware, and reads the PC
 // app's lines: a line starting with '@' is the app's; any other character is a test command.
+// Test commands work only after "@test 1" (for 10 minutes after the last one). They used to work
+// always, so a cut-off line from the PC app (a song title with a line break in it) was read as key
+// presses: 'f' started focus, 'c' opened the touch calibration.
+static uint32_t testKeysUntil = 0;
+static bool testKeysOn() { return testKeysUntil && (int32_t)(testKeysUntil - millis()) > 0; }
+static void testKeysSet(bool on) { testKeysUntil = on ? (millis() + 600000) | 1 : 0; }
+
 static void pollSerial() {
     static char line[1024];
     static int len = -1;   // -1: not inside an '@' line
@@ -6946,7 +6973,12 @@ static void pollSerial() {
                 if (len) {
                     pcUsbMs = millis();
                     if (!pcUsbMs) pcUsbMs = 1;
-                    handlePcLine(line);
+                    if (!strncmp(line, "test ", 5)) {
+                        testKeysSet(line[5] == '1');
+                        Serial.printf("test: keys %s\n", testKeysOn() ? "on" : "off");
+                    } else {
+                        handlePcLine(line);
+                    }
                 }
                 len = -1;
             } else if (len < (int)sizeof(line) - 1) {
@@ -6958,6 +6990,8 @@ static void pollSerial() {
             len = 0;
             continue;
         }
+        if (!testKeysOn()) continue;
+        testKeysSet(true);
         InputEvent e{INPUT_KNOB_TURN, KNOB_MAIN, 0};
         switch (c) {
             case 'a': e.delta = -1; inputInject(e); break;
@@ -6992,7 +7026,7 @@ static void pollSerial() {
                 break;
             case '!': Serial.println("test: restarting"); Serial.flush(); delay(100); ESP.restart(); break;
             case 'f':   // fast-forward: the running phase ends in 3 s
-                if (!timerRunning) timerStartPause();
+                if (!timerRunning) timerStartPause("test key");
                 pomodoroEnd = millis() + 3000;
                 logState("timer fast-forward");
                 break;
@@ -7139,7 +7173,13 @@ void appUpdate() {
     bleLoop();
     crumb(CR_INPUT);
     InputEvent e;
-    while (inputPoll(e)) handleEvent(e);
+    static uint32_t lastPass = millis();
+    bool stale = millis() - lastPass > 2000;   // the screen was stuck: what was pressed meanwhile was for another moment
+    while (inputPoll(e)) {
+        if (stale && e.type != INPUT_KEY_UP && e.type != INPUT_KNOB_UP) continue;
+        handleEvent(e);
+    }
+    lastPass = millis();
     crumb(CR_REMOTE);
     {
         static char rl[1024];

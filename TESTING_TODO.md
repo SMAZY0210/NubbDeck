@@ -3,6 +3,11 @@
 Things built but not yet checked on the real hardware, newest first. Tick them off as they pass;
 note anything odd next to the item.
 
+## Focus starting by itself
+
+- [ ] A few days of normal use with music: focus doesn't start by itself (if it does, companion.log says what did it: "timer: focus start")
+- [ ] The finish card: a tap on its button starts the next one, a tap anywhere else just closes it
+
 ## Reminders
 
 - [ ] Add one in the PC app (Notifications, Reminders): it shows in the deck's Settings, Reminders with its next time

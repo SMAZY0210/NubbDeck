@@ -291,6 +291,8 @@ class LinkSwitch:
         return self.usb if self.usb.connected else self.remote
 
     def send(self, line):
+        # A line break inside (a song title can have one) would end the line early on the deck
+        line = line.rstrip("\r\n").replace("\r", " ").replace("\n", " ")
         return self.usb.send(line) if self.usb.connected else self.remote.send(line)
 
     @property

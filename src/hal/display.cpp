@@ -140,13 +140,18 @@ static bool waitForFirstTouch() {
 
 #if TOUCH_CAL_INSET
 // Waits for a steady press and returns its averaged raw position.
-static void readStableTouch(int32_t &rawX, int32_t &rawY) {
+// False if nobody touches it for 20 s.
+static bool readStableTouch(int32_t &rawX, int32_t &rawY) {
+    const uint32_t t0 = millis();
     static constexpr int MAX_JITTER = 20;
     int32_t sumX = 0, sumY = 0;
     lgfx::touch_point_t a, b;
     for (int i = 0; i < 8; i++) {
         do {
-            do { delay(2); } while (!lcd.getTouchRaw(&a, 1));
+            do {
+                delay(2);
+                if (millis() - t0 > 20000) return false;
+            } while (!lcd.getTouchRaw(&a, 1));
             delay(10);
         } while (!lcd.getTouchRaw(&b, 1) || abs(a.x - b.x) > MAX_JITTER || abs(a.y - b.y) > MAX_JITTER);
         sumX += a.x + b.x;
@@ -154,6 +159,7 @@ static void readStableTouch(int32_t &rawX, int32_t &rawY) {
     }
     rawX = sumX / 16;
     rawY = sumY / 16;
+    return true;
 }
 
 // LovyanGFX's calibrateTouch() puts its targets on the outermost pixels, which a
@@ -161,7 +167,7 @@ static void readStableTouch(int32_t &rawX, int32_t &rawY) {
 // edges land too far out. Here the targets are inset, and the corner values that
 // setTouchCalibrate() expects are extrapolated from them. The result has the same
 // format, so saved values load the same way at boot.
-static void calibrateInset(uint16_t cal[8]) {
+static bool calibrateInset(uint16_t cal[8]) {
     lcd.setRotation(0);   // setTouchCalibrate() wants values in the panel's native orientation
     const int32_t w = lcd.width(), h = lcd.height();
     const int32_t arm = 12;
@@ -173,7 +179,10 @@ static void calibrateInset(uint16_t cal[8]) {
         lcd.drawFastHLine(px - arm, py, arm * 2 + 1, TFT_WHITE);
         lcd.drawFastVLine(px, py - arm, arm * 2 + 1, TFT_WHITE);
         delay(500);
-        readStableTouch(raw[i][0], raw[i][1]);
+        if (!readStableTouch(raw[i][0], raw[i][1])) {
+            lcd.setRotation(SCREEN_ROTATION);
+            return false;
+        }
         lcd.fillRect(px - arm, py - arm, arm * 2 + 1, arm * 2 + 1, TFT_BLACK);
         lgfx::touch_point_t tp;
         do { delay(1); } while (lcd.getTouchRaw(&tp, 1));   // wait for release
@@ -192,6 +201,7 @@ static void calibrateInset(uint16_t cal[8]) {
     }
     lcd.setTouchCalibrate(cal);
     lcd.setRotation(SCREEN_ROTATION);
+    return true;
 }
 #endif
 
@@ -208,7 +218,10 @@ void touchCalibrate() {
     lcd.setFont(&fonts::FreeSans12pt7b);
 #if TOUCH_CAL_INSET
     lcd.drawString("Tap the center of each cross", SCREEN_W / 2, SCREEN_H / 2);
-    calibrateInset(cal);
+    if (!calibrateInset(cal)) {   // walked away: keep the old calibration
+        Serial.println("touch: calibration not finished, nothing changed");
+        return;
+    }
     lcd.fillScreen(TFT_BLACK);
 #else
     lcd.drawString("Tap each arrow tip", SCREEN_W / 2, SCREEN_H / 2);

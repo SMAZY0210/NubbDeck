@@ -14,6 +14,12 @@ a `|`.
 The deck counts the PC app as connected while any `@` line arrived in the last 4 seconds. The
 app sends stats every second, which keeps the link up.
 
+A line break inside a text field would end the line early, so the app takes them out. The deck ignores
+anything outside an `@` line, except single-letter test commands after `@test 1` (they switch off
+again after 10 minutes, or with `@test 0`).
+
+`!timer focus|break start|pause | <what did it>`: a Pomodoro phase started or paused, for the app's log.
+
 ## Phase 1: hello and stats
 
 | Line | Direction | Meaning |

@@ -14,7 +14,7 @@ def shot(port):
     ms, got = 0, {}
     for _ in range(8):   # a line can get lost on the way; another go fills the gaps
         port.reset_input_buffer()
-        port.write(b"S")
+        port.write(b"@test 1\nS")
         data, end = b"", time.time() + 15
         while b"shotend" not in data and time.time() < end:
             data += port.read(8192)

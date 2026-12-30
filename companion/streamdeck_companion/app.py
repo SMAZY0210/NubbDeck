@@ -356,6 +356,10 @@ class Companion:
             # "media play|next|prev": the deck's music buttons, on the song it shows
             self.media.control(parts[1])
             return
+        if parts and parts[0] == "timer":
+            # "timer focus|break start|pause | <what did it>": only for the log
+            log.info("timer: %s", body[6:])
+            return
         if parts and parts[0] in ("rkey", "rknob", "rknobpress"):
             # A deck away from the PC: press its key or knob action here (remote_input.py)
             head, _, text = body.partition("|")
