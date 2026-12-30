@@ -841,7 +841,38 @@ def _guard_window_scripts():
     log.info("window scripts guarded")
 
 
-def run_with_window(app, show_at_start=False):
+class OneCopy:
+    """Only one copy of the app may run: two would fight over the deck. Opening it again (the Start
+    menu, while it sits in the tray) shows the first one's window. The installer looks for the same
+    mutex, to say the app must be quit first (installer.iss)."""
+    MUTEX, SHOW = "StreamdeckV2_running", "StreamdeckV2_show"
+
+    def __init__(self):
+        import win32api
+        import win32event
+        self._show = win32event.CreateEvent(None, False, False, self.SHOW)
+        self._mutex = win32event.CreateMutex(None, False, self.MUTEX)   # held until the app ends
+        self.first = win32api.GetLastError() != 183   # ERROR_ALREADY_EXISTS
+
+    def show_first(self):
+        import ctypes
+        import win32event
+        ctypes.windll.user32.AllowSetForegroundWindow(-1)   # lets the first copy come to the front
+        win32event.SetEvent(self._show)
+
+    def watch(self, open_window):
+        import win32event
+
+        def wait():
+            while win32event.WaitForSingleObject(self._show, win32event.INFINITE) == win32event.WAIT_OBJECT_0:
+                try:
+                    open_window()
+                except Exception:
+                    log.warning("the window didn't open", exc_info=True)
+        threading.Thread(target=wait, name="onecopy", daemon=True).start()
+
+
+def run_with_window(app, show_at_start=False, one=None):
     """The settings window (hidden until asked for) and the tray icon. The window's loop runs
     on the main thread; the tray runs in its own thread (fine on Windows)."""
     import webview
@@ -885,6 +916,8 @@ def run_with_window(app, show_at_start=False):
         threading.current_thread().name = "tray"
         if platform.system() == "Windows":
             _guard_window_scripts()   # now: webview has loaded WebView2 (see the function)
+        if one:
+            one.watch(open_window)
         icon.run(setup=icon.ready)
 
     extra = {}
@@ -906,6 +939,12 @@ def main(argv=None):
     ap.add_argument("--show", action="store_true", help="open the settings window at start")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)
+    one = None
+    if platform.system() == "Windows" and not args.no_tray:
+        one = OneCopy()
+        if not one.first:
+            one.show_first()
+            return
     setup_logging(args.verbose or args.deck_log)
     app = Companion(log_deck=args.deck_log)
     app.start()
@@ -918,7 +957,7 @@ def main(argv=None):
         else:
             if args.seconds:
                 threading.Timer(args.seconds, lambda: os._exit(0)).start()
-            run_with_window(app, show_at_start=args.show or not app.settings.get("start_hidden"))
+            run_with_window(app, show_at_start=args.show or not app.settings.get("start_hidden"), one=one)
     except KeyboardInterrupt:
         pass
     finally:
