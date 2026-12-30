@@ -3,6 +3,7 @@ thing: reads the CPU's temperature sensor with LibreHardwareMonitor (through the
 and passes it to the companion app through its named pipe (\\.\pipe\StreamdeckV2.cputemp), once
 a second. It quits when the app goes away.
 """
+import glob
 import json
 import logging
 import os
@@ -91,7 +92,11 @@ def main():
         computer, cpus, SensorType = open_sensors()
     except Exception as e:
         log.exception("sensor library failed")
-        send({"error": f"library: {e}"})
+        runtimes = os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "dotnet", "shared", "Microsoft.NETCore.App")
+        if not glob.glob(os.path.join(runtimes, "10.*")):
+            send({"error": "this needs Microsoft's .NET 10 Runtime (free, from dotnet.microsoft.com/download)"})
+        else:
+            send({"error": f"library: {e}"})
         return 4
     log.info("reading %s", ", ".join(h.Name for h in cpus))
     # The game in front's frame timing, from PresentMon (it needs these administrator rights too)

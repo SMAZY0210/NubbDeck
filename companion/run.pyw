@@ -10,4 +10,4 @@ if "--cpu-helper" in sys.argv[1:]:   # the .exe is its own CPU temperature helpe
 
 from streamdeck_companion.app import main  # noqa: E402
 
-main([])
+main(["--show"] if "--show" in sys.argv[1:] else [])   # the installed app's shortcuts ask for the window

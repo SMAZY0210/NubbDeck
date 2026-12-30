@@ -45,16 +45,43 @@ Type: filesandordirs; Name: "{app}\_internal"
 Source: "dist\StreamdeckV2\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\Streamdeck"; Filename: "{app}\{#Exe}"; AppUserModelID: "StreamdeckV2"
-Name: "{autodesktop}\Streamdeck"; Filename: "{app}\{#Exe}"; AppUserModelID: "StreamdeckV2"; Tasks: desktopicon
+Name: "{autoprograms}\Streamdeck"; Filename: "{app}\{#Exe}"; Parameters: "--show"; AppUserModelID: "StreamdeckV2"
+Name: "{autodesktop}\Streamdeck"; Filename: "{app}\{#Exe}"; Parameters: "--show"; AppUserModelID: "StreamdeckV2"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#Exe}"; Description: "Open Streamdeck now"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#Exe}"; Parameters: "--show"; Description: "Open Streamdeck now"; Flags: nowait postinstall skipifsilent
 
 [Code]
 const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
   CpuTask = 'StreamdeckV2 CPU temperature';
+
+{ The app's window is drawn by Microsoft's WebView2. Windows 11 has it; an old Windows 10 may not. }
+function HasWebView2(): Boolean;
+var
+  Id, V: String;
+begin
+  Id := 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
+  V := '';
+  if not RegQueryStringValue(HKLM32, 'SOFTWARE\' + Id, 'pv', V) then
+    RegQueryStringValue(HKCU, 'Software\' + Id, 'pv', V);
+  Result := (V <> '') and (V <> '0.0.0.0');
+end;
+
+function InitializeSetup(): Boolean;
+var
+  Code: Integer;
+begin
+  Result := True;
+  if not HasWebView2() then
+    if SuppressibleMsgBox('Streamdeck needs Microsoft Edge WebView2, which this PC doesn''t have.' + #13#10#13#10 +
+        'Open Microsoft''s download page now? Install the "Evergreen Bootstrapper" from there, then run this Setup again.',
+        mbConfirmation, MB_YESNO, IDNO) = IDYES then
+    begin
+      ShellExec('open', 'https://developer.microsoft.com/microsoft-edge/webview2/', '', '', SW_SHOWNORMAL, ewNoWait, Code);
+      Result := False;
+    end;
+end;
 
 { "Start with Windows" is a switch in the app. If it's already on, it now starts the installed copy. }
 procedure CurStepChanged(CurStep: TSetupStep);
