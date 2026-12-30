@@ -47,7 +47,7 @@ bool hidConnected();                   // something will receive keys: USB, Blue
 void hidKnobTurn(int knob, int delta); // knobs 0..2 (Knob 4 drives the screen), their built-in jobs
 void hidKnobPress(int knob);
 
-// What a knob does, when the PC app sets it (companion/PROTOCOL.md, phase 4). KT_PC / KPF_PC:
+// What a knob does, when the PC app sets it (pc-app/PROTOCOL.md, phase 4). KT_PC / KPF_PC:
 // the PC app handles it (app or mic volume); the deck only reports the turn or press.
 enum KnobTurnFn : uint8_t { KT_VOLUME, KT_SCROLL, KT_ZOOM, KT_TRACKS, KT_PC, KT_COUNT };
 enum KnobPressFn : uint8_t { KPF_MUTE, KPF_MIDDLE, KPF_ZOOMRESET, KPF_PLAY, KPF_NONE, KPF_PC };
@@ -58,7 +58,7 @@ KnobPressFn hidKnobDefaultPress(int knob);
 const char *hidKnobName(int knob);
 const char *hidKnobIcon(int knob);
 
-// Keys for the app in front (from the PC app, companion/PROTOCOL.md phase 5). They replace
+// Keys for the app in front (from the PC app, pc-app/PROTOCOL.md phase 5). They replace
 // some keys until cleared; the saved actions stay as they are underneath.
 void hidSetKeyOverride(int key, const KeyCfg &cfg);
 void hidClearKeyOverrides();

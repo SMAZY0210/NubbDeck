@@ -3,7 +3,7 @@
 #include <stddef.h>
 
 // What's on each deck page and where: blocks on a 6 x 4 grid under the status bar. The PC app's
-// Deck layout page edits them ('@lay' lines, companion/PROTOCOL.md); kept in flash.
+// Deck layout page edits them ('@lay' lines, pc-app/PROTOCOL.md); kept in flash.
 
 enum BlockKind : uint8_t {
     BK_CLOCK, BK_WEATHER, BK_NOTES, BK_CAL, BK_SONG, BK_CPU, BK_GPU, BK_RAM, BK_NET, BK_FPS,

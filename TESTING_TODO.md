@@ -11,7 +11,7 @@ note anything odd next to the item.
 - [x] Deck: About page (31 Dec)
 - [ ] Deck: http://nubbdeck.local, the NubbDeck-Setup Wi-Fi
 
-## PC app installer (companion/installer.iss, Inno Setup)
+## PC app installer (pc-app/installer.iss, Inno Setup)
 
 - [x] It compiles and installs to the user's own Programs folder (31 Dec)
 - [ ] NubbDeck is in the Start menu
@@ -20,7 +20,7 @@ note anything odd next to the item.
 - [ ] Installing over an older version keeps the settings
 - [ ] Uninstall removes the app, its Start with Windows entry and its CPU temperature task
 
-## PC app as an .exe (companion/NubbDeck.spec)
+## PC app as an .exe (pc-app/NubbDeck.spec)
 
 - [x] Starts and connects to the deck (31 Dec)
 - [ ] Window and tray icon show

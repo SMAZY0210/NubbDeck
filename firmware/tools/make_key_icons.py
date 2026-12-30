@@ -2,7 +2,7 @@
 writes src/hal/key_icons.h. The deck tints them in the theme's ink colour, like its symbol icons.
 
 Run: python tools/make_key_icons.py   (needs Pillow). The shapes match the design canvas
-(deck_ui/gen_design.py: unlock, padlock, faster, slower).
+(design/deck_ui/gen_design.py: unlock, padlock, faster, slower).
 """
 import math
 import os

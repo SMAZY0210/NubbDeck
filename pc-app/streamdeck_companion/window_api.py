@@ -15,7 +15,7 @@ log = logging.getLogger("window")
 IS_WINDOWS = platform.system() == "Windows"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
-# The deck's key icons, by name (src/hal/usb_hid.cpp ICONS)
+# The deck's key icons, by name (firmware/src/hal/usb_hid.cpp ICONS)
 ICONS = ["None", "Copy", "Paste", "Cut", "Undo", "Redo", "Save", "Image", "Folder", "Home", "Lock", "Eye", "Play", "Pause",
          "Previous", "Next", "Stop", "Mute", "Volume", "Quiet", "Mic", "Video", "Tick", "Cross", "List", "Settings",
          "Keyboard", "Refresh", "Plus", "Minus", "Edit", "Trash", "Upload", "Download", "Bell", "Mail", "Call", "Wi-Fi",

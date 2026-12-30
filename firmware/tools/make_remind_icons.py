@@ -2,7 +2,7 @@
 alpha masks and writes src/ui/remind_icons.h. The deck tints them.
 
 Run: python tools/make_remind_icons.py   (needs Pillow). The shapes match the design canvas
-(deck_ui, RemindDue) and the PC app's Reminders page.
+(design/deck_ui, RemindDue) and the PC app's Reminders page.
 """
 import math
 import os

@@ -1,4 +1,4 @@
-"""The deck's page layouts: which blocks are where (the deck's side is src/ui/layout.cpp).
+"""The deck's page layouts: which blocks are where (the deck's side is firmware/src/ui/layout.cpp).
 
 A page is a 6 x 4 grid. "clock:0,0,4,2;weather:4,0,2,2" is block:column,row,width,height; "-" is
 an empty page. Settings is a list of row names in their order on screen.

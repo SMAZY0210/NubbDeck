@@ -4,7 +4,7 @@
 // The relay details and a 256-bit key come from the PC app over USB ('@remote ...'); nothing is
 // typed on the deck. Every message is AES-256-GCM encrypted with that key and carries the
 // sender's clock (ms), so the relay can't read, forge or replay anything. See
-// companion/streamdeck_companion/remote.py for the other end (same format).
+// pc-app/streamdeck_companion/remote.py for the other end (same format).
 #pragma once
 #include <Arduino.h>
 

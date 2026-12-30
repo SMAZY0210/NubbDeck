@@ -19,7 +19,7 @@ IS_WINDOWS = platform.system() == "Windows"
 TASK = "NubbDeck CPU temperature"
 OLD_TASK = "StreamdeckV2 CPU temperature"   # made before the app's new name; it still works
 PIPE = r"\\.\pipe\NubbDeck.cputemp"
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))       # companion/
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))       # pc-app/
 HELPER = os.path.join(ROOT, "cpu_helper.pyw")
 ERROR_CANCELLED = 1223          # the person said no to Windows' permission window
 NO_WINDOW = 0x08000000

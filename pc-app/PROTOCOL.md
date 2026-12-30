@@ -91,7 +91,7 @@ The same lines travel through an MQTT relay when the deck isn't on USB: topics `
 (deck to PC) and `sdv2/<id>/p2d` (PC to deck). Each message is AES-256-GCM: a 12-byte nonce, then
 the ciphertext and tag of an 8-byte big-endian millisecond timestamp followed by the line. The
 direction (`d2p` / `p2d`) is the associated data. The receiver drops anything not newer than the
-last message it accepted, or more than a minute off its clock. See `remote.py` and `src/net/remote.cpp`.
+last message it accepted, or more than a minute off its clock. See `remote.py` and `firmware/src/net/remote.cpp`.
 
 | Line | Direction | Meaning |
 |---|---|---|
@@ -184,7 +184,7 @@ The deck keeps the latest 20 notification cards (PC notifications, downloads, ca
 
 What's where on the deck's pages. Home, Monitor, Sounds and Timer are a grid of 6 columns and 4
 rows; a block is `name:column,row,width,height`, blocks are separated by `;`, and `-` is an empty
-page. The block names and the sizes each one has are in `layout.py` and `src/ui/layout.cpp` (the
+page. The block names and the sizes each one has are in `layout.py` and `firmware/src/ui/layout.cpp` (the
 two lists must match). Settings is a list of row names; rows left out follow in their usual order.
 
 | Line | Direction | Meaning |

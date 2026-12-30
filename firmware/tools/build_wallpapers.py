@@ -1,7 +1,7 @@
 """Draws the five built-in wallpapers of the Frosted glass theme.
 
 Writes src/ui/wallpapers.bin (five 480x320 RGB565 little-endian pictures, put into the firmware by
-platformio.ini) and the PC app's copies in companion/streamdeck_companion/ui/wallpapers/*.jpg.
+platformio.ini) and the PC app's copies in ../pc-app/streamdeck_companion/ui/wallpapers/*.jpg.
 The order must match BUILTIN in src/ui/glass.cpp. Needs numpy and Pillow.
 """
 import math
@@ -120,7 +120,7 @@ def to565(img):
 
 
 if __name__ == "__main__":
-    ui = os.path.join(ROOT, "companion", "streamdeck_companion", "ui", "wallpapers")
+    ui = os.path.join(os.path.dirname(ROOT), "pc-app", "streamdeck_companion", "ui", "wallpapers")
     os.makedirs(ui, exist_ok=True)
     out = b""
     for f in (soft, mountains, waves, lights, folds):

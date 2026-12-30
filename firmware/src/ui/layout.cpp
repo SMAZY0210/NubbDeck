@@ -10,7 +10,7 @@ static const char *DEFAULTS[LAY_PAGES] = {
     "song:0,0,6,1;sounds:0,1,6,3",
     "timer:0,0,6,3;tbtns:0,3,6,1",
 };
-// The sizes each block can draw itself at (also in companion/streamdeck_companion/layout.py)
+// The sizes each block can draw itself at (also in pc-app/streamdeck_companion/layout.py)
 static const struct { const char *name; uint8_t sizes[3][2]; } KINDS[BK_COUNT] = {
     {"clock", {{3, 2}, {4, 2}, {6, 2}}},
     {"weather", {{2, 2}, {3, 2}}},

@@ -274,7 +274,7 @@ static int robotTest = -1;         // serial 'b' steps through every expression
 // Keys and Knobs 1-3 act as a USB keyboard; their actions live in hal/usb_hid.cpp.
 // Sounds are placeholders until the PC app exists.
 static const int SOUND_COUNT = 12;
-// Names and lengths come from the PC app's sounds (companion/PROTOCOL.md, phase 3); these until then
+// Names and lengths come from the PC app's sounds (pc-app/PROTOCOL.md, phase 3); these until then
 static char SOUND_NAMES[14][16] = {"Airhorn", "Laugh", "Drums", "Bell", "Win", "Fail", "Intro", "Crowd", "Boo", "Ding", "Rimshot", "Outro", "", ""};
 const char *appSoundName(int i) { return (i >= 0 && i < 12) ? SOUND_NAMES[i] : ""; }
 static float SOUND_SECONDS[14] = {3, 2, 2, 1, 4, 3, 8, 5, 2, 1, 1, 8, 0, 0};
@@ -298,7 +298,7 @@ static char spInId[12] = "";
 static uint64_t spInGot = 0;
 static uint32_t spAskedAt = 0;
 
-// PC stats, from the companion app (companion/PROTOCOL.md). -1 = the PC can't read it.
+// PC stats, from the companion app (pc-app/PROTOCOL.md). -1 = the PC can't read it.
 struct Stats {
     float cpu = 0, gpu = 0, ram = 0, cpuTemp = -1, gpuTemp = -1, down = 0, up = 0;
     float ramUsed = -1, ramTotal = -1, cpuMhz = -1, gpuMhz = -1, cpuW = -1, gpuW = -1, vramUsed = -1, vramTotal = -1;
@@ -323,7 +323,7 @@ static char keysProfile[24] = "";
 static bool keysProfileIncoming = false;
 static char keysProfileNext[24] = "";
 
-// Now playing on the PC (companion/PROTOCOL.md, phase 2)
+// Now playing on the PC (pc-app/PROTOCOL.md, phase 2)
 struct Music {
     bool known = false, playing = false;
     int pos = 0, dur = 0;            // seconds, pos as of `at`
@@ -6230,7 +6230,7 @@ static void logNet(const char *why) {
                   pm ? "PM" : "AM", w.valid ? "ok" : "none", w.temp, w.code);
 }
 
-// ---- The PC companion app (companion/PROTOCOL.md) ----
+// ---- The PC companion app (pc-app/PROTOCOL.md) ----
 
 static const char *buildId() {
     static char id[24] = "";
