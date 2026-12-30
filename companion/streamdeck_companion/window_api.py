@@ -5,7 +5,7 @@ import platform
 import sys
 import time
 
-from . import layout
+from . import layout, logo
 from .audio import SKIP, friendly
 from .deck_link import clean_bytes
 from .profiles import IGNORED
@@ -55,6 +55,7 @@ class WindowApi:
     def __init__(self, app):
         self._app = app
         self._window = None
+        self._on_logo = None   # set by app.py: changes the open window's icon
 
     def attach(self, window):
         self._window = window
@@ -685,13 +686,29 @@ class WindowApi:
         from serial.tools import list_ports
         st = self._app.settings
         return {"start_with_os": self._autostart(), "start_hidden": st.get("start_hidden"), "port": st.get("port"),
-                "ports": [p.device for p in list_ports.comports()], "current": self._app.link.port_name, "theme": st.get("theme"), "windows": IS_WINDOWS}
+                "ports": [p.device for p in list_ports.comports()], "current": self._app.link.port_name, "theme": st.get("theme"), "windows": IS_WINDOWS,
+                "logo": list(logo.valid(st.get("logo"), st.get("logo_colour")))}
 
     def set_option(self, key, value):
         if key == "start_with_os":
             self._set_autostart(bool(value))
         elif key in ("start_hidden", "port", "theme"):
             self._app.settings.set(key, value)
+        return self.options()
+
+    def logos(self):
+        """Every logo as SVG, for the page: art[shape][colour], and art[shape].asleep."""
+        art = {s: dict({c: logo.svg(s, c) for c in logo.COLOURS}, asleep=logo.svg(s, "cream", awake=False)) for s in logo.SHAPES}
+        return {"shapes": logo.SHAPES, "colours": {c: v[0] for c, v in logo.COLOURS.items()}, "art": art}
+
+    def set_logo(self, shape, colour):
+        a = self._app
+        shape, colour = logo.valid(shape, colour)
+        a.settings.set("logo", shape)
+        a.settings.set("logo_colour", colour)
+        a.logo_changed.set()
+        if self._on_logo:
+            self._on_logo()
         return self.options()
 
     # ---- About ----

@@ -3,6 +3,11 @@
 Things built but not yet checked on the real hardware, newest first. Tick them off as they pass;
 note anything odd next to the item.
 
+## App logo
+
+- [ ] The tray, window and taskbar show the logo; grey with closed eyes while the deck is unplugged
+- [ ] Options, Look: another logo or colour changes all three at once, and is still there after a restart of the app
+
 ## Focus starting by itself
 
 - [ ] A few days of normal use with music: focus doesn't start by itself (if it does, companion.log says what did it: "timer: focus start")

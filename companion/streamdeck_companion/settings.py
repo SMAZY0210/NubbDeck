@@ -41,6 +41,8 @@ DEFAULTS = {
     "remote_on": False, "remote_host": "", "remote_port": 8883, "remote_user": "", "remote_pass": "",
     "remote_id": "", "remote_key": "", "remote_sent": "",   # remote_sent: when the deck last got them           # "off", "ask" (each start) or "task" (a Windows task, asks once)
     "theme": "dark",             # "dark", "light" or "system"
+    "logo": "deck",              # the app's logo: a shape and a colour (logo.py)
+    "logo_colour": "cream",
 }
 
 

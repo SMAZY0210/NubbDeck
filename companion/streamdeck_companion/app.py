@@ -22,7 +22,7 @@ from .games import GameFrames
 from .stats import StatsReader, cpu_name, names_line, ram_info, stats_line
 from .cpu_temp import CpuTemp
 from .remote import LinkSwitch, RemoteLink, new_identity, protect
-from . import remote_input
+from . import logo, remote_input
 from .notify import NotificationCenter
 from .wallpapers import Wallpapers
 
@@ -140,6 +140,7 @@ class Companion:
         self.sched = None                # the deck's scheduled keys (None until it has told us)
         self.deck_icons = {}             # slot -> name: icons uploaded to the deck
         self.deck_icons_read = False
+        self.logo_changed = threading.Event()   # set when Options picks another: the tray follows at once
         self.icon_ok = {}                # slot -> True/False: the deck's answer to an upload
         self.deck_layout = {}            # page -> its layout as the deck has it (layout.py)
         self.layout_answer = {}          # page -> True/False: the deck's answer to a save
@@ -677,11 +678,35 @@ class Companion:
 UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
 
 
-def make_icon_image(connected):
-    """The logo for the tray: grey with closed eyes while the deck isn't connected (tools/make_logo.py)."""
-    from PIL import Image
-    with Image.open(os.path.join(UI_DIR, "logo.png" if connected else "logo_off.png")) as img:
-        return img.convert("RGBA")
+def logo_choice(app):
+    return logo.valid(app.settings.get("logo"), app.settings.get("logo_colour"))
+
+
+def write_window_icon(app):
+    """The window's icon file, in the settings folder: Windows wants a file. None if it can't be written."""
+    path = os.path.join(data_dir(), "logo.ico")
+    try:
+        logo.save_ico(path, *logo_choice(app))
+        return path
+    except Exception:
+        log.warning("the window's icon wasn't written", exc_info=True)
+        return None
+
+
+def set_window_icon(window, path):
+    """Changes the icon of a window that's already open (its title bar and taskbar button)."""
+    form = getattr(window, "native", None)
+    if form is None or not path:
+        return
+    try:
+        from System import Action
+        from System.Drawing import Icon
+
+        def change():
+            form.Icon = Icon(path)
+        form.BeginInvoke(Action(change))   # only the window's own thread may touch it
+    except Exception:
+        log.warning("the window's icon didn't change", exc_info=True)
 
 
 def open_folder(path):
@@ -734,7 +759,7 @@ def build_tray(app, open_window, quit_all):
             yield pystray.MenuItem(f"Always {prof['name']}", setm(prof["name"]), checked=mode(prof["name"]), radio=True)
 
     knobs_menu = pystray.Menu(*[pystray.MenuItem(lambda item, k=k: f"Knob {k + 1}: {app.knob_label(k)}", knob_menu(k)) for k in range(3)])
-    icon = pystray.Icon(APP_NAME, make_icon_image(False), DISPLAY_NAME, menu=pystray.Menu(
+    icon = pystray.Icon(APP_NAME, logo.image(*logo_choice(app), awake=False), DISPLAY_NAME, menu=pystray.Menu(
         pystray.MenuItem(status_item, None, enabled=False),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Open settings", lambda icon, item: open_window(), default=True),
@@ -750,12 +775,14 @@ def build_tray(app, open_window, quit_all):
     def refresher():
         shown = None
         while not app._stop.is_set():
-            c = app.link.connected
-            if c != shown:
-                shown = c
-                icon.icon = make_icon_image(c)
+            c = app.link.connected   # not connected: grey, with closed eyes
+            now = (c, logo_choice(app))
+            if now != shown:
+                shown = now
+                icon.icon = logo.image(*now[1], awake=c)
                 icon.title = f"{DISPLAY_NAME}: {app.status_text()}"
-            time.sleep(1.0)
+            app.logo_changed.wait(1.0)
+            app.logo_changed.clear()
 
     def ready(icon):
         # pystray's setup hook: the tray window exists now, so the refresher may change the icon
@@ -828,6 +855,8 @@ def run_with_window(app, show_at_start=False):
     window = webview.create_window(DISPLAY_NAME, page, js_api=api, width=1000, height=680, min_size=(820, 560),
                                    hidden=not show_at_start, background_color="#0E1116")
     api.attach(window)
+    if platform.system() == "Windows":
+        api._on_logo = lambda: set_window_icon(window, write_window_icon(app))
     quitting = {"now": False}
 
     def on_closing():
@@ -860,7 +889,7 @@ def run_with_window(app, show_at_start=False):
 
     extra = {}
     if platform.system() == "Windows":
-        extra["icon"] = os.path.join(UI_DIR, "logo.ico")
+        extra["icon"] = write_window_icon(app)
         try:   # else the taskbar treats the window as Python's
             import ctypes
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_NAME)

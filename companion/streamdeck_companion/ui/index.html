@@ -148,6 +148,10 @@ textarea{border-radius:8px;border:2px solid var(--line);background:var(--bg);col
 .rmPrev .eye{top:30px;width:19px;height:26px;border-radius:8px;background:#2E9BE8}
 .rmPrev #rmPNote{left:16px;top:83px;width:408px;height:72px;overflow:hidden;white-space:normal;overflow-wrap:anywhere;font-size:20px}
 .rmPrev b{top:191px;width:130px;height:48px;border-radius:8px;background:#2A313B;font-weight:500;font-size:20px;display:flex;align-items:center;justify-content:center}
+.lgLab{width:52px;flex:none}
+.lgArt{display:flex}
+.lgPick{width:86px;padding:9px 4px 7px;border-radius:10px;border:2px solid var(--line);background:var(--bg);color:var(--muted);font:inherit;font-size:12px;display:flex;flex-direction:column;align-items:center;gap:7px;cursor:pointer}
+.lgPick[aria-pressed=true]{border-color:var(--accent);color:var(--ink)}
 [hidden]{display:none!important}
 /* Scrollbars in the window's own colours (the Windows default is a light grey bar) */
 *{scrollbar-width:thin;scrollbar-color:var(--line) transparent}
@@ -160,7 +164,7 @@ textarea{border-radius:8px;border:2px solid var(--line);background:var(--bg);col
 </head>
 <body>
 <nav aria-label="Sections">
-  <div class="brand"><svg id="logo" width="24" height="24" viewBox="0 0 64 64" aria-hidden="true"><g id="logoArt"><rect width="64" height="64" rx="15" fill="#EADFC8"/><rect x="9" y="10" width="46" height="27" rx="8" fill="#22201D"/><path d="M24 20v7M40 20v7" stroke="#FFA53A" stroke-width="8" stroke-linecap="round"/><rect x="9" y="43" width="12" height="11" rx="3.5" fill="#22201D"/><rect x="26" y="43" width="12" height="11" rx="3.5" fill="#22201D"/><rect x="43" y="43" width="12" height="11" rx="3.5" fill="#22201D"/></g></svg>Streamdeck</div>
+  <div class="brand"><span id="brandLogo" class="lgArt"><svg width="24" height="24" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#EADFC8"/><rect x="9" y="10" width="46" height="27" rx="8" fill="#22201D"/><path d="M24 20v7M40 20v7" stroke="#FFA53A" stroke-width="8" stroke-linecap="round"/><rect x="9" y="43" width="12" height="11" rx="3.5" fill="#22201D"/><rect x="26" y="43" width="12" height="11" rx="3.5" fill="#22201D"/><rect x="43" y="43" width="12" height="11" rx="3.5" fill="#22201D"/></svg></span>Streamdeck</div>
   <button data-group="deck"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M7 9h2M11 9h2M15 9h2M7 13h2M11 13h2M15 13h2"></path></svg>Deck</button>
   <button data-group="keys"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"></rect><path d="M6 10h2M10 10h2M14 10h2M7 14h10"></path></svg>Keys &amp; knobs</button>
   <button data-group="screen"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="11" height="8" rx="1.5"></rect><rect x="17" y="3" width="4" height="8" rx="1.5"></rect><rect x="3" y="14" width="6" height="7" rx="1.5"></rect><rect x="12" y="14" width="9" height="7" rx="1.5"></rect></svg>Screen</button>
@@ -529,6 +533,13 @@ textarea{border-radius:8px;border:2px solid var(--line);background:var(--bg);col
       <label class="check"><input type="checkbox" id="oStart"> Start with Windows</label>
       <label class="check"><input type="checkbox" id="oHidden"> Start in the tray, without opening this window</label>
     </div>
+    <div class="card"><h2>Look</h2>
+      <div class="row" role="radiogroup" aria-label="Window colours"><span class="small muted lgLab">Window</span><button class="chip" data-theme="dark">Dark</button><button class="chip" data-theme="light">Light</button><button class="chip" data-theme="system">Follow the system</button></div>
+      <div class="row" style="border-top:1px solid var(--line);padding-top:12px" role="group" aria-label="Logo"><span class="small muted lgLab">Logo</span><div class="row" id="lgShapes"></div></div>
+      <div class="row" style="flex-wrap:nowrap" role="group" aria-label="Logo colour"><span class="small muted lgLab">Colour</span><div class="row" id="lgColours"></div></div>
+      <div class="row" style="background:var(--bg);border-radius:8px;padding:10px 14px;gap:22px"><span class="small">In the tray</span><span class="row small muted"><span class="lgArt" id="lgOn"></span>Deck connected</span><span class="row small muted"><span class="lgArt" id="lgOff"></span>Not connected</span></div>
+      <p class="small muted">Changes at once in the tray, the window and this app. Little deck in cream is the default.</p>
+    </div>
     <div class="card"><h2>Connection</h2>
       <label class="check"><input type="radio" name="port" value="auto" id="pAuto"> Find the deck by itself</label>
       <div class="row"><label class="check"><input type="radio" name="port" value="fixed" id="pFixed"> Always use</label><select id="pSel" aria-label="Port"></select></div>
@@ -552,15 +563,12 @@ textarea{border-radius:8px;border:2px solid var(--line);background:var(--bg);col
         <div class="row"><button class="btn small primary" id="rSend">Send to the deck</button><span class="msg" id="rSendMsg"></span></div></div></div>
       <div class="row" style="border-top:1px solid var(--line);padding-top:10px"><span class="small muted grow">Lost the deck? Make a new key: the old one stops working at once.</span><button class="btn small" id="rNewKey">New key</button><button class="btn small" id="rOff">Turn off</button></div>
     </div>
-    <div class="card"><h2>Look</h2>
-      <div class="row" role="radiogroup" aria-label="Window colours"><button class="chip" data-theme="dark">Dark</button><button class="chip" data-theme="light">Light</button><button class="chip" data-theme="system">Follow the system</button></div>
-    </div>
   </section>
 
   <section id="page-about" hidden>
     <h1 class="vh">About</h1>
     <div class="card" style="flex-direction:row;align-items:center;gap:16px">
-      <svg width="64" height="64" viewBox="0 0 64 64" style="flex:none" aria-hidden="true"><use href="#logoArt"/></svg>
+      <span id="aboutLogo" class="lgArt"></span>
       <div class="grow" style="display:flex;flex-direction:column;gap:4px"><h2 style="font-size:20px">Streamdeck</h2>
         <span class="small muted">A deck with 14 keys, 4 knobs and a touch screen, and this PC app that gives it your PC's stats, sounds, music, notifications and keys.</span></div>
     </div>
@@ -1278,6 +1286,26 @@ async function loadKnobs(data) {
   });
 }
 
+// ---- The logo ----
+let LG = null, lgN = 0, lgNow = ["deck", "cream"];
+function lgSvg(shape, colour, size) {
+  const s = el("span", {class: "lgArt"});   // a blend's id must be this copy's own: one in a hidden page draws nothing
+  s.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true">${LG.art[shape][colour].replaceAll("LGID", "lg" + ++lgN)}</svg>`;
+  return s;
+}
+async function showLogo(now) {
+  if (!LG) LG = await api.logos();
+  lgNow = now;
+  const [shape, colour] = now;
+  $("brandLogo").replaceChildren(lgSvg(shape, colour, 24)); $("aboutLogo").replaceChildren(lgSvg(shape, colour, 64));
+  $("lgOn").replaceChildren(lgSvg(shape, colour, 20)); $("lgOff").replaceChildren(lgSvg(shape, "asleep", 20));
+  const picks = (box, names, art, i) => $(box).replaceChildren(...Object.entries(names).map(([k, name], j) =>
+    el("button", {class: "lgPick", "aria-pressed": String(k === now[i]), onclick: async () => {
+      const o = await api.set_logo(...(i ? [lgNow[0], k] : [k, lgNow[1]])); await showLogo(o.logo); $(box).children[j].focus(); }}, art(k), name)));
+  picks("lgShapes", LG.shapes, k => lgSvg(k, colour, 44), 0);
+  picks("lgColours", LG.colours, k => lgSvg(shape, k, 36), 1);
+}
+
 // ---- Options ----
 async function loadOptions(data) {
   const o = data || await api.options();
@@ -1286,6 +1314,7 @@ async function loadOptions(data) {
   const sel = $("pSel"); sel.innerHTML = ""; const want = o.port !== "auto" ? o.port : o.current; o.ports.forEach(p => sel.append(el("option", {value: p, selected: p === want}, p)));
   document.querySelectorAll("[data-theme]").forEach(b => b.matches("button") && b.setAttribute("aria-pressed", String(b.dataset.theme === o.theme)));
   document.documentElement.dataset.theme = o.theme;
+  showLogo(o.logo);
   loadRemote();
 }
 $("oStart").addEventListener("change", e => api.set_option("start_with_os", e.target.checked).then(loadOptions));
@@ -2079,7 +2108,7 @@ document.querySelectorAll("[data-link]").forEach(b => b.addEventListener("click"
 // ---- start ----
 function ready() {
   api = window.pywebview.api;
-  api.options().then(o => document.documentElement.dataset.theme = o.theme);
+  api.options().then(o => { document.documentElement.dataset.theme = o.theme; showLogo(o.logo); });
   tick(); setInterval(tick, 1000);
 }
 if (window.pywebview && window.pywebview.api) ready(); else window.addEventListener("pywebviewready", ready);
