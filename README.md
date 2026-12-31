@@ -1,6 +1,6 @@
 # NubbDeck by SMAZY
 
-A desk controller with 14 keys, 4 knobs and a touch screen, and the Windows app that goes with it.
+An open source desk controller inspired by the Stream Deck. It has 14 keys, 4 knobs and a 3.5 inch touch display, and comes with a companion app for Windows. Linux and macOS support is planned.
 
 ## Where things are
 
