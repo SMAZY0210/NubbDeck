@@ -1,6 +1,6 @@
 # NubbDeck by SMAZY
 
-An open source desk controller inspired by the Stream Deck. It has 14 keys, 4 knobs and a 3.5 inch touch display, and comes with a companion app for Windows. Linux and macOS support is planned.
+A source-available desk controller, free for noncommercial use, inspired by the Stream Deck. It has 14 keys, 4 knobs and a 3.5 inch touch display, and comes with a companion app for Windows. Linux and macOS support is planned.
 
 ## Where things are
 
@@ -58,3 +58,8 @@ cd /d F:\Projects\Streamdeck\pc-app
 .venv\Scripts\python.exe -m PyInstaller --noconfirm NubbDeck.spec
 "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" installer.iss
 ```
+
+## License
+
+Free for noncommercial use. `firmware/` and `pc-app/` are under PolyForm Noncommercial 1.0.0; `pcb/`, `case/` and
+`design/` are under CC BY-NC-SA 4.0. See [LICENSE.md](LICENSE.md), also for the parts made by other people.
