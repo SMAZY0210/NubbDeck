@@ -12,6 +12,8 @@ pc-app/tools/_real_appdata/
 pc-app/build/
 pc-app/dist/
 
-# The circuit board and case files are not in Git
-/pcb/
-/case/
+# KiCad's own backups and window settings, Python leftovers
+/pcb/.history/
+*.kicad_prl
+*-backups/
+__pycache__/

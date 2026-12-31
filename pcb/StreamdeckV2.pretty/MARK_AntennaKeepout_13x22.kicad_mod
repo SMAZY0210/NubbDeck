@@ -1,0 +1,13 @@
+(footprint "MARK_AntennaKeepout_13x22"
+  (version 20240108)
+  (generator "konnect")
+  (layer "F.Cu")
+  (descr "Cmts.User marker only: 13 x 22 mm antenna keepout (convert to a rule area, then delete)")
+  (attr board_only exclude_from_pos_files exclude_from_bom allow_missing_courtyard)
+  (fp_rect (start -6.5 -11) (end 6.5 11) (stroke (width 0.15) (type solid)) (fill none) (layer "Cmts.User"))
+  (fp_line (start -6.5 -11) (end 6.5 11) (stroke (width 0.15) (type solid)) (layer "Cmts.User"))
+  (fp_line (start 6.5 -11) (end -6.5 11) (stroke (width 0.15) (type solid)) (layer "Cmts.User"))
+  (pad "" smd circle (at 0 0) (size 0.2 0.2) (layers "F.Paste")  )
+  (fp_text reference "REF**" (at 0.0000 -1.3500 0) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15))))
+  (fp_text value "MARK_AntennaKeepout_13x22" (at 0.0000 1.3500 0) (layer "F.Fab") (effects (font (size 1 1) (thickness 0.15))))
+)

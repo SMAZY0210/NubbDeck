@@ -14,8 +14,6 @@ A desk controller with 14 keys, 4 knobs and a touch screen, and the Windows app 
 | `design/` | Screen designs for the deck (`deck_ui`) and the PC app (`companion_ui`) |
 | `TESTING_TODO.md` | What still has to be tried on the real hardware |
 
-`firmware/`, `pc-app/` and `design/` are in Git. `pcb/` and `case/` are not, so back them up separately.
-
 ### In `pcb/`
 
 | Folder | What's in it |
@@ -25,8 +23,8 @@ A desk controller with 14 keys, 4 knobs and a touch screen, and the Windows app 
 | `fab/` | Files for ordering the board: Gerbers, parts list, positions, schematic PDF, 3D model |
 | `routing/` | Autorouter files |
 | `3d/` | An earlier 3D model of the board |
-| `old/` | A backup zip, an old rule-check report, KiCad leftovers |
-| `.history/` | KiCad's own backups (hidden) |
+| `old/` | A backup zip and an old rule-check report |
+| `.history/` | KiCad's own backups (hidden, not in Git) |
 
 The KiCad files still have the project's old name, StreamdeckV2.
 
